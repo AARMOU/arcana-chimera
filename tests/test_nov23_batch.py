@@ -74,9 +74,11 @@ class OverlayTests(unittest.TestCase):
     def test_defaults(self):
         assist = (OVERLAY / "ChimeraTableAssist.kt").read_text(encoding="utf-8")
         for flag, default in [("popups", "true"), ("pop_opponents", "false"), ("expand_active", "true"), ("expand_defender", "true"),
-                              ("opening_hand_catalogue", "true"), ("skip_cant_respond", "false"), ("stop_attacked", "true")]:
+                              ("opening_hand_catalogue", "true"), ("skip_cant_respond", "false"), ("stop_attacked", "true"),
+                              ("pop_tapped", "false")]:
             self.assertRegex(assist, rf'ChimeraFlag\("{flag}", {default}\)')
         self.assertIn('"Pass to end of turn"', assist)
+        self.assertIn("otherResolved && !newTurn && now.tapped != card.tapped", assist)  # owner, Nov 29: no untap-step notes
         self.assertIn("ChimeraAutoPassMenu(autoPassing, autoPassEnabled, onAutoPass, close)", (OVERLAY / "ChimeraHand.kt").read_text(encoding="utf-8"))
         self.assertIn("ChimeraOpeningHandLook()", (OVERLAY / "ChimeraStudio.kt").read_text(encoding="utf-8"))
         self.assertIn("ChimeraAssistSettingsRows()", (OVERLAY / "ChimeraFeatures.kt").read_text(encoding="utf-8"))

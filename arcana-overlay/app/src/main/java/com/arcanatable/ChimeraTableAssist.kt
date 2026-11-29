@@ -87,7 +87,7 @@ internal object ChimeraAssist {
     val popRemoved = ChimeraFlag("pop_removed", true)
     val popControl = ChimeraFlag("pop_control", true)
     val popDamaged = ChimeraFlag("pop_damaged", true)
-    val popTapped = ChimeraFlag("pop_tapped", true)
+    val popTapped = ChimeraFlag("pop_tapped", false) // owner, Nov 29: off by default (too many untap notes)
     val popOpponents = ChimeraFlag("pop_opponents", false)
 
     // Table (Options)
@@ -197,6 +197,8 @@ internal object ChimeraPopups {
         val resolved = prev.stack.filter { it.id !in nextStack }
         val added = next.stack.filter { it.id !in prevStack }
         val seats = next.players.indices.filter { it == me || ChimeraAssist.popOpponents.value }
+        // Owner, Nov 29: the untap step untaps everything; that is never news, so no tapped/untapped notes across a new turn.
+        val newTurn = next.turnNumber != prev.turnNumber || next.stepName.contains("UNTAP", ignoreCase = true)
         for (i in seats) {
             val owner = next.players[i].name
             val whose = if (i == me) "Your" else "$owner's"
@@ -235,7 +237,7 @@ internal object ChimeraPopups {
                     val more = now.counters.filter { (k, v) -> v > (card.counters[k] ?: 0) }
                     if (more.isNotEmpty()) add(now, i, "$whose ${card.name} got " + more.entries.joinToString { (k, v) -> "${v - (card.counters[k] ?: 0)} $k" } + " counter" + if (more.values.sum() > 1) "s" else "")
                 }
-                if (ChimeraAssist.popTapped.value && otherResolved && now.tapped != card.tapped)
+                if (ChimeraAssist.popTapped.value && otherResolved && !newTurn && now.tapped != card.tapped)
                     add(now, i, "$whose ${card.name} was ${if (now.tapped) "tapped" else "untapped"}")
             }
         }
