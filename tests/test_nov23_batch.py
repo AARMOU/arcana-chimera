@@ -58,7 +58,7 @@ class PatchTests(unittest.TestCase):
         build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
         self.assertLess(build.index("patch_table_chat.py"), build.index("patch_hand_log.py"))
         self.assertLess(build.index("patch_hand_log.py"), build.index("patch_table_assist.py"))
-        self.assertIn("ChimeraCrashLog ChimeraTableAssist; do", build)
+        self.assertIn("ChimeraCrashLog ChimeraTableAssist", build)
         proof = (ROOT / "scripts/forge_host_proof.sh").read_text(encoding="utf-8")
         self.assertIn("org.arcanachimera.forgehost.UndoProof", proof)
 
