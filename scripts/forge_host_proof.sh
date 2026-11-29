@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds pinned Forge plus Chimera's forge-host and runs the milestone 1 proof (Forge behind Argentum's messages).
 set -euo pipefail
-FORGE_SHA="${FORGE_SHA:-7c34365c749ca46ab71336c5f267340d6088e600}"
+FORGE_SHA="${FORGE_SHA:-583714b8bfbd9cb04f8bc39ad95861190caf7691}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FORGE="${FORGE_DIR:-$ROOT/third_party/forge}"
 if [ ! -d "$FORGE/.git" ]; then
@@ -16,13 +16,23 @@ CP="$FAT:$OUT/json-20240303.jar"
 javac --release 17 -encoding UTF-8 -d "$OUT/classes" -cp "$CP" $(find "$ROOT/forge-host/src/main/java" -name '*.java')
 cd "$FORGE/forge-gui"
 timeout 60s java -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.ProtocolGuardSelfTest
+# Owner, Nov 21: what Forge keeps in memory, under the phone's 512 MB limit (report only; never fails the proof)
+timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.ForgeMemoryProbe "$FORGE/forge-gui/" || echo "MEMORY PROBE · did not finish (exit $?)"
 timeout 600s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.OneTurnProof "$FORGE/forge-gui/"
+# Owner, Nov 23: undo a play (a land) through Arcana's requestUndo; the land must be back in hand
+timeout 300s java -Xmx1g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.UndoProof "$FORGE/forge-gui/"
 timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.PromptScenarios "$FORGE/forge-gui/"
 # 4-player Commander start, AI rotation and return to you, through the real host (Goose, PR #17)
 timeout 300s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.FourSeatProof "$FORGE/forge-gui/"
+# Host + friend + 2 AIs: each person's first table state is turn 1, not whenever a person is next asked something
+# (phone, Nov 11: host stuck on the loading screen through AI turns after keeping its hand)
+timeout 600s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.MultiStartProof "$FORGE/forge-gui/" 8
 # Owner priority 1: every card Forge ships must build into a game object; plus the cards Arcana used to drop
 # from the owner's deck (Nov 8 09:45). Report-only for now: printed as ALLCARDS lines, doesn't fail the job.
 # Every card in Arcana's bundled decks (precons + AI Commander decks), read at build time from the pinned
