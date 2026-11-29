@@ -28,7 +28,8 @@ EDITS = {
     "TableMainLayout.kt": [
         ('''            if (!argentumEnabled) Box(Modifier) {
 ''', '''            // Owner, Nov 23: engine games with other people carry chat over the game's own link (the host passes it on).
-            if (!argentumEnabled || wifiRole == "guest" || wifiRole == "online-guest" || argentumSocket.runningLocalHost?.isWifi == true) Box(Modifier) {
+            // Owner, Nov 29: and always while hosting (Wi-Fi or online), even before anyone joins.
+            if (!argentumEnabled || wifiRole != null || argentumSocket.runningLocalHost?.isWifi == true) Box(Modifier) {
 '''),
     ],
     "TableOverlaysB.kt": [
