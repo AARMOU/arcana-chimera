@@ -5,6 +5,10 @@ package com.arcanatable
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,23 +38,32 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** One saved on/off setting, read by the screens as Compose state. */
@@ -307,53 +320,81 @@ internal fun ChimeraAssistSettingsRows() {
 // ------------------------------------------------------------------ Catalogue opening hand (owner, Nov 23)
 
 /**
- * One card large in the middle with its neighbours beside it. Tap a side card (or swipe) to bring it to the middle;
- * while choosing cards to put on the bottom, tap the middle card to choose it. Hold any card to see it large.
+ * One card large in the middle with its neighbours beside it, two each side, smaller and dimmer further out.
+ * Owner, Nov 29: it flows like the in-game Catalogue hand. The row follows your finger, a flick glides past several
+ * cards and eases onto the nearest one, cards grow and shrink smoothly as they move to and from the middle, and tapping
+ * a side card (or a dot) glides it to the middle. While choosing cards for the bottom, tap the middle card to choose
+ * it; its BOTTOM badge pops in and out. Hold any card to see it large.
  */
 @Composable
 internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, selectable: Boolean, selection: Set<Int>,
                                      onToggle: (GameCard) -> Unit, needed: Int) {
-    var center by remember(cards.map { it.id }) { mutableIntStateOf(0) }
-    val c = center.coerceIn(0, (cards.size - 1).coerceAtLeast(0))
+    val n = cards.size
+    val pos = remember(cards.map { it.id }) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val settle = spring<Float>(dampingRatio = 0.9f, stiffness = 90f)
+    val glideTo: (Int) -> Unit = { i -> scope.launch { pos.animateTo(i.coerceIn(0, (n - 1).coerceAtLeast(0)).toFloat(), spring(dampingRatio = 0.85f, stiffness = 260f)) } }
+    val c = pos.value.roundToInt().coerceIn(0, (n - 1).coerceAtLeast(0))
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (selectable) Text("${selection.size} of ${if (needed > 0) needed else selection.size} chosen", color = Mint, fontSize = 14.sp,
             fontWeight = FontWeight.Black, modifier = Modifier.padding(bottom = 6.dp).testTag("opening-hand-chosen"))
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().pointerInput(cards.size) {
-            var drag = 0f
-            detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = {
-                if (drag < -60f) center = (center + 1).coerceAtMost(cards.size - 1)
-                else if (drag > 60f) center = (center - 1).coerceAtLeast(0)
-            }) { change, amount -> drag += amount; change.consume() }
-        }) {
-            if (cards.isEmpty()) return@BoxWithConstraints
-            val big = minOf(maxWidth * 0.58f, maxHeight / 1.42f)
-            val side = big * 0.66f
-            val shift = big / 2 + side * 0.18f
-            listOf(-1 to c - 1, 1 to c + 1).forEach { (dir, i) ->
-                cards.getOrNull(i)?.let { card ->
-                    Box(Modifier.align(Alignment.Center).offset(x = shift * dir).width(side).graphicsLayer { alpha = 0.72f }) {
-                        CardFace(card, Modifier.width(side).testTag("opening-hand-side"), onClick = { center = i }, onLongClick = {},
-                            showCounters = false, glow = card.id in selection)
-                        if (card.id in selection) ChimeraBottomBadge(Modifier.align(Alignment.TopCenter))
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            if (n == 0) return@BoxWithConstraints
+            val big = minOf(maxWidth * 0.54f, maxHeight / 1.42f)
+            val near = big * 0.62f   // middle → first side card
+            val far = big * 0.36f    // first → second side card
+            val stepPx = with(LocalDensity.current) { near.toPx() }.coerceAtLeast(1f)
+            Box(Modifier.fillMaxSize().pointerInput(n, stepPx) {
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectHorizontalDragGestures(
+                    onDragStart = { tracker.resetTracking() },
+                    onDragEnd = {
+                        val cardsPerSecond = -tracker.calculateVelocity().x / stepPx
+                        val glide = (pos.value + cardsPerSecond * 0.3f).coerceIn(0f, n - 1f)
+                        scope.launch { pos.animateTo(glide.roundToInt().coerceIn(0, n - 1).toFloat(), settle, initialVelocity = cardsPerSecond) }
+                    },
+                    onDragCancel = { scope.launch { pos.animateTo(pos.value.roundToInt().coerceIn(0, n - 1).toFloat(), settle) } },
+                    onHorizontalDrag = { change, dx ->
+                        change.consume(); tracker.addPosition(change.uptimeMillis, change.position)
+                        scope.launch { pos.snapTo((pos.value - dx / stepPx).coerceIn(0f, n - 1f)) }
+                    })
+            }) {
+                cards.withIndex().sortedByDescending { abs(it.index - pos.value) }.forEach { (i, card) ->
+                    val d = i - pos.value
+                    val ad = abs(d)
+                    if (ad > 2.6f) return@forEach
+                    val first = min(ad, 1f)
+                    val second = (ad - 1f).coerceIn(0f, 1f)
+                    val x = (near * first + far * second) * (if (d < 0) -1f else 1f)
+                    val scale = 1f - 0.34f * first - 0.12f * second
+                    val fade = 1f - 0.26f * first - 0.3f * second - 0.3f * (ad - 2f).coerceAtLeast(0f)
+                    val focused = ad < 0.5f
+                    val chosen = card.id in selection
+                    key(card.id) {
+                        val badge by animateFloatAsState(if (chosen) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "opening-bottom-badge")
+                        Box(Modifier.align(Alignment.Center).offset(x = x).width(big).zIndex(-ad)
+                            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = fade }) {
+                            CardFace(card,
+                                Modifier.width(big).testTag(if (focused) "opening-hand-card" else "opening-hand-side")
+                                    .then(if (focused) Modifier.tutorialTarget("opening-hand-card") else Modifier),
+                                onClick = { if (focused) { if (selectable) onToggle(card) } else glideTo(i) },
+                                onLongClick = {}, showCounters = false, glow = chosen)
+                            if (badge > 0.01f) ChimeraBottomBadge(Modifier.align(Alignment.TopCenter)
+                                .graphicsLayer { val s = 0.5f + 0.5f * badge; scaleX = s; scaleY = s; alpha = badge.coerceIn(0f, 1f) })
+                        }
                     }
                 }
-            }
-            val card = cards[c]
-            val chosen = card.id in selection
-            Box(Modifier.align(Alignment.Center).width(big)) {
-                CardFace(card, Modifier.width(big).testTag("opening-hand-card").tutorialTarget("opening-hand-card"),
-                    onClick = { if (selectable) onToggle(card) }, onLongClick = {}, showCounters = false, glow = chosen)
-                if (chosen) ChimeraBottomBadge(Modifier.align(Alignment.TopCenter))
             }
         }
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             cards.forEachIndexed { i, card ->
-                Box(Modifier.size(if (i == c) 12.dp else 8.dp).clip(CircleShape)
+                val dot by animateDpAsState(if (i == c) 12.dp else 8.dp, spring(stiffness = 400f), label = "opening-dot")
+                Box(Modifier.size(dot).clip(CircleShape)
                     .background(when { card.id in selection -> Mint; i == c -> SoftWhite; else -> Muted.copy(alpha = 0.6f) })
-                    .clickable { center = i })
+                    .clickable { glideTo(i) })
             }
         }
-        Text("${c + 1} of ${cards.size} · tap a side card to bring it to the middle" + if (selectable) " · tap the middle card to put it on the bottom" else "",
+        Text("${c + 1} of ${n} · swipe or tap a side card" + if (selectable) " · tap the middle card to put it on the bottom" else "",
             color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).fillMaxWidth())
     }
 }
