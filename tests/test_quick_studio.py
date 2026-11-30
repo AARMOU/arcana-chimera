@@ -18,7 +18,7 @@ def load_patch():
 class QuickStudioTests(unittest.TestCase):
     def test_build_copies_and_patches(self):
         build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
-        self.assertIn("ChimeraTableAssist ChimeraQuickStudio; do", build)
+        self.assertIn("ChimeraTableAssist ChimeraQuickStudio", build)
         self.assertIn('scripts/patch_quick_studio.py" "$APP"', build)
         self.assertLess(build.index("patch_table_assist.py"), build.index("patch_quick_studio.py"))
 

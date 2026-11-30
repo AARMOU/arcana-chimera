@@ -96,9 +96,10 @@ internal object ChimeraAssist {
 
     // Studio › Looks
     val catalogueOpeningHand = ChimeraFlag("opening_hand_catalogue", true)
+    val boardFit = ChimeraFlag("board_fit", true) // owner, Nov 29: cards shrink to fit the board before it scrolls
 
     private val all = listOf(skipWhenCantRespond, stopAttacked, stopTargeted, stopSpellCast, popups, popTargeted, popRemoved,
-        popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, catalogueOpeningHand)
+        popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, catalogueOpeningHand, boardFit)
 
     /** The running auto-pass stops when the turn it started on ends (Pass to end of turn), not at your next turn. */
     @Volatile var toEndOfTurn = false

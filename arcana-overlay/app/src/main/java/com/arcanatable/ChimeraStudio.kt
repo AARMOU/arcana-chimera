@@ -249,6 +249,7 @@ internal fun ChimeraAppLookSection() {
         }
     }
     ChimeraOpeningHandLook() // owner, Nov 23: Catalogue (default) or Grid
+    ChimeraBoardFitLook() // owner, Nov 29: fit the board to the screen (default) or fixed sizes
     Text("Typeface", color = darkTableColors.text, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
     Row(Modifier.hintedHorizontalScroll(), verticalAlignment = Alignment.CenterVertically) {
         listOf("" to "Arcana", "serif" to "Serif", "mono" to "Mono", "condensed" to "Condensed").forEach { (id, label) ->
