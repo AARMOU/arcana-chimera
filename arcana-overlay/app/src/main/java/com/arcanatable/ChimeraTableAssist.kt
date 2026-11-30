@@ -150,6 +150,9 @@ internal object ChimeraFollow {
     /** Scrolling or zooming the table pauses following until the next turn. */
     var pausedTurn by mutableIntStateOf(Int.MIN_VALUE)
     @Volatile var programmatic = false
+    /** When the table's own jump to the active player last ended (an instant jump can end before its scroll is seen). */
+    @Volatile var programmaticAt = 0L
+    fun justJumped(now: Long = android.os.SystemClock.uptimeMillis()) = now - programmaticAt < 400
     private val COMBAT = setOf("DECLARE_ATTACKERS", "DECLARE_BLOCKERS", "FIRST_STRIKE_COMBAT_DAMAGE", "COMBAT_DAMAGE")
 
     fun following(turn: Int) = ChimeraAssist.expandActive.value && pausedTurn != turn

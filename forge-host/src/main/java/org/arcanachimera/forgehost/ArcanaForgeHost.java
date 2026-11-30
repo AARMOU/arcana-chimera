@@ -890,9 +890,10 @@ public final class ArcanaForgeHost {
 
     private void watchLife(Game game) {
         if (lifeWatched == game) return;
-        synchronized (lifeLock) { lifeEvents.clear(); }
+        synchronized (lifeLock) { lifeEvents.clear(); playEvents.clear(); }
         lifeWatched = game;
         game.subscribeToEvents(new LifeLedger(game));
+        game.subscribeToEvents(new PlayLedger(game));
     }
 
     /** The life changes not yet sent to the app (oldest first); put back with {@link #unsendLife} if not sent. */
@@ -906,6 +907,136 @@ public final class ArcanaForgeHost {
     }
     private void unsendLife(JSONArray sent) {
         synchronized (lifeLock) { for (int i = sent.length() - 1; i >= 0; i--) lifeEvents.add(0, sent.optJSONObject(i)); }
+    }
+
+    // ---- Played cards (owner, Nov 29: "when a player other than myself plays a card, the played card's image popped up") ----
+    // Arcana's played-card popup, recent-plays strip, ability banners and opponent-turn recap all read the update's
+    // "events" in Argentum's shape (spellCast, permanentEntered, abilityActivated/abilityTriggered, creatureAttacked,
+    // creatureDied, lifeChanged). Forge sent an empty list, so none of them ever appeared in Forge games.
+
+    /** The plays not yet sent to the app (oldest first). Guarded by lifeLock; "fid" is the acting player's Forge id. */
+    private final List<JSONObject> playEvents = new ArrayList<>();
+
+    private void addPlay(Game game, JSONObject e) {
+        synchronized (lifeLock) { if (lifeWatched == game && playEvents.size() < 400) playEvents.add(e); }
+    }
+
+    /** This update's plays, with "isYours" for this view's own seat; put back with {@link #unsendPlays} if not sent. */
+    private JSONArray takePlays() {
+        Player you = lifeYou;
+        synchronized (lifeLock) {
+            JSONArray out = new JSONArray();
+            for (JSONObject e : playEvents) {
+                if (!e.has("fid")) { out.put(e); continue; } // put back by unsendPlays: already done
+                int fid = e.optInt("fid", -1);
+                e.remove("fid");
+                try {
+                    boolean yours = you != null && fid == you.getId();
+                    e.put("isYours", yours);
+                    String who = e.optString("who");
+                    e.remove("who");
+                    if (e.has("verb")) { // "Goose cast Lightning Bolt", "You played Forest"
+                        e.put("description", (yours ? "You" : who) + " " + e.optString("verb"));
+                        e.remove("verb");
+                    }
+                } catch (Exception ignored) { }
+                out.put(e);
+            }
+            playEvents.clear();
+            return out;
+        }
+    }
+    private void unsendPlays(JSONArray sent) {
+        // Already worked out for this seat (isYours, description); takePlays leaves such entries as they are.
+        synchronized (lifeLock) { for (int i = sent.length() - 1; i >= 0; i--) playEvents.add(0, sent.optJSONObject(i)); }
+    }
+
+    /** Listens to Forge's game events (on its game thread) and writes down what each player played, in Argentum's shape. */
+    public final class PlayLedger {
+        private final Game game;
+        PlayLedger(Game game) { this.game = game; }
+
+        private String name(forge.game.player.PlayerView pv) {
+            if (pv == null) return "A player";
+            for (Player p : game.getRegisteredPlayers())
+                if (p.getId() == pv.getId() && p.getName() != null && !p.getName().trim().isEmpty()) return p.getName();
+            return pv.getName();
+        }
+
+        private JSONObject base(String type, forge.game.player.PlayerView by) throws Exception {
+            return new JSONObject().put("type", type).put("fid", by == null ? -1 : by.getId()).put("who", name(by));
+        }
+
+        /** A spell cast, or an ability put on the stack (mana abilities never get here: they don't use the stack). */
+        @com.google.common.eventbus.Subscribe
+        public void cast(forge.game.event.GameEventSpellAbilityCast ev) {
+            try {
+                if (ev.sa() == null || ev.si() == null) return;
+                forge.game.card.CardView host = ev.sa().getHostCard();
+                if (host == null) return;
+                forge.game.player.PlayerView by = ev.si().getActivatingPlayer();
+                // A face-down spell (morph, disguise...) keeps its name hidden from the other players.
+                boolean hidden = host.isFaceDown();
+                String cardName = hidden ? "Face-down spell" : host.getName();
+                if (ev.sa().isSpell()) {
+                    List<String> aimed = new ArrayList<>(); // Forge's own target text carries card numbers ("Bear (123)")
+                    if (!hidden) {
+                        if (ev.si().getTargetPlayers() != null) for (forge.game.player.PlayerView t : ev.si().getTargetPlayers()) aimed.add(name(t));
+                        if (ev.si().getTargetCards() != null) for (forge.game.card.CardView t : ev.si().getTargetCards()) aimed.add(t.isFaceDown() ? "a face-down card" : t.getName());
+                    }
+                    String target = aimed.isEmpty() ? "" : " targeting " + String.join(", ", aimed);
+                    JSONObject e = base("spellCast", by).put("spellId", cardId(host.getId())).put("spellName", cardName).put("verb", "cast " + cardName + target);
+                    if (hidden) e.put("chimeraFaceDown", true);
+                    addPlay(game, e);
+                } else {
+                    String text = ev.si().getText();
+                    if (text == null || text.trim().isEmpty()) text = ev.sa().getDescription();
+                    if (text == null || text.trim().isEmpty() || hidden) return;
+                    addPlay(game, base(ev.si().isTrigger() ? "abilityTriggered" : "abilityActivated", by)
+                            .put("sourceId", cardId(host.getId())).put("sourceName", host.getName()).put("abilityDescription", plain(text)));
+                }
+            } catch (Exception ignored) { }
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void land(forge.game.event.GameEventLandPlayed ev) {
+            try {
+                if (ev.land() == null) return;
+                String n = ev.land().getName();
+                addPlay(game, base("permanentEntered", ev.player()).put("cardId", cardId(ev.land().getId())).put("cardName", n).put("verb", "played " + n));
+            } catch (Exception ignored) { }
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void attackers(forge.game.event.GameEventAttackersDeclared ev) {
+            try {
+                if (ev.attackersMap() == null) return;
+                for (forge.game.card.CardView c : ev.attackersMap().values())
+                    addPlay(game, base("creatureAttacked", ev.player()).put("creatureId", cardId(c.getId())).put("creatureName", c.getName()));
+            } catch (Exception ignored) { }
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void zone(forge.game.event.GameEventCardChangeZone ev) {
+            try {
+                if (ev.card() == null || ev.from() == null || ev.to() == null) return;
+                if (ev.from().zoneType() != ZoneType.Battlefield || ev.to().zoneType() != ZoneType.Graveyard) return;
+                forge.game.card.CardView.CardStateView st = ev.card().getCurrentState();
+                if (st == null || !st.isCreature()) return;
+                addPlay(game, base("creatureDied", ev.card().getController()).put("creatureId", cardId(ev.card().getId())).put("creatureName", ev.card().getName()));
+            } catch (Exception ignored) { }
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void life(forge.game.event.GameEventPlayerLivesChanged ev) {
+            try {
+                if (ev.player() == null || ev.newLives() == ev.oldLives()) return;
+                Player p = null;
+                for (Player q : game.getRegisteredPlayers()) if (q.getId() == ev.player().getId()) p = q;
+                addPlay(game, base("lifeChanged", ev.player()).put("playerId", p == null ? JSONObject.NULL : playerId(p))
+                        .put("oldLife", ev.oldLives()).put("newLife", ev.newLives()));
+            } catch (Exception ignored) { }
+        }
     }
 
     /** Listens to Forge's game events (on its game thread) and writes down who lost or gained life, and why. */
@@ -1303,7 +1434,6 @@ public final class ArcanaForgeHost {
         JSONObject update = new JSONObject()
                 .put("type", "stateUpdate")
                 .put("state", state(game, you == null ? null : you.getPlayer()))
-                .put("events", new JSONArray())
                 .put("legalActions", legal)
                 .put("pendingDecision", JSONObject.NULL)
                 .put("nextStopPoint", JSONObject.NULL)
@@ -1333,9 +1463,11 @@ public final class ArcanaForgeHost {
         // left the game waiting forever (owner's report, Nov 12: trigger order, turn 12). The question stays the last word.
         JSONArray life = takeLife(); // Arcana's diagnostic log writes each one down (owner, Nov 17)
         if (life.length() > 0) update.put("chimeraLifeEvents", life);
+        JSONArray plays = takePlays(); // owner, Nov 29: the played-card popup, recent plays, banners and turn recap
+        update.put("events", plays);
         boolean sent;
         synchronized (sendLock) { sent = pending == null; if (sent) sink.accept(update); }
-        if (!sent) unsendLife(life);
+        if (!sent) { unsendLife(life); unsendPlays(plays); }
         if (sent && !blockStep && !inputKind.equals("InputBlock")) showAfterBlocks = false; // the app has now seen another step
         if (!sent) emitDecision();
     }
@@ -1765,6 +1897,7 @@ public final class ArcanaForgeHost {
     }
 
     private static String cardId(Card c) { return "f" + c.getId(); }
+    private static String cardId(int forgeId) { return "f" + forgeId; }
     private static String key(String type, String cardId, String abilityId) { return type + "|" + cardId + "|" + abilityId; }
 
     private static String zoneName(ZoneType z) {

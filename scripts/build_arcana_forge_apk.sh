@@ -157,6 +157,7 @@ python3 "$ROOT/scripts/patch_forge_process.py" "$APP" # owner, Nov 21: Forge in 
 python3 "$ROOT/scripts/patch_table_chat.py" "$APP" # owner, Nov 23: chat in Forge multiplayer games, relayed by the host
 python3 "$ROOT/scripts/patch_hand_log.py" "$APP" # owner, Nov 23: Game log in Cast's place (Cast stays in Studio)
 python3 "$ROOT/scripts/patch_table_assist.py" "$APP" # owner, Nov 23: auto-pass, pop-ups, Catalogue opening hand, follow, undo
+python3 "$ROOT/scripts/patch_follow_expand.py" "$APP" # owner, Nov 29: the table view opens the active player's board
 python3 "$ROOT/scripts/patch_quick_studio.py" "$APP" # owner, Nov 29: Quick Studio during games with other people
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
