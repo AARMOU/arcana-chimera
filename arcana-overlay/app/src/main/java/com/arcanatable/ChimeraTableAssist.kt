@@ -308,8 +308,8 @@ private fun ChimeraCheckItem(label: String, flag: ChimeraFlag) {
 
 @Composable
 internal fun ChimeraAssistSettingsRows() {
-    SettingsToggle("Show other players' spells big", "While another player's spell or ability is on the stack, it shows large in the " +
-        "middle of the table with its rules text, who cast it and what it targets, with RESOLVE and RESPOND. ▾ shrinks it until the stack changes.",
+    SettingsToggle("Show other players' spells", "While another player's spell or ability is on the stack, a bar above your hand shows " +
+        "who cast what and what it targets, with RESOLVE. Tap the bar to read the card's rules text and respond.",
         ChimeraAssist.spotlight.value, { ChimeraAssist.spotlight.set(it) })
     SettingsToggle("Expand the active player on the table", "The table view shows whose turn it is full size and shrinks the others to fit, " +
         "scrolling to them. Scrolling or zooming the table pauses this until the next turn.", ChimeraAssist.expandActive.value, { ChimeraAssist.expandActive.set(it) })

@@ -25,11 +25,11 @@ class StackSpotlightTests(unittest.TestCase):
         assist = (OVERLAY / "ChimeraTableAssist.kt").read_text(encoding="utf-8")
         self.assertIn('val spotlight = ChimeraFlag("stack_spotlight", true)', assist)
         self.assertIn("boardFit, spotlight)", assist)
-        self.assertIn("Show other players' spells big", assist)
+        self.assertIn("Show other players' spells", assist)
 
     def test_view_has_resolve_respond_and_shrink(self):
         view = (OVERLAY / "ChimeraStackSpotlight.kt").read_text(encoding="utf-8")
-        for tag in ("chimera-spotlight-resolve", "chimera-spotlight-respond", "chimera-spotlight-shrink", "chimera-spotlight-chip", "chimera-spotlight-targets"):
+        for tag in ("chimera-spotlight-resolve", "chimera-spotlight-respond", "chimera-spotlight-shrink", "chimera-spotlight-bar", "chimera-spotlight-targets"):
             self.assertIn(tag, view)
         self.assertIn("t.sendArgentumPriority()", view)
         self.assertIn("ManaSymbolText(rules", view)

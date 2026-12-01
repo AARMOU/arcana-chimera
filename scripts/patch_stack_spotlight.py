@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Chimera-only: other players' spells shown big, like MTG Arena (owner, Nov 30; overlay: ChimeraStackSpotlight.kt).
+"""Chimera-only: other players' spells in a bar you can open, like MTG Arena (owner, Nov 30; overlay: ChimeraStackSpotlight.kt).
 
 * Stack items keep their rules text, type line and mana cost (Forge sends them; Arcana dropped them).
-* The big card is drawn over the table; the small stack pile, the 2-second played popup and the "targets you" note
-  step aside while it is showing (the pile comes back when you shrink it to its chip).
+* A one-line spell bar sits above your hand (tap it for the big card); the small stack pile, the 2-second played
+  popup and the "targets you" note step aside while it is showing. The permanent pop-ups at the top are untouched.
 * Smart stops: "Pass to my turn" always stops for another player's spell or ability when you can respond to it; when
   you can't, the big card still stays up for a moment before passing on. "Skip when I can't respond" waits longer too.
 
