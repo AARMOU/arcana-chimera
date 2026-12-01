@@ -109,7 +109,7 @@ done
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraArt.kt" "$APP/src/main/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraHandFit.kt" "$APP/src/main/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraDrawer.kt" "$APP/src/main/java/com/arcanatable/"
-for f in ChimeraView ChimeraHand ChimeraHandCards ChimeraBackdrops ChimeraPresets ChimeraPlay ChimeraStudio ChimeraSkins ChimeraChoice ChimeraTerminal ChimeraTutorialBoards ChimeraHaptics ChimeraFeatures ChimeraXp ChimeraLegal GooseClippyLines GooseClippyFeature ChimeraRoomHostGuardService ChimeraGuestSeat ChimeraCrashLog ChimeraTableAssist ChimeraQuickStudio ChimeraBoardFit; do
+for f in ChimeraView ChimeraHand ChimeraHandCards ChimeraBackdrops ChimeraPresets ChimeraPlay ChimeraStudio ChimeraSkins ChimeraChoice ChimeraTerminal ChimeraTutorialBoards ChimeraHaptics ChimeraFeatures ChimeraXp ChimeraLegal GooseClippyLines GooseClippyFeature ChimeraRoomHostGuardService ChimeraGuestSeat ChimeraCrashLog ChimeraTableAssist ChimeraQuickStudio ChimeraBoardFit ChimeraStackSpotlight; do
   cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/$f.kt" "$APP/src/main/java/com/arcanatable/"
 done
 mkdir -p "$APP/src/main/assets/chimera_xp" && cp "$ROOT"/arcana-overlay/app/src/main/assets/chimera_xp/*.jpg "$APP/src/main/assets/chimera_xp/" # XP Desktop wallpapers
@@ -159,6 +159,7 @@ python3 "$ROOT/scripts/patch_hand_log.py" "$APP" # owner, Nov 23: Game log in Ca
 python3 "$ROOT/scripts/patch_table_assist.py" "$APP" # owner, Nov 23: auto-pass, pop-ups, Catalogue opening hand, follow, undo
 python3 "$ROOT/scripts/patch_follow_expand.py" "$APP" # owner, Nov 29: the table view opens the active player's board
 python3 "$ROOT/scripts/patch_board_fit.py" "$APP" # owner, Nov 29: boards shrink their cards to fit before they scroll
+python3 "$ROOT/scripts/patch_stack_spotlight.py" "$APP" # owner, Nov 30: other players' spells big, like MTG Arena
 python3 "$ROOT/scripts/patch_quick_studio.py" "$APP" # owner, Nov 29: Quick Studio during games with other people
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'

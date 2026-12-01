@@ -1211,7 +1211,19 @@ public final class ArcanaForgeHost {
             for (Player p : tc.getTargetPlayers()) if (p == me) return false;
             for (Card c : tc.getTargetCards()) if (c.getController() == me) return false;
         }
-        return true;
+        // Owner, Nov 30 (like MTG Arena): never skip a spell you could answer (a counterspell, an instant, an ability).
+        return !canRespond(me);
+    }
+
+    /** Has this player anything to do right now besides passing: a spell or non-mana ability they can afford? */
+    private boolean canRespond(Player me) {
+        try {
+            for (ZoneType z : new ZoneType[]{ZoneType.Hand, ZoneType.Battlefield, ZoneType.Command, ZoneType.Graveyard, ZoneType.Exile})
+                for (Card c : me.getCardsIn(z))
+                    for (SpellAbility sa : c.getAllPossibleAbilities(me, true))
+                        if (!sa.isLandAbility() && !sa.isManaAbility() && affordable(sa, me)) return true;
+        } catch (RuntimeException ignored) { return true; } // can't tell: show it rather than skip it
+        return false;
     }
 
     private void emitSafely() {

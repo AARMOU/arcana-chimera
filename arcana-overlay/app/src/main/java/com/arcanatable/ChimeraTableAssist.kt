@@ -97,9 +97,10 @@ internal object ChimeraAssist {
     // Studio › Looks
     val catalogueOpeningHand = ChimeraFlag("opening_hand_catalogue", true)
     val boardFit = ChimeraFlag("board_fit", true) // owner, Nov 29: cards shrink to fit the board before it scrolls
+    val spotlight = ChimeraFlag("stack_spotlight", true) // owner, Nov 30: other players' spells big, like MTG Arena
 
     private val all = listOf(skipWhenCantRespond, stopAttacked, stopTargeted, stopSpellCast, popups, popTargeted, popRemoved,
-        popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, catalogueOpeningHand, boardFit)
+        popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, catalogueOpeningHand, boardFit, spotlight)
 
     /** The running auto-pass stops when the turn it started on ends (Pass to end of turn), not at your next turn. */
     @Volatile var toEndOfTurn = false
@@ -307,6 +308,9 @@ private fun ChimeraCheckItem(label: String, flag: ChimeraFlag) {
 
 @Composable
 internal fun ChimeraAssistSettingsRows() {
+    SettingsToggle("Show other players' spells big", "While another player's spell or ability is on the stack, it shows large in the " +
+        "middle of the table with its rules text, who cast it and what it targets, with RESOLVE and RESPOND. ▾ shrinks it until the stack changes.",
+        ChimeraAssist.spotlight.value, { ChimeraAssist.spotlight.set(it) })
     SettingsToggle("Expand the active player on the table", "The table view shows whose turn it is full size and shrinks the others to fit, " +
         "scrolling to them. Scrolling or zooming the table pauses this until the next turn.", ChimeraAssist.expandActive.value, { ChimeraAssist.expandActive.set(it) })
     if (ChimeraAssist.expandActive.value) SettingsToggle("Also expand the player being attacked", "While attackers and blockers are declared and combat damage is dealt.",
