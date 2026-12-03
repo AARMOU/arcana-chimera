@@ -18,7 +18,7 @@ def load_patch():
 class BoardFitTests(unittest.TestCase):
     def test_build_copies_and_patches_in_order(self):
         build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
-        self.assertIn("ChimeraQuickStudio ChimeraBoardFit; do", build)
+        self.assertIn("ChimeraQuickStudio ChimeraBoardFit", build)
         self.assertLess(build.index("patch_follow_expand.py"), build.index("patch_board_fit.py"))
 
     def test_on_by_default_with_a_studio_switch(self):

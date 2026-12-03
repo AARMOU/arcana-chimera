@@ -310,6 +310,14 @@ public final class SoakTest {
                         JSONObject p = (JSONObject) o;
                         if (p.optString("playerId").equals(me) && p.optBoolean("hasLost")) youLost = true;
                     }
+                    if (turn > turnLimit && me.equals(ArcanaForgeHost.HUMAN_ID) && System.getenv("SOAK_DUMP_LOG") != null) {
+                        // Owner, Dec 2 (detailed game log): SOAK_DUMP_LOG=1 prints the game log the app would show.
+                        JSONArray log = st.optJSONArray("gameLog");
+                        for (int i = 0; log != null && i < log.length(); i++) {
+                            JSONObject l = log.getJSONObject(i);
+                            System.out.println("LOG " + (l.has("isYours") ? (l.optBoolean("isYours") ? "[you] " : "[opp] ") : "      ") + l.optString("description"));
+                        }
+                    }
                     if (turn > turnLimit && me.equals(ArcanaForgeHost.HUMAN_ID)) {
                         String extra = verdict(host);
                         return extra != null ? extra : "TURN LIMIT";

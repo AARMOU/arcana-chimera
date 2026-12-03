@@ -892,6 +892,7 @@ public final class ArcanaForgeHost {
         if (lifeWatched == game) return;
         synchronized (lifeLock) { lifeEvents.clear(); playEvents.clear(); }
         lifeWatched = game;
+        ChimeraLog.attach(game); // owner, Dec 2: the detailed game log (one writer per game)
         game.subscribeToEvents(new LifeLedger(game));
         game.subscribeToEvents(new PlayLedger(game));
     }
@@ -1102,6 +1103,7 @@ public final class ArcanaForgeHost {
                 JSONObject e = entry(ev.player(), ev.oldLives(), ev.newLives(), cause);
                 if (pending) e.put("pending", true);
                 add(e);
+                ChimeraLog.life(game, ev, ev.player().getId(), e.optString("name"), ev.oldLives(), ev.newLives(), cause); // owner, Dec 2: the game log too
             } catch (Exception ignored) { }
         }
 
@@ -1164,6 +1166,156 @@ public final class ArcanaForgeHost {
                 SpellAbility sa = game.getStack().getResolvingAbility();
                 return sa.getHostCard() == null ? "" : joiner + sa.getHostCard().getName() + (sa.isTrigger() ? " (trigger)" : sa.isSpell() ? "" : " (ability)");
             } catch (RuntimeException e) { return ""; }
+        }
+    }
+
+    // ---- Owner, Dec 2: a more detailed game log ----------------------------------------------------------------------
+    /**
+     * Writes Chimera's own lines into Forge's game log, right after Forge's own line for the same event (Forge's log
+     * listens first: it subscribes when the game is made). Who cast what and how (warp, flashback, from exile...),
+     * what each ability does, what each spell targets and whose those targets are, cards moving between public zones
+     * that Forge doesn't log (returned to hand, put into a library, back to the command zone, returned from the
+     * graveyard or exile), tokens created, and every life change with its cause. One writer per game, however many
+     * people are watching it. Our lines are told apart by the identity of their message string.
+     */
+    static final class ChimeraLog {
+        /** Per game: our messages (by identity) -> {replaces the Forge line before it (1/0), acting player's Forge id}. */
+        private static final Map<Game, Map<String, int[]>> LINES = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+        private final Game game;
+        private ChimeraLog(Game game) { this.game = game; }
+
+        static void attach(Game game) {
+            synchronized (LINES) {
+                if (LINES.containsKey(game)) return;
+                LINES.put(game, java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>()));
+            }
+            ChimeraLog log = new ChimeraLog(game);
+            WRITERS.put(game, log);
+            game.subscribeToEvents(log);
+        }
+        /** This game's one writer. */
+        private static final Map<Game, ChimeraLog> WRITERS = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+        /** {replaces, fid} for one of our lines, or null for Forge's own. */
+        static int[] meta(Game game, String message) {
+            Map<String, int[]> m = LINES.get(game);
+            return m == null || message == null ? null : m.get(message);
+        }
+
+        @SuppressWarnings("StringOperationCanBeSimplified")
+        private void add(forge.game.GameLogEntryType type, String text, boolean replaces, int fid) {
+            Map<String, int[]> m = LINES.get(game);
+            if (m == null || text == null || text.trim().isEmpty()) return;
+            String msg = new String(text); // its own object, so it is recognised as ours
+            m.put(msg, new int[] { replaces ? 1 : 0, fid });
+            game.getGameLog().add(type, msg);
+        }
+
+        private String name(forge.game.player.PlayerView pv) {
+            if (pv == null) return "A player";
+            for (Player p : game.getRegisteredPlayers())
+                if (p.getId() == pv.getId() && p.getName() != null && !p.getName().trim().isEmpty()) return p.getName();
+            return pv.getName();
+        }
+
+        private static String name(Player p) { return p == null ? "a player" : p.getName(); }
+
+        private static String zone(ZoneType z) {
+            return switch (z) {
+                case Battlefield -> "the battlefield"; case Graveyard -> "the graveyard"; case Exile -> "exile";
+                case Library -> "the library"; case Hand -> "the hand"; case Command -> "the command zone"; case Stack -> "the stack";
+                default -> z.name().toLowerCase(java.util.Locale.ROOT);
+            };
+        }
+
+        /** "Smuggler's Copter (Miles)", "Pantlaza" (a player), "a face-down card". */
+        private static String targets(forge.game.spellability.TargetChoices tc) {
+            if (tc == null) return "";
+            List<String> out = new ArrayList<>();
+            for (Player p : tc.getTargetPlayers()) out.add(name(p));
+            for (Card c : tc.getTargetCards())
+                out.add(c.isFaceDown() ? "a face-down card" : c.getName() + (c.getController() == null ? "" : " (" + name(c.getController()) + ")"));
+            for (SpellAbility s : tc.getTargetSpells()) if (s.getHostCard() != null) out.add(s.getHostCard().getName() + " (on the stack)");
+            return String.join(", ", out);
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void cast(forge.game.event.GameEventSpellAbilityCast ev) {
+            try {
+                if (ev.sa() == null || ev.si() == null || ev.sa().getHostCard() == null || ev.sa().getHostCard().isFaceDown()) return;
+                forge.game.spellability.SpellAbilityStackInstance si = null;
+                for (forge.game.spellability.SpellAbilityStackInstance s : game.getStack()) if (s.getId() == ev.si().getId()) si = s;
+                if (si == null) return;
+                SpellAbility sa = si.getSpellAbility();
+                Card host = si.getSourceCard();
+                if (host == null) return;
+                String who = name(ev.si().getActivatingPlayer());
+                int fid = ev.si().getActivatingPlayer() == null ? -1 : ev.si().getActivatingPlayer().getId();
+                String aimed = targets(si.getTargetChoices());
+                StringBuilder b = new StringBuilder(who);
+                if (si.isSpell()) {
+                    b.append(" cast ").append(host.getName());
+                    List<String> how = new ArrayList<>();
+                    if (sa != null && sa.getAlternativeCost() != null) how.add(altCostLabel(sa.getAlternativeCost()));
+                    forge.game.zone.Zone from = host.getCastFrom();
+                    if (from != null && from.getZoneType() != ZoneType.Hand) how.add("from " + zone(from.getZoneType()));
+                    if (!how.isEmpty()) b.append(" (").append(String.join(", ", how)).append(")");
+                    if (!aimed.isEmpty()) b.append(" targeting ").append(aimed);
+                } else {
+                    String does = tidy(plain(si.getStackDescription() == null ? "" : si.getStackDescription()));
+                    String prefix = host.getName() + " - ";
+                    if (does.startsWith(prefix)) does = does.substring(prefix.length()).trim();
+                    b.append(si.isTrigger() ? "'s " + host.getName() + " triggered" : " activated " + host.getName());
+                    if (!does.isEmpty()) b.append(": ").append(does);
+                    if (!aimed.isEmpty() && !does.contains(aimed)) b.append(" → ").append(aimed);
+                }
+                add(forge.game.GameLogEntryType.STACK_ADD, b.toString(), true, fid);
+            } catch (RuntimeException ignored) { }
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void moved(forge.game.event.GameEventCardChangeZone ev) {
+            try {
+                forge.game.card.CardView c = ev.card();
+                if (c == null || ev.to() == null) return;
+                ZoneType to = ev.to().zoneType();
+                ZoneType from = ev.from() == null ? ZoneType.None : ev.from().zoneType();
+                String controller = name(c.getController());
+                int fid = c.getController() == null ? -1 : c.getController().getId();
+                if (c.isToken() && to == ZoneType.Battlefield && from == ZoneType.None) {
+                    String token = c.isFaceDown() ? "a face-down token" : c.getName().toLowerCase(java.util.Locale.ROOT).endsWith("token") ? c.getName() : c.getName() + " token";
+                    add(forge.game.GameLogEntryType.ZONE_CHANGE, controller + " created " + token, false, fid);
+                    return;
+                }
+                if (from == ZoneType.None || from == ZoneType.Stack || to == ZoneType.Stack) return; // casts and resolutions: the cast line
+                if (from == ZoneType.Battlefield && (to == ZoneType.Graveyard || to == ZoneType.Exile)) return; // Forge logs these
+                if (from == ZoneType.Library && to != ZoneType.Battlefield && to != ZoneType.Exile) return; // draws, tutors, mills (Forge logs mills)
+                if (from == ZoneType.Hand && (to == ZoneType.Graveyard || to == ZoneType.Library)) return; // discards (Forge logs), hidden
+                if (from == ZoneType.Hand && to == ZoneType.Battlefield && c.getCurrentState().isLand()) return; // a land played (Forge logs)
+                if (c.isFaceDown() && to != ZoneType.Battlefield) return; // foretold, hidden exile
+                String card = c.isFaceDown() ? "A face-down card" : c.getName();
+                String owner = name(c.getOwner());
+                String text = switch (to) {
+                    case Battlefield -> card + " entered the battlefield from " + zone(from) + " (" + controller + ")";
+                    case Hand -> card + " returned to " + owner + "'s hand from " + zone(from);
+                    case Library -> card + " was put into " + owner + "'s library from " + zone(from);
+                    case Command -> card + " went to the command zone from " + zone(from);
+                    case Exile -> card + " was exiled from " + zone(from) + (from == ZoneType.Library ? " (top of " + owner + "'s library)" : "");
+                    case Graveyard -> card + " was put into " + owner + "'s graveyard from " + zone(from);
+                    default -> null;
+                };
+                if (text != null) add(forge.game.GameLogEntryType.ZONE_CHANGE, text, false, fid);
+            } catch (RuntimeException ignored) { }
+        }
+
+        /** From the life ledger: every life change with its cause. Several viewers' ledgers see the same event; once. */
+        private final java.util.Set<Object> lifeSeen = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+        static void life(Game game, Object event, int fid, String who, int from, int to, String cause) {
+            ChimeraLog log = WRITERS.get(game);
+            if (log == null) return;
+            synchronized (log.lifeSeen) { if (!log.lifeSeen.add(event)) return; }
+            int change = to - from;
+            log.add(forge.game.GameLogEntryType.LIFE, who + ": " + from + " → " + to + " (" + (change > 0 ? "+" : "−") + Math.abs(change) + "), " + cause, true, fid);
         }
     }
 
@@ -1468,13 +1620,27 @@ public final class ArcanaForgeHost {
                         // Forge's automatic payment then uses the floating mana first.
                         String type = sa.isLandAbility() ? "PlayLand" : sa.isSpell() ? "CastSpell" : "ActivateAbility";
                         String cardId = cardId(c);
-                        String abilityId = type.equals("ActivateAbility") ? "sa" + sa.getId() : "";
-                        JSONObject a = new JSONObject().put("type", type).put("playerId", this.me);
-                        if (type.equals("ActivateAbility")) a.put("sourceId", cardId).put("abilityId", abilityId); else a.put("cardId", cardId);
+                        // Owner, Dec 2 (warp bug): every way to cast or play a card has its own id. Before, a card's
+                        // normal cast and its warp cast shared one key and the later one (warp) replaced the
+                        // first, so tapping the normal cast could warp the card.
+                        String abilityId = "sa" + sa.getId();
+                        JSONObject a = new JSONObject().put("type", type).put("playerId", this.me).put("abilityId", abilityId);
+                        if (type.equals("ActivateAbility")) a.put("sourceId", cardId); else a.put("cardId", cardId);
                         boolean affordable = sa.isLandAbility() || sa.isManaAbility() || affordable(sa, me);
-                        if (affordable) offered.put(key(type, cardId, abilityId), sa);
+                        if (affordable) {
+                            offered.put(key(type, cardId, abilityId), sa);
+                            // An action built without an ability id (an older client, or the app's own cast/replay
+                            // shortcuts) means the card's first, ordinary way to cast or play it, never an alternative cost.
+                            if (!type.equals("ActivateAbility")) offered.putIfAbsent(key(type, cardId, ""), sa);
+                        }
                         // Owner, Nov 10: "it only says 'play land'": name the land (Forge's own text for it is "Play land").
                         String label = sa.isManaAbility() ? "Tap for mana: " + sa : sa.isLandAbility() ? "Play " + c.getName() : sa.toString();
+                        // Owner, Dec 2: an alternative cost (warp, flashback, ...) or a mode is listed with its card's
+                        // name, without the reminder text: "Starfield Vocalist — Warp {1}{U}".
+                        if (type.equals("CastSpell") && !label.contains(c.getName())) {
+                            String bare = label.replaceAll("(?s)\\s*\\([^()]*\\)\\s*$", "").trim();
+                            label = c.getName() + " — " + (bare.isEmpty() ? label.trim() : bare);
+                        }
                         JSONObject offer = action(type, label, a).put("isAffordable", affordable);
                         if (sa.isManaAbility()) offer.put("isManaAbility", true);
                         legal.put(offer);
@@ -1696,7 +1862,15 @@ public final class ArcanaForgeHost {
         return out;
     }
 
-    private static final java.util.Set<forge.game.GameLogEntryType> LOGGED = forge.game.GameLogVerbosity.MEDIUM.getIncludedTypes();
+    private static final java.util.Set<forge.game.GameLogEntryType> LOGGED = logged();
+    /** Forge's medium detail, plus control changes and replacement effects (owner, Dec 2: a more detailed log). */
+    private static java.util.Set<forge.game.GameLogEntryType> logged() {
+        java.util.Set<forge.game.GameLogEntryType> t = java.util.EnumSet.noneOf(forge.game.GameLogEntryType.class);
+        t.addAll(forge.game.GameLogVerbosity.MEDIUM.getIncludedTypes());
+        t.add(forge.game.GameLogEntryType.PLAYER_CONTROL);
+        t.add(forge.game.GameLogEntryType.EFFECT_REPLACED);
+        return t;
+    }
 
     /**
      * Forge's game log for Arcana's (owner, Nov 9: "the game log doesn't appear to be recording the game"; the bridge
@@ -1708,17 +1882,42 @@ public final class ArcanaForgeHost {
         java.util.List<forge.game.GameLogEntry> all = game.getGameLog().getAllEntries();
         java.util.List<forge.game.GameLogEntry> shown = new ArrayList<>();
         java.util.List<Integer> at = new ArrayList<>(); // each shown entry's place in the full log
+        Map<forge.game.GameLogEntry, Integer> repeats = new java.util.IdentityHashMap<>(); // shown entry -> extra identical lines folded into it
+        // Owner, Dec 2: Chimera's more detailed line takes the place of Forge's own line for the same event (Forge writes
+        // its line just after ours, or just before).
+        java.util.Set<Integer> replaced = new java.util.HashSet<>();
         for (int k = 0; k < all.size(); k++) {
             forge.game.GameLogEntry e = all.get(k);
-            if (e != null && LOGGED.contains(e.type()) && e.message() != null && !e.message().trim().isEmpty()) { shown.add(e); at.add(k); }
+            int[] ours = e == null ? null : ChimeraLog.meta(game, e.message());
+            if (ours == null || ours[0] != 1) continue;
+            int hit = -1;
+            for (int j = k + 1; j < Math.min(all.size(), k + 6) && hit < 0; j++)
+                if (all.get(j) != null && all.get(j).type() == e.type() && ChimeraLog.meta(game, all.get(j).message()) == null && !replaced.contains(j)) hit = j;
+            for (int j = k - 1; j >= Math.max(0, k - 5) && hit < 0; j--)
+                if (all.get(j) != null && all.get(j).type() == e.type() && ChimeraLog.meta(game, all.get(j).message()) == null && !replaced.contains(j)) hit = j;
+            if (hit >= 0) replaced.add(hit);
+        }
+        for (int k = 0; k < all.size(); k++) {
+            forge.game.GameLogEntry e = all.get(k);
+            if (e == null || !LOGGED.contains(e.type()) || e.message() == null || e.message().trim().isEmpty() || replaced.contains(k)) continue;
+            int[] ours = ChimeraLog.meta(game, e.message());
+            // Several identical lines in a row (tokens made together): one line with a count.
+            if (ours != null && !shown.isEmpty() && shown.get(shown.size() - 1).message().equals(e.message()) && ChimeraLog.meta(game, shown.get(shown.size() - 1).message()) != null) {
+                repeats.merge(shown.get(shown.size() - 1), 1, Integer::sum);
+                continue;
+            }
+            shown.add(e); at.add(k);
         }
         int from = Math.max(0, shown.size() - 200);
         for (int i = from; i < shown.size(); i++) {
             forge.game.GameLogEntry e = shown.get(i);
-            JSONObject line = new JSONObject().put("description", plain(e.message()))
+            int extra = repeats.getOrDefault(e, 0);
+            JSONObject line = new JSONObject().put("description", logText(e) + (extra > 0 ? " (×" + (extra + 1) + ")" : ""))
                     .put("type", e.type() == forge.game.GameLogEntryType.TURN ? "turnChanged" : e.type().name().toLowerCase(java.util.Locale.ROOT))
                     .put("eventIndex", i);
-            if (viewer != null && e.sourceCard() != null && e.sourceCard().getController() != null)
+            int[] ours = ChimeraLog.meta(game, e.message());
+            if (viewer != null && ours != null && ours[1] >= 0) line.put("isYours", ours[1] == viewer.getId());
+            else if (viewer != null && e.sourceCard() != null && e.sourceCard().getController() != null)
                 line.put("isYours", e.sourceCard().getController().getId() == viewer.getId());
             // Owner, Nov 9: medium detail in the list, full detail on tap. Everything Forge logged from this entry up to
             // the next shown one (mana, phases, damage, zone moves...), at most 30 lines.
@@ -1726,12 +1925,36 @@ public final class ArcanaForgeHost {
             JSONArray details = new JSONArray();
             for (int k = at.get(i) + 1; k < end && details.length() < 30; k++) {
                 forge.game.GameLogEntry d = all.get(k);
-                if (d != null && d.message() != null && !d.message().trim().isEmpty()) details.put(plain(d.message()));
+                if (d != null && d.message() != null && !d.message().trim().isEmpty()) details.put(tidy(plain(d.message())));
             }
             if (details.length() > 0) line.put("details", details);
             out.put(line);
         }
         return out;
+    }
+
+    /** Forge's debugging tails off a log line: " [Zone Changer: X]", " ([Aspiring Champion - Creature 3 / 3])". */
+    static String tidy(String text) {
+        String t = text;
+        for (int i = 0; i < 4; i++) {
+            String next = t.replaceAll("\\s*\\(\\[[^\\]]*\\]\\)", "").replaceAll("\\s*\\[[A-Za-z ]+:[^\\]]*\\]\\s*$", "")
+                    .replaceAll("\\s*\\(Targeting: [^)]*\\)", "");
+            if (next.equals(t)) break;
+            t = next;
+        }
+        return t.trim();
+    }
+
+    /** One log entry as the app shows it. A spell resolving reads "Lightning Bolt resolved"; an ability, "Resolved: ...". */
+    private static String logText(forge.game.GameLogEntry e) {
+        String t = tidy(plain(e.message()));
+        if (e.type() == forge.game.GameLogEntryType.STACK_RESOLVE && e.sourceCard() != null && e.sourceCard().getName() != null) {
+            String n = e.sourceCard().getName();
+            if (t.equals(n) || t.startsWith(n + " - ")) return n + " resolved";
+            // An ability: its text is already on the line where it went on the stack.
+            if (!t.contains(" fizzles")) return n + "'s ability resolved";
+        }
+        return t;
     }
 
     private static JSONObject fillPlayer(JSONObject p) throws Exception { return fill(p, "player"); }
@@ -1895,6 +2118,13 @@ public final class ArcanaForgeHost {
         }
     }
 
+    /** "warp", "flashback", "more than meets the eye": Forge's alternative-cost name as a player would say it. */
+    static String altCostLabel(forge.game.spellability.AlternativeCost ac) {
+        if (ac == forge.game.spellability.AlternativeCost.MTMtE) return "more than meets the eye";
+        if (ac == forge.game.spellability.AlternativeCost.BeamMeUp) return "beam me up";
+        return ac.name().replaceAll("([a-z])([A-Z])", "$1 $2").toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** A spell or ability on Forge's stack, as an Arcana stack card (abilities aren't cards in Forge's stack zone). */
     private JSONObject stackItem(forge.game.spellability.SpellAbilityStackInstance si) throws Exception {
         Card src = si.getSourceCard();
@@ -1911,6 +2141,12 @@ public final class ArcanaForgeHost {
         }
         String controller = playerId(si.getActivatingPlayer());
         item.put("controllerId", controller).put("ownerId", controller);
+        // Owner, Dec 2: how a spell was cast when not the ordinary way ("warp", "flashback"...), for the stack strip.
+        try {
+            SpellAbility cast = si.getSpellAbility();
+            if (si.isSpell() && cast != null && cast.getAlternativeCost() != null)
+                item.put("castProvenanceLabel", altCostLabel(cast.getAlternativeCost()));
+        } catch (RuntimeException ignored) { }
         JSONArray targets = new JSONArray();
         forge.game.spellability.TargetChoices tc = si.getTargetChoices();
         if (tc != null) {

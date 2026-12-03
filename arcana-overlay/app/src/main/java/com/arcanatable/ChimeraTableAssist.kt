@@ -350,7 +350,9 @@ internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, 
             val near = big * 0.62f   // middle → first side card
             val far = big * 0.36f    // first → second side card
             val stepPx = with(LocalDensity.current) { near.toPx() }.coerceAtLeast(1f)
-            Box(Modifier.fillMaxSize().pointerInput(n, stepPx) {
+            // Owner, Dec 2: after a game, swiping did nothing (only tapping a side card moved it). The swipe handler was
+            // keyed on the hand size only, so a new hand of the same size kept driving the old hand's position.
+            Box(Modifier.fillMaxSize().pointerInput(pos, n, stepPx) {
                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectHorizontalDragGestures(
                     onDragStart = { tracker.resetTracking() },
