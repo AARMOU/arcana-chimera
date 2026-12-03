@@ -308,7 +308,7 @@ edit("TableController.kt", 'var respondToOwnStack by run { mutableStateOf(option
 edit("TableController.kt", 'if (!tutorialPracticeActive) respondToOwnStack = JSONObject(checkpoint).optBoolean("respondToOwnStack")',
      'if (!tutorialPracticeActive) respondToOwnStack = false // owner, Nov 19: setting removed; always off')
 edit(D, 'SettingsToggle("Skip AI actions unless needed", "Offline games: pass over AI spells and abilities unless they affect you. Prompts and blocks still stop the game.",',
-     'SettingsToggle("Skip AI spells that don\'t target you", "Offline games: on AI turns, pass automatically unless an AI spell or ability targets you or your cards. Spells that hit everyone, like board wipes, are skipped too. Questions and blocks still stop the game.",')
+     'SettingsToggle("Skip AI spells that don\'t target you", "Offline games: on AI turns, pass automatically unless an AI spell or ability targets you or your cards, or you have a real answer to it: an instant, a flash card, or an ability that counters, protects or removes. Questions and blocks still stop the game.",')
 edit(D, '"Notify you when Forge is waiting for your move."', '"Notify you when a game is waiting for your move."')
 # Help first (tutorials, licences), then troubleshooting.
 edit(D, '                "HELP & DIAGNOSTICS" -> "setting-help-diagnostics"\n',

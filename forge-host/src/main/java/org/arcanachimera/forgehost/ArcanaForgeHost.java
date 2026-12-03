@@ -1215,14 +1215,53 @@ public final class ArcanaForgeHost {
         return !canRespond(me);
     }
 
-    /** Has this player anything to do right now besides passing: a spell or non-mana ability they can afford? */
+    /**
+     * Has this player a real answer right now? Owner, Dec 2: only stop for real answers, not for every ability on the
+     * board. Counts: any spell they can cast and afford at this moment (on an AI turn that means instants and flash),
+     * and activated abilities whose effect is a typical response (see {@link #isAnswer}). Crew, tokens, card draw,
+     * plain +X/+X pumps and the like don't count.
+     */
     private boolean canRespond(Player me) {
         try {
             for (ZoneType z : new ZoneType[]{ZoneType.Hand, ZoneType.Battlefield, ZoneType.Command, ZoneType.Graveyard, ZoneType.Exile})
                 for (Card c : me.getCardsIn(z))
-                    for (SpellAbility sa : c.getAllPossibleAbilities(me, true))
-                        if (!sa.isLandAbility() && !sa.isManaAbility() && affordable(sa, me)) return true;
+                    for (SpellAbility sa : c.getAllPossibleAbilities(me, true)) {
+                        if (sa.isLandAbility() || sa.isManaAbility()) continue;
+                        if (!sa.isSpell() && !isAnswer(sa)) continue;
+                        if (affordable(sa, me)) return true;
+                    }
         } catch (RuntimeException ignored) { return true; } // can't tell: show it rather than skip it
+        return false;
+    }
+
+    private static final java.util.Set<forge.game.ability.ApiType> ANSWERS = java.util.EnumSet.of(
+            forge.game.ability.ApiType.Counter, forge.game.ability.ApiType.ChangeTargets,
+            forge.game.ability.ApiType.CopySpellAbility, forge.game.ability.ApiType.ControlSpell,
+            forge.game.ability.ApiType.Protection, forge.game.ability.ApiType.ProtectionAll,
+            forge.game.ability.ApiType.Regenerate, forge.game.ability.ApiType.PreventDamage,
+            forge.game.ability.ApiType.Fog, forge.game.ability.ApiType.Phases,
+            forge.game.ability.ApiType.Destroy, forge.game.ability.ApiType.DestroyAll,
+            forge.game.ability.ApiType.DealDamage, forge.game.ability.ApiType.DamageAll,
+            forge.game.ability.ApiType.Fight, forge.game.ability.ApiType.GainControl,
+            forge.game.ability.ApiType.Charm);
+
+    /** An activated ability that answers something: counter, redirect, protect, remove, bounce or flicker. */
+    private static boolean isAnswer(SpellAbility sa) {
+        for (SpellAbility s = sa; s != null; s = s.getSubAbility()) {
+            forge.game.ability.ApiType api = s.getApi();
+            if (api == null) continue;
+            if (ANSWERS.contains(api)) return true;
+            // Moving things off the battlefield or the stack (bounce, flicker, exile) is an answer; tutors aren't.
+            if ((api == forge.game.ability.ApiType.ChangeZone || api == forge.game.ability.ApiType.ChangeZoneAll)) {
+                String origin = s.getParamOrDefault("Origin", "");
+                if (origin.contains("Battlefield") || origin.contains("Stack")) return true;
+            }
+            // Pumps only when they protect: hexproof, indestructible, shroud, protection, ward, phasing.
+            if (api == forge.game.ability.ApiType.Pump || api == forge.game.ability.ApiType.PumpAll) {
+                String kw = s.getParamOrDefault("KW", "") + " " + s.getParamOrDefault("KWChoice", "");
+                if (kw.matches("(?s).*(Hexproof|Indestructible|Shroud|Protection|Ward|Phasing).*")) return true;
+            }
+        }
         return false;
     }
 
