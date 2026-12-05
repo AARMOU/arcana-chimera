@@ -36,11 +36,12 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
                     : name.startsWith("L") ? illegalBlock() : name.startsWith("N") ? alwaysYes()
+                    : name.startsWith("P") ? alwaysNo() : name.startsWith("Q") ? logSpeed()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -915,6 +916,93 @@ public final class PromptScenarios {
                 s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
             }
             return "FAIL: timed out; asked " + asked + ", opponent lands seen " + triggersSeen;
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ P. NO · ALWAYS (owner, Dec 5)
+
+    /** Burgeoning answered NO · ALWAYS once: the AI's next land triggers it again and it is declined without asking. */
+    private static String alwaysNo() throws Exception {
+        Session s = new Session(String.join("\n",
+                "activeplayer=ai", "activephase=MAIN1",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Burgeoning", "humanhand=Forest;Forest;Forest", "aibattlefield=", "aihand=Forest;Forest"), "Burgeoning");
+        try {
+            int asked = 0, aiLands = -1, triggersSeen = 0;
+            boolean offered = false, listed = false;
+            long deadline = System.currentTimeMillis() + 240_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(90);
+                if (!m.optString("type").equals("stateUpdate")) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONArray always = state.optJSONArray("chimeraAlways");
+                listed |= always != null && always.toString().contains("Burgeoning (always no)");
+                int now = battlefield(state, ArcanaForgeHost.AI_ID, "Forest").size();
+                if (aiLands >= 0 && now > aiLands) triggersSeen += now - aiLands;
+                aiLands = now;
+                int yours = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Forest").size();
+                if (triggersSeen >= 2) {
+                    if (asked != 1) return "FAIL: asked " + asked + " times for " + triggersSeen + " opponent lands (always-no ignored)";
+                    if (!offered) return "FAIL: the trigger question did not offer ALWAYS";
+                    if (yours != 0) return "FAIL: " + yours + " Forests were put onto your battlefield after NO · ALWAYS";
+                    if (!listed) return "FAIL: the table never listed Burgeoning as always no";
+                    return "PASS: asked once, answered NO · ALWAYS; the next opponent land was declined without asking; listed for Ask again";
+                }
+                if (!interactive(m)) continue;
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String type = d.optString("type"), prompt = d.optString("prompt");
+                    if (type.equals("YesNoDecision") && prompt.startsWith("Use triggered ability of Burgeoning")) {
+                        asked++;
+                        offered |= d.optBoolean("alwaysAvailable");
+                        s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", false).put("always", true));
+                    } else if (type.equals("YesNoDecision")) {
+                        s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", false));
+                    } else return "FAIL: unexpected decision " + type + " (" + prompt + ")";
+                    continue;
+                }
+                s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+            }
+            return "FAIL: timed out; asked " + asked + ", opponent lands seen " + triggersSeen;
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ Q. Game log speed (owner, Dec 5)
+
+    /**
+     * Phone, Dec 5 (turn 35, 20 attackers): each table took 6-9 s to build, most of it the whole game log's text clean-up
+     * redone on every update. With 6,000 log lines, tables after the first must build the log in well under a second.
+     */
+    private static String logSpeed() throws Exception {
+        Session s = new Session(String.join("\n",
+                "activeplayer=human", "activephase=MAIN1",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Grizzly Bears;Forest", "humanhand=Forest", "aibattlefield=", "aihand="), "Grizzly Bears");
+        try {
+            forge.game.Game game = s.host.gameForTest();
+            forge.game.GameLogEntryType[] kinds = { forge.game.GameLogEntryType.STACK_ADD, forge.game.GameLogEntryType.MANA,
+                    forge.game.GameLogEntryType.ZONE_CHANGE, forge.game.GameLogEntryType.PHASE, forge.game.GameLogEntryType.DAMAGE,
+                    forge.game.GameLogEntryType.MANA, forge.game.GameLogEntryType.PHASE, forge.game.GameLogEntryType.STACK_RESOLVE };
+            for (int i = 0; i < 6000; i++)
+                game.getGameLog().add(kinds[i % kinds.length], "Dinosaur Token (" + (1000 + i) + ") deals 6 damage to Creature.nonToken+YouCtrl ([Grizzly Bears - Creature 2 / 2]) [Zone Changer: Forest (" + i + ")]");
+            List<Long> logMs = new ArrayList<>(), buildMs = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                s.host.handle(new JSONObject().put("type", "requestResync"));
+                long end = System.currentTimeMillis() + 60_000;
+                while (System.currentTimeMillis() < end) {
+                    JSONObject m = s.next(60);
+                    JSONObject t = m.optJSONObject("engineTimingsMs");
+                    if (t != null && t.has("log")) { logMs.add(t.getLong("log")); buildMs.add(t.getLong("build")); break; }
+                }
+            }
+            System.out.println("  log ms per table " + logMs + ", build ms " + buildMs);
+            if (logMs.size() < 6) return "FAIL: only " + logMs.size() + " timed tables";
+            List<Long> later = new ArrayList<>(logMs.subList(1, logMs.size()));
+            java.util.Collections.sort(later);
+            long median = later.get(later.size() / 2);
+            if (median > 400) return "FAIL: the game log still takes " + median + " ms a table (first " + logMs.get(0) + " ms)";
+            return "PASS: 6,000 log lines: first table " + logMs.get(0) + " ms, later tables " + later + " ms";
         } finally { s.close(); }
     }
 

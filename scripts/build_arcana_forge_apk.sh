@@ -161,6 +161,7 @@ python3 "$ROOT/scripts/patch_follow_expand.py" "$APP" # owner, Nov 29: the table
 python3 "$ROOT/scripts/patch_board_fit.py" "$APP" # owner, Nov 29: boards shrink their cards to fit before they scroll
 python3 "$ROOT/scripts/patch_quick_studio.py" "$APP" # owner, Nov 29: Quick Studio during games with other people
 python3 "$ROOT/scripts/patch_dec2_fixes.py" "$APP" # owner, Dec 2: concise stack strip + card view, clocks reset, no build number on home
+python3 "$ROOT/scripts/patch_dec5_fixes.py" "$APP" # owner, Dec 5: NO · ALWAYS, SKIP · REST OF TURN, banners/recap off by default, Chimera build in the report
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
@@ -181,6 +182,12 @@ dependencies { implementation(fileTree(mapOf("dir" to "libs/forge", "include" to
 configurations.all { exclude(group = "com.google.guava", module = "listenablefuture") } // Forge brings full Guava
 GRADLE
 
+# Owner, Dec 5: the diagnostic report names this Chimera build (test APKs keep the donor's version name "build142").
+CHIMERA_BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo local)}}"
+CHIMERA_BUILD="$(printf '%s @ %s (%s)' "$CHIMERA_BRANCH" "$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)" "$(git -C "$ROOT" log -1 --format=%cs 2>/dev/null || date +%F)" | tr -cd 'A-Za-z0-9 ._/@()+:-')"
+cat >> "$APP/build.gradle.kts" <<GRADLE
+android { defaultConfig { buildConfigField("String", "CHIMERA_BUILD", "\"$CHIMERA_BUILD\"") } }
+GRADLE
 echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > "$ARCANA/android/local.properties"
 echo "== Licence notices and source location packaged in the app"
 mkdir -p "$ROOT/reports/license-audit"

@@ -1,0 +1,45 @@
+"""Owner, Dec 5: NO · ALWAYS, SKIP · REST OF TURN, only-possible answers, the log speed-up, banners/recap off, report."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+OVERLAY = ROOT / "arcana-overlay/app/src/main/java/com/arcanatable"
+HOST = ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java"
+
+
+class Dec5Tests(unittest.TestCase):
+    def test_build_runs_patch_after_dec2(self):
+        build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
+        self.assertLess(build.index("patch_dec2_fixes.py"), build.index("patch_dec5_fixes.py"))
+        self.assertIn('buildConfigField("String", "CHIMERA_BUILD"', build)
+
+    def test_host_declines_always_no_triggers(self):
+        host = HOST.read_text(encoding="utf-8")
+        self.assertIn("alwaysDecline.contains(w.yieldKey())) {\n                lastPrompted = input; cancel(you); return;", host)
+        self.assertIn('case "chimeraForgetAlways" ->', host)
+        self.assertIn('.put("chimeraAlways",', host)
+
+    def test_host_skip_rest_and_only_possible_answer(self):
+        host = HOST.read_text(encoding="utf-8")
+        self.assertIn('if (r.optBoolean("skipRest") && json.has("chimeraSkipRest"))', host)
+        self.assertIn("if (cards && min == choices.size()) {", host)
+        self.assertIn("if (asked >= 2) d.put(\"chimeraSkipRest\"", host)
+
+    def test_game_log_text_is_made_once_per_entry(self):
+        host = HOST.read_text(encoding="utf-8")
+        self.assertIn("details.put(cachedLog(d)[1]);", host)
+        self.assertNotIn("details.put(tidy(plain(d.message())));", host)
+        self.assertIn('.put("legal", legalMs).put("state", stateMs).put("log", lastLogMs)', host)
+
+    def test_game_over_lists_losers(self):
+        self.assertIn('.put("losers", losers(game))', HOST.read_text(encoding="utf-8"))
+
+    def test_hand_menu_offers_ask_again(self):
+        hand = (OVERLAY / "ChimeraHand.kt").read_text(encoding="utf-8")
+        self.assertIn("ChimeraAlwaysMenu(close)", hand)
+        assist = (OVERLAY / "ChimeraTableAssist.kt").read_text(encoding="utf-8")
+        self.assertIn('ChimeraAlways.send?.invoke("chimeraForgetAlways"', assist)
+
+
+if __name__ == "__main__":
+    unittest.main()

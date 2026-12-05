@@ -99,6 +99,7 @@ internal fun ChimeraHandMenu(stackCount: Int, onStack: () -> Unit, commanderCanC
     if (commanderCanCast) DropdownMenuItem(text = { Text("Cast commander") }, onClick = { close(); onCastCommander() })
     DropdownMenuItem(text = { Text("Game log") }, onClick = { close(); onLog() })
     ChimeraAutoPassMenu(autoPassing, autoPassEnabled, onAutoPass, close) // owner, Nov 23: auto-pass choices and stops
+    ChimeraAlwaysMenu(close) // owner, Dec 5: triggers set to YES/NO · ALWAYS, and "ask again"
 }
 
 /** The status line text: the selected card first, then hand, phase, playable and stack. */

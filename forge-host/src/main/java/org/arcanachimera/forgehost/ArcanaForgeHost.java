@@ -119,6 +119,23 @@ public final class ArcanaForgeHost {
     private volatile Input lifeAsked; // the payment waiting on "pay with life?"
     /** This person's "always yes" optional triggers (Forge's yieldKey: card and trigger), for this game. */
     private final java.util.Set<String> alwaysAccept = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Owner, Dec 5: "NO · ALWAYS THIS GAME", the same per card and trigger, answered no without asking. */
+    private final java.util.Set<String> alwaysDecline = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Card names behind each always answer, for the hand menu's "Ask again" ({@code yieldKey -> "Name (always yes)"}). */
+    private final Map<String, String> alwaysNames = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * Owner, Dec 5 (Cream of the Crop asked "choose cards to put on top" 17 times in a row): "SKIP · REST OF TURN" on a
+     * card's repeated follow-up choices. Card id -> the turn it was set on; its choices that turn take the default.
+     */
+    private final Map<Integer, Integer> skipRestSource = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Follow-up choices asked per resolving card this turn ({@code "turn:cardId" -> count}): SKIP is offered from the second. */
+    private final Map<String, Integer> followUps = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * Owner, Dec 5 (the game slowed to 6-20 s per update by turn 35): every table rebuilt the whole game log and ran each
+     * line's text clean-up again, up to ~6,000 lines a time. Log entries never change, so each one's text is made once
+     * per game: entry -> {line text, detail text}.
+     */
+    private final Map<forge.game.GameLogEntry, String[]> logCache = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
     private volatile int mulligans = -1;
     private volatile boolean inMulligan;
     private volatile int chosenAbilityId = -1;
@@ -562,6 +579,12 @@ public final class ArcanaForgeHost {
             case "setRespondToOwnStack" -> respondToOwnStack = message.optBoolean("enabled");
             case "setQuietOpponentTurns" -> quietOpponentTurns = message.optBoolean("enabled");
             case "setPassToMyTurn" -> fastPass = message.optBoolean("enabled");
+            case "chimeraForgetAlways" -> { // owner, Dec 5: the hand menu's "Ask again"
+                int n = alwaysNames.size();
+                alwaysAccept.clear(); alwaysDecline.clear(); alwaysNames.clear();
+                note(n == 0 ? "Nothing was set to always." : "Triggers will ask again (" + n + (n == 1 ? " card" : " cards") + " reset).");
+                scheduleSelf();
+            }
             default -> { }
         }
     }
@@ -892,6 +915,8 @@ public final class ArcanaForgeHost {
         if (lifeWatched == game) return;
         synchronized (lifeLock) { lifeEvents.clear(); playEvents.clear(); }
         lifeWatched = game;
+        alwaysAccept.clear(); alwaysDecline.clear(); alwaysNames.clear(); skipRestSource.clear(); followUps.clear(); // per game
+        logCache.clear();
         ChimeraLog.attach(game); // owner, Dec 2: the detailed game log (one writer per game)
         game.subscribeToEvents(new LifeLedger(game));
         game.subscribeToEvents(new PlayLedger(game));
@@ -1512,6 +1537,11 @@ public final class ArcanaForgeHost {
                     && w.getTrigger() != null && alwaysAccept.contains(w.yieldKey())) {
                 lastPrompted = input; ok(you); return;
             }
+            // NO · ALWAYS THIS GAME (owner, Dec 5): declined without asking.
+            if (kind.equals("InputConfirm") && field(input, "sa") instanceof forge.game.trigger.WrappedAbility w
+                    && w.getTrigger() != null && alwaysDecline.contains(w.yieldKey())) {
+                lastPrompted = input; cancel(you); return;
+            }
             if (kind.equals("InputConfirm") && game.getPhaseHandler().getTurn() == 0) { // play or draw: Arcana's offline host doesn't ask; take the play
                 lastPrompted = input; youChosePlay = true; defaultedPrompts.add("play or draw: play"); ok(you); return;
             }
@@ -1558,6 +1588,7 @@ public final class ArcanaForgeHost {
                     .put("interactive", false).put("interactionEpoch", "forge-" + version).put("priorityMode", "auto")
                     .put("chimeraLifeEvents", takeLife()), "top"));
             sink.accept(new JSONObject().put("type", "gameOver").put("winnerId", winnerId(game))
+                    .put("losers", losers(game)) // owner, Dec 5: the report said "losers=not supplied"
                     .put("reason", you.getPlayer().hasLost() && !game.isGameOver() ? "ELIMINATED" : "GAME_OVER")
                     .put("chimeraReveal", reveal(game, you.getPlayer())));
             return;
@@ -1608,6 +1639,7 @@ public final class ArcanaForgeHost {
         // person still waiting for theirs (another player is choosing) gets nothing yet.
         if (game.getPhaseHandler().getTurn() == 0) return;
         JSONArray legal = new JSONArray();
+        long legalStart = System.nanoTime();
         offered.clear();
         if (combatInput) legal.put(inputKind.equals("InputAttack") ? attackAction(input, you.getPlayer()) : blockAction(input, you.getPlayer()));
         if (priority) {
@@ -1648,9 +1680,12 @@ public final class ArcanaForgeHost {
                 }
             }
         }
+        long legalMs = (System.nanoTime() - legalStart) / 1_000_000, stateStart = System.nanoTime();
+        JSONObject builtState = state(game, you == null ? null : you.getPlayer());
+        long stateMs = (System.nanoTime() - stateStart) / 1_000_000;
         JSONObject update = new JSONObject()
                 .put("type", "stateUpdate")
-                .put("state", state(game, you == null ? null : you.getPlayer()))
+                .put("state", builtState)
                 .put("legalActions", legal)
                 .put("pendingDecision", JSONObject.NULL)
                 .put("nextStopPoint", JSONObject.NULL)
@@ -1667,7 +1702,9 @@ public final class ArcanaForgeHost {
         if (priority || combatInput) { // Arcana's diagnostic log shows these: "engine N ms, stages {...}"
             long now = System.currentTimeMillis();
             if (lastPlayerActionAt > 0) update.put("engineMs", now - lastPlayerActionAt);
+            // Owner, Dec 5: where the build time goes: legal actions, the table (and within it the game log).
             update.put("engineTimingsMs", new JSONObject().put("build", (System.nanoTime() - buildStart) / 1_000_000)
+                    .put("legal", legalMs).put("state", stateMs).put("log", lastLogMs)
                     .put("kb", update.toString().length() / 1024).put("heapMb", Runtime.getRuntime().maxMemory() >> 20)
                     // Owner, Nov 9: is memory costing time? Memory in use now, and time spent cleaning it since your action.
                     .put("usedMb", (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20)
@@ -1776,6 +1813,21 @@ public final class ArcanaForgeHost {
         return String.join("\n", lines);
     }
 
+    /** Everyone who has lost, with Forge's reason (life, commander damage, poison, conceded...). */
+    private JSONArray losers(Game game) {
+        JSONArray out = new JSONArray();
+        try {
+            for (Player p : game.getRegisteredPlayers()) {
+                if (!p.hasLost()) continue;
+                forge.game.player.PlayerOutcome o = p.getOutcome();
+                JSONObject loss = new JSONObject().put("playerId", playerId(p)).put("playerName", p.getName());
+                if (o != null && o.lossState != null) loss.put("reason", o.lossState.name());
+                out.put(loss);
+            }
+        } catch (Exception e) { /* the game is being torn down: report what we have */ }
+        return out;
+    }
+
     private Object winnerId(Game game) {
         for (Player p : game.getPlayers()) if (!p.hasLost() && game.isGameOver()) return playerId(p);
         return JSONObject.NULL;
@@ -1842,8 +1894,9 @@ public final class ArcanaForgeHost {
                 .put("activePlayerId", ph.getPlayerTurn() == null ? JSONObject.NULL : playerId(ph.getPlayerTurn()))
                 .put("priorityPlayerId", ph.getPriorityPlayer() == null ? JSONObject.NULL : playerId(ph.getPriorityPlayer()))
                 .put("turnNumber", ph.getTurn()).put("isGameOver", game.isGameOver()).put("winnerId", game.isGameOver() ? winnerId(game) : JSONObject.NULL)
-                .put("combat", JSONObject.NULL).put("gameLog", gameLog(game, viewer))
-                .put("chimeraDefenders", defenders(stateCombat)), "state");
+                .put("combat", JSONObject.NULL).put("gameLog", timedGameLog(game, viewer))
+                .put("chimeraDefenders", defenders(stateCombat))
+                .put("chimeraAlways", new JSONArray(new java.util.TreeSet<>(alwaysNames.values()))), "state");
     }
 
     /** Owner, Nov 23: the players being attacked (an attacked planeswalker or battle counts for its controller). */
@@ -1877,6 +1930,12 @@ public final class ArcanaForgeHost {
      * sent it empty). Forge's medium detail: turns, spells and abilities, what resolves, combat, damage, life, lands,
      * discards, cards changing zones; no mana or phase lines. Oldest first, the last 200. Your lines are marked yours.
      */
+    private volatile long lastLogMs;
+    private JSONArray timedGameLog(Game game, Player viewer) throws Exception {
+        long t0 = System.nanoTime();
+        try { return gameLog(game, viewer); } finally { lastLogMs = (System.nanoTime() - t0) / 1_000_000; }
+    }
+
     private JSONArray gameLog(Game game, Player viewer) throws Exception {
         JSONArray out = new JSONArray();
         java.util.List<forge.game.GameLogEntry> all = game.getGameLog().getAllEntries();
@@ -1912,7 +1971,7 @@ public final class ArcanaForgeHost {
         for (int i = from; i < shown.size(); i++) {
             forge.game.GameLogEntry e = shown.get(i);
             int extra = repeats.getOrDefault(e, 0);
-            JSONObject line = new JSONObject().put("description", logText(e) + (extra > 0 ? " (×" + (extra + 1) + ")" : ""))
+            JSONObject line = new JSONObject().put("description", cachedLog(e)[0] + (extra > 0 ? " (×" + (extra + 1) + ")" : ""))
                     .put("type", e.type() == forge.game.GameLogEntryType.TURN ? "turnChanged" : e.type().name().toLowerCase(java.util.Locale.ROOT))
                     .put("eventIndex", i);
             int[] ours = ChimeraLog.meta(game, e.message());
@@ -1925,7 +1984,7 @@ public final class ArcanaForgeHost {
             JSONArray details = new JSONArray();
             for (int k = at.get(i) + 1; k < end && details.length() < 30; k++) {
                 forge.game.GameLogEntry d = all.get(k);
-                if (d != null && d.message() != null && !d.message().trim().isEmpty()) details.put(tidy(plain(d.message())));
+                if (d != null && d.message() != null && !d.message().trim().isEmpty()) details.put(cachedLog(d)[1]);
             }
             if (details.length() > 0) line.put("details", details);
             out.put(line);
@@ -1933,12 +1992,22 @@ public final class ArcanaForgeHost {
         return out;
     }
 
+    /** One log entry's {line text, detail text}, made once per game (see {@link #logCache}). */
+    private String[] cachedLog(forge.game.GameLogEntry e) {
+        String[] t = logCache.get(e);
+        if (t == null) { t = new String[] { logText(e), tidy(plain(e.message())) }; logCache.put(e, t); }
+        return t;
+    }
+
+    private static final java.util.regex.Pattern TIDY_CARD = java.util.regex.Pattern.compile("\\s*\\(\\[[^\\]]*\\]\\)");
+    private static final java.util.regex.Pattern TIDY_TAIL = java.util.regex.Pattern.compile("\\s*\\[[A-Za-z ]+:[^\\]]*\\]\\s*$");
+    private static final java.util.regex.Pattern TIDY_TARGETING = java.util.regex.Pattern.compile("\\s*\\(Targeting: [^)]*\\)");
+
     /** Forge's debugging tails off a log line: " [Zone Changer: X]", " ([Aspiring Champion - Creature 3 / 3])". */
     static String tidy(String text) {
         String t = text;
         for (int i = 0; i < 4; i++) {
-            String next = t.replaceAll("\\s*\\(\\[[^\\]]*\\]\\)", "").replaceAll("\\s*\\[[A-Za-z ]+:[^\\]]*\\]\\s*$", "")
-                    .replaceAll("\\s*\\(Targeting: [^)]*\\)", "");
+            String next = TIDY_TARGETING.matcher(TIDY_TAIL.matcher(TIDY_CARD.matcher(t).replaceAll("")).replaceAll("")).replaceAll("");
             if (next.equals(t)) break;
             t = next;
         }
@@ -2268,29 +2337,37 @@ public final class ArcanaForgeHost {
     }
 
     /** Forge's combat rule messages, the way a player says them (and without Forge's object numbers). */
+    private static final java.util.regex.Pattern OBJECT_NUMBER = java.util.regex.Pattern.compile(" \\(\\d+\\)");
+    private static final java.util.regex.Pattern P_NOT_JUST = java.util.regex.Pattern.compile("^(.+?) cannot be blocked with (\\d+) creatures you've assigned\\.?$");
+    private static final java.util.regex.Pattern P_MUST_BLOCK = java.util.regex.Pattern.compile("^(.+?) must block an attacker, but has not been assigned to block (any|the right ones)\\.?$");
+    private static final java.util.regex.Pattern P_EACH_COMBAT = java.util.regex.Pattern.compile("^(.+?) must block each combat but was not assigned to block any attacker now\\.?$");
+    private static final java.util.regex.Pattern P_STILL_BLOCK = java.util.regex.Pattern.compile("^(.+?) must still block (.+?)\\.?$");
     static String plain(String text) {
-        String t = humanTypes(text.replaceAll(" \\(\\d+\\)", "")).trim();
+        String t = humanTypes(OBJECT_NUMBER.matcher(text).replaceAll("")).trim();
         java.util.regex.Matcher m;
-        if ((m = java.util.regex.Pattern.compile("^(.+?) cannot be blocked with (\\d+) creatures you've assigned\\.?$").matcher(t)).find())
+        if ((m = P_NOT_JUST.matcher(t)).find())
             return m.group(1) + " can't be blocked by just " + m.group(2) + (m.group(2).equals("1") ? " creature" : " creatures")
                     + ". Choose more blockers, or none.";
-        if ((m = java.util.regex.Pattern.compile("^(.+?) must block an attacker, but has not been assigned to block (any|the right ones)\\.?$").matcher(t)).find())
+        if ((m = P_MUST_BLOCK.matcher(t)).find())
             return m.group(1) + " must block if it can" + (m.group(2).equals("any") ? "" : ", and not just any attacker") + ". Assign it to block.";
-        if ((m = java.util.regex.Pattern.compile("^(.+?) must block each combat but was not assigned to block any attacker now\\.?$").matcher(t)).find())
+        if ((m = P_EACH_COMBAT.matcher(t)).find())
             return m.group(1) + " must block each combat. Assign it to block.";
-        if ((m = java.util.regex.Pattern.compile("^(.+?) must still block (.+?)\\.?$").matcher(t)).find())
+        if ((m = P_STILL_BLOCK.matcher(t)).find())
             return m.group(1) + " must block " + m.group(2) + ".";
         return wording(t);
     }
 
+    private static final java.util.regex.Pattern W_SHUFFLE = java.util.regex.Pattern.compile("^Have (.+?) shuffle\\?$");
+    private static final java.util.regex.Pattern W_PUT_CARD = java.util.regex.Pattern.compile("^Do you want to put that card to (.+?)\\?$");
+    private static final java.util.regex.Pattern W_PUT_LIB = java.util.regex.Pattern.compile("^Put (.+?) to library\\?$");
     /** Owner, Nov 10: Forge's question texts that read oddly, said the way a player would. */
     static String wording(String t) {
         java.util.regex.Matcher m;
         if (t.equals("Cancel Choose?")) return "Stop choosing?";
-        if ((m = java.util.regex.Pattern.compile("^Have (.+?) shuffle\\?$").matcher(t)).find()) return "Should " + m.group(1) + " shuffle their library?";
-        if ((m = java.util.regex.Pattern.compile("^Do you want to put that card to (.+?)\\?$").matcher(t)).find()) return "Put that card into " + m.group(1).toLowerCase() + "?";
+        if ((m = W_SHUFFLE.matcher(t)).find()) return "Should " + m.group(1) + " shuffle their library?";
+        if ((m = W_PUT_CARD.matcher(t)).find()) return "Put that card into " + m.group(1).toLowerCase() + "?";
         if (t.equals("Do you want to put the counter?")) return "Put the counter on it?";
-        if ((m = java.util.regex.Pattern.compile("^Put (.+?) to library\\?$").matcher(t)).find()) return "Put " + m.group(1) + " into your library?";
+        if ((m = W_PUT_LIB.matcher(t)).find()) return "Put " + m.group(1) + " into your library?";
         if (t.equals("Do you want to dig your library?")) return "Look at the top of your library?";
         return t.replace("Choose a opponent", "Choose an opponent").replace("[Explore] ", "Explore: ");
     }
@@ -2316,8 +2393,9 @@ public final class ArcanaForgeHost {
      * Owner, Nov 9: "Select 1 Permanent.Other(s) to sacrifice" -> "Select 1 other permanent to sacrifice". Forge's card
      * filters (Type.Property+Property) read as words; "(s)" becomes the right plural for the number in front.
      */
+    private static final java.util.regex.Pattern HUMAN_TYPES = java.util.regex.Pattern.compile("(?:(\\d+) )?\\b([A-Z][a-zA-Z]*)((?:[.+][A-Za-z]+)+)(\\(s\\))?");
     static String humanTypes(String t) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:(\\d+) )?\\b([A-Z][a-zA-Z]*)((?:[.+][A-Za-z]+)+)(\\(s\\))?").matcher(t);
+        java.util.regex.Matcher m = HUMAN_TYPES.matcher(t);
         // StringBuffer on purpose: Matcher.appendReplacement/appendTail(StringBuilder) only exist from Android 14, and
         // this runs on every prompt and log line (Android 13 phone, Nov 12: NoSuchMethodError, the game never started).
         StringBuffer out = new StringBuffer();
@@ -2380,6 +2458,12 @@ public final class ArcanaForgeHost {
         emitDecision();
         try {
             JSONObject r = answers.take();
+            if (r.optBoolean("skipRest") && json.has("chimeraSkipRest")) { // owner, Dec 5: this card's choices take the default this turn
+                JSONObject skip = json.getJSONObject("chimeraSkipRest");
+                skipRestSource.put(skip.getInt("cardId"), skip.getInt("turn"));
+                defaultedPrompts.add("skip the rest of " + skip.optString("name") + "'s choices this turn");
+                return leftAnswer(json);
+            }
             return r.optBoolean("left") ? leftAnswer(json) : r;
         } finally { pending = null; }
     }
@@ -2487,6 +2571,34 @@ public final class ArcanaForgeHost {
         return img == null ? info : info.put("imageUri", img);
     }
 
+    /** The card whose spell or ability is resolving right now, or null. */
+    private Card resolvingSource() {
+        try {
+            Game game = match == null ? null : match.getGame();
+            if (game == null || game.getStack().isEmpty() || !game.getStack().isResolving()) return null;
+            SpellAbility sa = game.getStack().peekAbility();
+            return sa == null ? null : sa.getHostCard();
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private int turnNow() { Game g = match == null ? null : match.getGame(); return g == null ? -1 : g.getPhaseHandler().getTurn(); }
+
+    /** Owner, Dec 5: this resolving card's choices were set to SKIP for the rest of the turn. */
+    private boolean skipping(Card source) {
+        Integer turn = source == null ? null : skipRestSource.get(source.getId());
+        return turn != null && turn == turnNow();
+    }
+
+    /**
+     * Owner, Dec 5: from a resolving card's second follow-up choice in a turn, offer "SKIP · REST OF TURN" (Cream of the
+     * Crop asked 17 times in one combat). The answer then takes the default: the first cards listed, in the order given.
+     */
+    private void offerSkip(JSONObject d, Card source) throws Exception {
+        if (source == null) return;
+        int asked = followUps.merge(turnNow() + ":" + source.getId(), 1, Integer::sum);
+        if (asked >= 2) d.put("chimeraSkipRest", new JSONObject().put("cardId", source.getId()).put("name", source.getName()).put("turn", turnNow()));
+    }
+
     /** Pick min..max of the choices: cards via SelectCardsDecision, anything else (single pick) via ChooseOptionDecision. */
     private <T> List<T> choose(String prompt, int min, int max, List<T> choices) throws Exception {
         if (choices == null || choices.isEmpty()) return new ArrayList<>();
@@ -2499,8 +2611,20 @@ public final class ArcanaForgeHost {
         min = Math.min(min, max);
         boolean cards = choices.stream().allMatch(c -> c instanceof Card || c instanceof forge.game.card.CardView);
         Map<String, Object> objects = new LinkedHashMap<>();
+        Card source = resolvingSource();
+        // Owner, Dec 5: a choice with only one possible answer (Cream of the Crop looking at 1 card: "choose 1 of 1") is
+        // not asked; and a card set to SKIP takes the default (the first cards listed) for the rest of the turn.
+        if (cards && min == choices.size()) {
+            defaultedPrompts.add("only possible answer: " + prompt);
+            return new ArrayList<>(choices);
+        }
+        if (cards && skipping(source)) {
+            defaultedPrompts.add("skipped (" + source.getName() + "): " + prompt);
+            return new ArrayList<>(choices.subList(0, min));
+        }
         if (cards) {
             JSONObject d = decisionBase("SelectCardsDecision", prompt);
+            offerSkip(d, source);
             JSONArray options = new JSONArray(); JSONObject info = new JSONObject();
             for (T c : choices) { String id = idOf(c); objects.put(id, c); options.put(id); info.put(id, cardInfo(c)); }
             d.put("options", options).put("minSelections", min).put("maxSelections", max).put("cardInfo", info);
@@ -2553,6 +2677,8 @@ public final class ArcanaForgeHost {
             if (dest != null) items.addAll(dest); // already placed (e.g. Forge's "reorder" form passes them here)
             if (source != null) items.addAll(source);
             if (items.size() <= 1) return items;
+            Card from = resolvingSource();
+            if (cardItems && skipping(from)) { defaultedPrompts.add("skipped (" + from.getName() + "): " + prompt); return items; }
             Map<String, Object> objects = new LinkedHashMap<>();
             JSONArray ids = new JSONArray(); JSONObject info = new JSONObject();
             int n = 0;
@@ -2562,6 +2688,7 @@ public final class ArcanaForgeHost {
                 objects.put(id, o); ids.put(id); info.put(id, cardInfo(o));
             }
             JSONObject d = decisionBase("OrderObjectsDecision", prompt).put("objects", ids).put("cardInfo", info).put("orderingTitle", prompt);
+            if (cardItems) offerSkip(d, from);
             JSONArray ordered = ask(d, objects).optJSONArray("orderedObjects");
             List<Object> out = new ArrayList<>();
             if (ordered != null) for (int i = 0; i < ordered.length(); i++) { Object o = objects.get(ordered.optString(i)); if (o != null && !out.contains(o)) out.add(o); }
@@ -2919,7 +3046,11 @@ public final class ArcanaForgeHost {
             openForInput(d, new java.util.HashMap<>(), r -> {
                 // Remembered here, not in Forge's yield store: that store keys by its tier settings (and can persist
                 // across games), so a plain "accept" there was never read back (scenario N, Nov 11).
-                if (always != null && r.optBoolean("choice") && r.optBoolean("always")) alwaysAccept.add(always);
+                if (always != null && r.optBoolean("always")) {
+                    String who = ((forge.game.trigger.WrappedAbility) field(input, "sa")).getHostCard() instanceof Card h ? h.getName() : "a card";
+                    if (r.optBoolean("choice")) { alwaysAccept.add(always); alwaysDecline.remove(always); alwaysNames.put(always, who + " (always yes)"); }
+                    else { alwaysDecline.add(always); alwaysAccept.remove(always); alwaysNames.put(always, who + " (always no)"); }
+                }
                 if (r.optBoolean("choice")) ok(you); else cancel(you);
             });
             return true;

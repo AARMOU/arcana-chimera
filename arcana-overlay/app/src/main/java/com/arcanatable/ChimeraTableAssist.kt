@@ -425,3 +425,35 @@ internal fun ChimeraOpeningHandLook() {
         }
     }
 }
+
+// ------------------------------------------------------------------ ALWAYS answers (owner, Dec 5)
+
+/**
+ * Triggers answered YES · ALWAYS or NO · ALWAYS this game ("Cream of the Crop (always no)"), as the Forge host reports
+ * them with every table, and the link to tell the host to ask about them again.
+ */
+internal object ChimeraAlways {
+    var names by mutableStateOf(emptyList<String>())
+    @Volatile var send: ((String, org.json.JSONObject) -> Unit)? = null
+
+    fun update(list: org.json.JSONArray?) {
+        val now = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }
+        if (now != names) names = now
+    }
+}
+
+/** The hand's ⋮ menu: "Ask again" for triggers set to ALWAYS (shown only while there are some). */
+@Composable
+internal fun ChimeraAlwaysMenu(close: () -> Unit) {
+    val names = ChimeraAlways.names
+    if (names.isEmpty()) return
+    HorizontalDivider()
+    Text("ALWAYS THIS GAME", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
+    for (n in names.take(6)) Text(n, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp))
+    if (names.size > 6) Text("+${names.size - 6} more", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+    DropdownMenuItem(text = { Text("Ask about these triggers again") }, onClick = {
+        close(); ChimeraAlways.send?.invoke("chimeraForgetAlways", org.json.JSONObject())
+    })
+}
