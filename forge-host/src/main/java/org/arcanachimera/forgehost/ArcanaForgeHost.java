@@ -3047,7 +3047,8 @@ public final class ArcanaForgeHost {
                 // Remembered here, not in Forge's yield store: that store keys by its tier settings (and can persist
                 // across games), so a plain "accept" there was never read back (scenario N, Nov 11).
                 if (always != null && r.optBoolean("always")) {
-                    String who = ((forge.game.trigger.WrappedAbility) field(input, "sa")).getHostCard() instanceof Card h ? h.getName() : "a card";
+                    Card h = ((forge.game.trigger.WrappedAbility) field(input, "sa")).getHostCard();
+                    String who = h != null ? h.getName() : "a card";
                     if (r.optBoolean("choice")) { alwaysAccept.add(always); alwaysDecline.remove(always); alwaysNames.put(always, who + " (always yes)"); }
                     else { alwaysDecline.add(always); alwaysAccept.remove(always); alwaysNames.put(always, who + " (always no)"); }
                 }
