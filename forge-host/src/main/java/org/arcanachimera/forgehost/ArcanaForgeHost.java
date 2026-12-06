@@ -384,7 +384,9 @@ public final class ArcanaForgeHost {
             prefs.setPref(forge.localinstance.properties.ForgePreferences.FPref.YIELD_SKIP_RESOLVE_DELAY, true);
             // Dec 6: Forge's own replay files (not the app's game history, which the app keeps itself) re-encoded the whole
             // table on every game event and wrote it to storage: 2.3 MB at the start of a 10,000-card game. Nothing reads them.
-            prefs.setPref(forge.localinstance.properties.ForgePreferences.FPref.UI_RECORD_REPLAYS, false);
+            // (-Dchimera.keepReplays=true keeps Forge's default, for the proofs that measure what it costs)
+            if (!Boolean.getBoolean("chimera.keepReplays"))
+                prefs.setPref(forge.localinstance.properties.ForgePreferences.FPref.UI_RECORD_REPLAYS, false);
             return null;
         });
         forgeLoaded = true;
