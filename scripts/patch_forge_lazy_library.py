@@ -372,4 +372,33 @@ sub(CONT, """            if (zones.contains(ZoneType.Library) && onlyTopsOfLibra
                 }
             } else if (zones.contains(ZoneType.Library) && onlyTopsOfLibraries(stAb.getParam("Affected"))) {""")
 
+# --- FSnapshotTable: one shared empty snapshot (every Card holds ~33 of these tables, almost all empty) ---------
+# Snapshots are immutable once published (writes copy: see put/remove/hashCopy), so all empty tables of a kind can
+# share one empty snapshot. Measured Dec 6: 238,000 empty sorted snapshots and 139,000 empty Guava tables for a
+# 10,000-card game. versionOf() still changes on every write and is the same only for equal (empty) content.
+FST = "forge-core/src/main/java/forge/util/collect/FSnapshotTable.java"
+sub(FST, """        static final Object[] NO_DATA = new Object[0];
+""", """        static final Object[] NO_DATA = new Object[0];
+        /** Chimera: the one empty sorted snapshot, shared by all empty tree tables. */
+        static final SortedSnap EMPTY = new SortedSnap(NO_DATA, 0);
+""")
+sub(FST, """            if (n == 1) {
+                return new SortedSnap<>(NO_DATA, 0);
+            }""", """            if (n == 1) {
+                return (SortedSnap<R, C, V>) EMPTY;
+            }""")
+sub(FST, """        return new FSnapshotTable<R, C, V>(true, new SortedSnap<R, C, V>(SortedSnap.NO_DATA, 0));""",
+    """        return new FSnapshotTable<R, C, V>(true, (SortedSnap<R, C, V>) SortedSnap.EMPTY);""")
+sub(FST, """        return new FSnapshotTable<R, C, V>(false, new HashSnap<R, C, V>(HashBasedTable.<R, C, V>create()));""",
+    """        return new FSnapshotTable<R, C, V>(false, (HashSnap<R, C, V>) EMPTY_HASH);""")
+sub(FST, """        snap = sorted ? new SortedSnap<R, C, V>(SortedSnap.NO_DATA, 0) : new HashSnap<R, C, V>(HashBasedTable.<R, C, V>create());""",
+    """        snap = sorted ? (SortedSnap<R, C, V>) SortedSnap.EMPTY : (HashSnap<R, C, V>) EMPTY_HASH;""")
+sub(FST, """        snap = w == 0 ? new SortedSnap<R, C, V>(SortedSnap.NO_DATA, 0) : new SortedSnap<R, C, V>(Arrays.copyOf(out, 3 * w), w);""",
+    """        snap = w == 0 ? (SortedSnap<R, C, V>) SortedSnap.EMPTY : new SortedSnap<R, C, V>(Arrays.copyOf(out, 3 * w), w);""")
+sub(FST, """    private FSnapshotTable(boolean sorted, Snap<R, C, V> initial) {""",
+    """    /** Chimera: the one empty hash snapshot; its Guava table is never written (writes copy it first). */
+    private static final HashSnap EMPTY_HASH = new HashSnap(HashBasedTable.create());
+
+    private FSnapshotTable(boolean sorted, Snap<R, C, V> initial) {""")
+
 print("patch_forge_lazy_library: applied")
