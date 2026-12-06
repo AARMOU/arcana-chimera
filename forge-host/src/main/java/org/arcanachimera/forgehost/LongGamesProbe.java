@@ -63,6 +63,9 @@ public final class LongGamesProbe {
             int alive = 0;
             for (java.lang.ref.WeakReference<Game> w : finished) if (w.get() != null) alive++;
             System.out.println(tag + " game " + g + ": finished games still in memory: " + alive + " of " + finished.size());
+            if (Boolean.getBoolean("chimera.leakPath") && finished.get(0).get() != null && g >= 2) {
+                System.out.println(tag + " what still reaches game 1:\n    " + LeakPath.find(finished.get(0).get(), 30_000_000));
+            }
             long minutes = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - t0);
             System.out.println(tag + " game " + g + " " + end + " in " + minutes + " s · after the game, in use after GC: " + after + " MB");
             summary.append(g == 1 ? "" : ", ").append(after).append(" MB");
