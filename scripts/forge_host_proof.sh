@@ -19,6 +19,14 @@ timeout 60s java -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachime
 # Owner, Nov 21: what Forge keeps in memory, under the phone's 512 MB limit (report only; never fails the proof)
 timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.ForgeMemoryProbe "$FORGE/forge-gui/" || echo "MEMORY PROBE · did not finish (exit $?)"
+# Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone (report only)
+if [ -f "$ROOT/.bigmem-only" ]; then
+  for n in 1000 10000; do
+    timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+      org.arcanachimera.forgehost.BigDeckMemoryProbe "$FORGE/forge-gui/" $n || echo "BIGMEM $n did not finish (exit $?)"
+  done
+  exit 0
+fi
 timeout 600s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.OneTurnProof "$FORGE/forge-gui/"
 # Owner, Nov 23: undo a play (a land) through Arcana's requestUndo; the land must be back in hand
