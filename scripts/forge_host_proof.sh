@@ -24,8 +24,10 @@ timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # TEMP (Dec 6, reverted next): long games back to back, replays off (normal) or kept (.longgames contains "replays")
 if [ -f "$ROOT/.longgames" ]; then
   KEEP=false; grep -q replays "$ROOT/.longgames" && KEEP=true
-  timeout 2400s java -Xmx512m -Dchimera.keepReplays=$KEEP -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
-    org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 3 40 || echo "LONGGAMES exit $?"
+  for SAME in false true; do
+  timeout 1200s java -Xmx512m -Dchimera.keepReplays=$KEEP -Dchimera.sameDecks=$SAME -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+    org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 4 40 || echo "LONGGAMES exit $?"
+  done
   exit 0
 fi
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:

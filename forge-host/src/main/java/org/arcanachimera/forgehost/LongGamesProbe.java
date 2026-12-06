@@ -28,7 +28,8 @@ public final class LongGamesProbe {
     public static void main(String[] args) throws Exception {
         String assetsDir = args.length > 0 ? args[0] : "../forge-gui/";
         int games = args.length > 1 ? Integer.parseInt(args[1]) : 3, lastTurn = args.length > 2 ? Integer.parseInt(args[2]) : 40;
-        String tag = "LONGGAMES" + (Boolean.getBoolean("chimera.keepReplays") ? " [replays kept]" : "");
+        String tag0 = "LONGGAMES" + (Boolean.getBoolean("chimera.keepReplays") ? " [replays kept]" : "");
+        String tag = tag0;
         ArcanaForgeHost.lazyCards = true;
         List<String> names = new ArrayList<>(BigDeckMemoryProbe.realNames(assetsDir, 4000));
         Random rnd = new Random(6);
@@ -36,8 +37,11 @@ public final class LongGamesProbe {
         String[] basics = { "Swamp", "Forest", "Plains", "Mountain" };
         long before = -1;
         StringBuilder summary = new StringBuilder();
+        boolean same = Boolean.getBoolean("chimera.sameDecks");
+        if (same) tag += " [same decks]";
+        List<java.lang.ref.WeakReference<Game>> finished = new ArrayList<>();
         for (int g = 1; g <= games; g++) {
-            Collections.shuffle(names, rnd);
+            if (!same || g == 1) Collections.shuffle(names, rnd);
             List<ArcanaForgeHost.Seat> seats = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
                 List<String> deck = new ArrayList<>(names.subList(i * 62, i * 62 + 62));
@@ -51,9 +55,14 @@ public final class LongGamesProbe {
             host.prepare(seats, () -> assetsDir);
             host.handle(new JSONObject().put("type", "createQuickGameLobby"));
             String end = play(host, inbox, tag + " game " + g, lastTurn);
+            finished.add(new java.lang.ref.WeakReference<>(host.gameForTest()));
             host.shutdown();
+            host = null;
             Thread.sleep(3000);
             long after = usedMb();
+            int alive = 0;
+            for (java.lang.ref.WeakReference<Game> w : finished) if (w.get() != null) alive++;
+            System.out.println(tag + " game " + g + ": finished games still in memory: " + alive + " of " + finished.size());
             long minutes = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - t0);
             System.out.println(tag + " game " + g + " " + end + " in " + minutes + " s · after the game, in use after GC: " + after + " MB");
             summary.append(g == 1 ? "" : ", ").append(after).append(" MB");
