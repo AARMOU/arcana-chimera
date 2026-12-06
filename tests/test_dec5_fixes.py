@@ -54,6 +54,12 @@ class Dec5Tests(unittest.TestCase):
         for f in ("ChimeraXp.kt", "ChimeraTerminal.kt", "ChimeraSkins.kt", "ChimeraChoice.kt"):
             self.assertIn("ChimeraCardMarks.", (OVERLAY / f).read_text(encoding="utf-8"), f)
 
+    def test_every_overlay_file_is_copied_into_the_build(self):
+        # Dec 5: ChimeraCardMarks/ChimeraRulebreaker were left out of the copy list and Build 149 didn't compile.
+        build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
+        for f in OVERLAY.glob("*.kt"):
+            self.assertRegex(build, r"\b%s\b" % f.stem, f.name)
+
     def test_game_over_lists_losers(self):
         self.assertIn('.put("losers", losers(game))', HOST.read_text(encoding="utf-8"))
 
