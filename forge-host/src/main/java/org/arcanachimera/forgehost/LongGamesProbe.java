@@ -16,7 +16,7 @@ import org.json.JSONObject;
  * the phone's AI search, undo on, a new game started the way the app starts one). Reports the memory in use after a
  * full clean-up during each game and after each game ends, so memory that stays behind from game to game shows up.
  *
- * Report only. Args: assets dir, number of games (default 3), last turn of a game (default 40).
+ * Fails if more than the newest finished game is still in memory after a game. Args: assets dir, number of games (default 3), last turn of a game (default 40).
  */
 public final class LongGamesProbe {
     private static long usedMb() {
@@ -40,6 +40,7 @@ public final class LongGamesProbe {
         boolean same = Boolean.getBoolean("chimera.sameDecks");
         if (same) tag += " [same decks]";
         List<java.lang.ref.WeakReference<Game>> finished = new ArrayList<>();
+        boolean leaked = false;
         for (int g = 1; g <= games; g++) {
             if (!same || g == 1) Collections.shuffle(names, rnd);
             List<ArcanaForgeHost.Seat> seats = new ArrayList<>();
@@ -63,6 +64,7 @@ public final class LongGamesProbe {
             int alive = 0;
             for (java.lang.ref.WeakReference<Game> w : finished) if (w.get() != null) alive++;
             System.out.println(tag + " game " + g + ": finished games still in memory: " + alive + " of " + finished.size());
+            if (alive > 1) leaked = true; // the host keeps the newest finished game until the next one starts
             if (Boolean.getBoolean("chimera.leakPath") && finished.get(0).get() != null && g >= 2) {
                 System.out.println(tag + " what still reaches game 1:\n    " + LeakPath.find(finished.get(0).get(), 30_000_000));
             }
@@ -70,8 +72,8 @@ public final class LongGamesProbe {
             System.out.println(tag + " game " + g + " " + end + " in " + minutes + " s · after the game, in use after GC: " + after + " MB");
             summary.append(g == 1 ? "" : ", ").append(after).append(" MB");
         }
-        System.out.println(tag + " RESULT Forge alone " + before + " MB; after each game: " + summary);
-        System.exit(0);
+        System.out.println(tag + " RESULT " + (leaked ? "FAIL: finished games stay in memory" : "PASS") + " · Forge alone " + before + " MB; after each game: " + summary);
+        System.exit(leaked ? 1 : 0);
     }
 
     private static String play(ArcanaForgeHost host, LinkedBlockingQueue<JSONObject> inbox, String tag, int lastTurn) throws Exception {

@@ -21,17 +21,10 @@ timeout 60s java -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachime
 # Owner, Nov 21: what Forge keeps in memory, under the phone's 512 MB limit (report only; never fails the proof)
 timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.ForgeMemoryProbe "$FORGE/forge-gui/" || echo "MEMORY PROBE · did not finish (exit $?)"
-# TEMP (Dec 6, reverted next): long games back to back at 512 MB; then, if games stay behind, what keeps them
-if [ -f "$ROOT/.longgames" ]; then
-  timeout 1200s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
-    org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 4 40 || echo "LONGGAMES exit $?"
-  timeout 1500s java -Xmx3g -Dchimera.leakPath=true -Djava.awt.headless=true \
-    --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED \
-    --add-opens java.base/java.util.concurrent=ALL-UNNAMED --add-opens java.base/java.util.concurrent.atomic=ALL-UNNAMED \
-    --add-opens java.base/java.util.concurrent.locks=ALL-UNNAMED --add-opens java.base/java.lang.ref=ALL-UNNAMED \
-    -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 2 12 || echo "LONGGAMES exit $?"
-  exit 0
-fi
+# Owner, Dec 6 (Build 148 stalled at 511 MB in the third long game in a row): finished games must leave memory.
+# Three long 100-card games back to back at 512 MB; fails if more than the last game is still held after each.
+timeout 900s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 3 30
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:
 # play several turns against three AIs, with undo (HugeDeckProof); then what stays in memory (BigDeckMemoryProbe).
 timeout 720s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
