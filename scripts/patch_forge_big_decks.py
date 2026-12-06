@@ -210,4 +210,87 @@ sub(COPIER, """        T result = null;
             if (result != null) {
                 return result;""")
 
+# --- 3. The real game: per-event scans over a 10,000-card library (profiled Dec 6: 53% replacement-effect lookups,
+#        35% continuous effects that look at libraries) ---------------------------------------------------------
+STATE = "forge-game/src/main/java/forge/game/card/CardState.java"
+CONT = "forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java"
+
+# Every replacement check visits every card in the game, and re-validated each card's cached list (types, subtypes,
+# counters) on every visit. A card sitting in a big library keeps the list it had while its traits are unchanged:
+# counters can't be there, and types/subtypes don't change there.
+sub(STATE, """            return buildReplacementEffects(rulesHost); // unknown table implementation: never cache
+        }
+
+        CardState left = null;
+        CardState right = null;
+        if (getStateName().equals(CardStateName.Original)) {
+            if (getCard().hasState(CardStateName.LeftSplit))
+                left = getCard().getState(CardStateName.LeftSplit);""", """            return buildReplacementEffects(rulesHost); // unknown table implementation: never cache
+        }
+
+        final forge.game.zone.Zone home = card.getZone();
+        if (home != null && home.is(forge.game.zone.ZoneType.Library) && home.size() >= 300) {
+            // Chimera, Dec 6: a card in a big library keeps its list while its traits and own effects are unchanged
+            final ReplacementEffectsCache kept = rulesHost ? replacementCacheRules : replacementCacheNoRules;
+            if (kept != null && kept.traits == traits && kept.traitsByText == traitsByText
+                    && kept.keywords == cachedKeywords && kept.ownVersion == replacementEffectsStamp()) {
+                return kept.value.isEmpty() ? kept.value : kept.value.shareCopy();
+            }
+        }
+
+        CardState left = null;
+        CardState right = null;
+        if (getStateName().equals(CardStateName.Original)) {
+            if (getCard().hasState(CardStateName.LeftSplit))
+                left = getCard().getState(CardStateName.LeftSplit);""")
+
+# A continuous effect that works on "the top card of a library" (Future Sight, Bolas's Citadel, Courser of Kruphix...)
+# tested every card of every library on every state check. Only a library's top card can be its top card.
+sub(CONT, """        } else if (stAb.hasParam("AffectedZone")) {
+            affectedCards.addAll(game.getCardsIn(ZoneType.listValueOf(stAb.getParam("AffectedZone"))));
+        } else {
+            affectedCards.addAll(game.getCardsIn(ZoneType.Battlefield));
+        }""", """        } else if (stAb.hasParam("AffectedZone")) {
+            final List<ZoneType> zones = ZoneType.listValueOf(stAb.getParam("AffectedZone"));
+            if (zones.contains(ZoneType.Library) && onlyTopsOfLibraries(stAb.getParam("Affected"))) {
+                for (final Player p : game.getPlayers()) {
+                    final CardCollectionView library = p.getCardsIn(ZoneType.Library);
+                    if (!library.isEmpty()) {
+                        affectedCards.add(library.get(0));
+                    }
+                }
+            } else {
+                affectedCards.addAll(game.getCardsIn(zones));
+            }
+        } else {
+            affectedCards.addAll(game.getCardsIn(ZoneType.Battlefield));
+        }""")
+sub(CONT, """    public static CardCollectionView getAffectedCards(final StaticAbility stAb, final CardCollectionView preList) {""",
+    """    /**
+     * Chimera, Dec 6: true when every alternative of an Affected$ list requires "TopLibrary" (exactly that property:
+     * the top card of its owner's library). Such a card can only be the top card of a library.
+     */
+    static boolean onlyTopsOfLibraries(final String affected) {
+        if (affected == null || affected.isEmpty()) {
+            return false;
+        }
+        for (final String alternative : affected.split(",")) {
+            final int dot = alternative.indexOf('.');
+            boolean top = false;
+            if (dot >= 0) {
+                for (final String property : alternative.substring(dot + 1).split("[+]")) {
+                    if (property.trim().equals("TopLibrary")) {
+                        top = true;
+                    }
+                }
+            }
+            if (!top) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static CardCollectionView getAffectedCards(final StaticAbility stAb, final CardCollectionView preList) {""")
+
 print("patch_forge_big_decks: applied")
