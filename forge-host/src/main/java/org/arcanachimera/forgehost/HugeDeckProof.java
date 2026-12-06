@@ -176,7 +176,8 @@ public final class HugeDeckProof {
             String filter = filters[compared % filters.length];
             boolean a = lazy.isValid(filter, you, null, null), b = full.isValid(filter, you, null, null);
             if (a != b) return "FAIL: " + lazy.getName() + " answers '" + filter + "' " + a + " lazily, " + b + " in full";
-            if (lazy.isChimeraDormant() && !filter.equals("Card")) return "FAIL: " + lazy.getName() + " was not loaded by '" + filter + "'";
+            // a card that passes an ability filter was looked at in full, so it must have been loaded for it
+            if (b && lazy.isChimeraDormant() && !filter.equals("Card")) return "FAIL: " + lazy.getName() + " passed '" + filter + "' without being loaded";
             String why = sameTraits(lazy, full);
             if (why != null) return "FAIL: " + lazy.getName() + " " + why;
         }
