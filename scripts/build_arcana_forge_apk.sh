@@ -162,6 +162,7 @@ python3 "$ROOT/scripts/patch_board_fit.py" "$APP" # owner, Nov 29: boards shrink
 python3 "$ROOT/scripts/patch_quick_studio.py" "$APP" # owner, Nov 29: Quick Studio during games with other people
 python3 "$ROOT/scripts/patch_dec2_fixes.py" "$APP" # owner, Dec 2: concise stack strip + card view, clocks reset, no build number on home
 python3 "$ROOT/scripts/patch_dec5_fixes.py" "$APP" # owner, Dec 5: NO · ALWAYS, SKIP · REST OF TURN, banners/recap off by default, Chimera build in the report
+python3 "$ROOT/scripts/patch_mana_pip_center.py" "$APP" # owner, Dec 5: mana pip letters centred
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

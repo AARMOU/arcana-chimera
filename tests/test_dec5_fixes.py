@@ -37,6 +37,12 @@ class Dec5Tests(unittest.TestCase):
         self.assertIn('ma.getRestrictions().setLimitToCheck("0");', host)
         self.assertIn('"Pay, the game picks"', host)
 
+    def test_mana_pips_centre_their_letters(self):
+        build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
+        self.assertLess(build.index("patch_dec5_fixes.py"), build.index("patch_mana_pip_center.py"))
+        precon = (OVERLAY / "ChimeraPreconTree.kt").read_text(encoding="utf-8")
+        self.assertIn("style = chimeraPipTextStyle", precon)
+
     def test_game_over_lists_losers(self):
         self.assertIn('.put("losers", losers(game))', HOST.read_text(encoding="utf-8"))
 
