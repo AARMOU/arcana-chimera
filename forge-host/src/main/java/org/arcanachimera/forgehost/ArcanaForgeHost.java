@@ -2210,6 +2210,19 @@ public final class ArcanaForgeHost {
         return t == null ? "" : t.replace("\\n", "\n");
     }
 
+    /**
+     * Dec 6: a card deep in a huge library may not have its abilities built yet (Forge builds them when the game needs
+     * them). Showing it (a search list of 10,000 cards) must not build them all: its printed keywords are what it has.
+     */
+    private static Iterable<forge.game.keyword.KeywordInterface> shownKeywords(Card c) {
+        if (!c.isChimeraDormant() || c.getRules() == null) return c.getKeywords();
+        List<forge.game.keyword.KeywordInterface> printed = new ArrayList<>();
+        for (String k : c.getRules().getMainPart().getKeywords()) {
+            try { printed.add(forge.game.keyword.Keyword.getInstance(k)); } catch (RuntimeException ignored) { }
+        }
+        return printed;
+    }
+
     /** Fields Arcana's table draws that the base card leaves at their defaults (audit, Nov 8). */
     private void cardDetails(JSONObject card, Card c) throws Exception {
         JSONArray colors = new JSONArray();
@@ -2232,7 +2245,7 @@ public final class ArcanaForgeHost {
         if (!c.isFaceDown() || c.getController() == youPlayer()) {
             try {
                 java.util.LinkedHashSet<String> kw = new java.util.LinkedHashSet<>(), titles = new java.util.LinkedHashSet<>();
-                for (forge.game.keyword.KeywordInterface ki : c.getKeywords()) {
+                for (forge.game.keyword.KeywordInterface ki : shownKeywords(c)) {
                     if (ki == null || ki.getKeyword() == null) continue;
                     if (ki.getKeyword() != forge.game.keyword.Keyword.UNDEFINED) kw.add(ki.getKeyword().name());
                     String title = ki.getTitle();

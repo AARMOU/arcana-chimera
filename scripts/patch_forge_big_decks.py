@@ -7,7 +7,7 @@ copies every object of the game -- every card in every library included -- befor
 walks all of it again at the next one. Forge's AI rollouts (GameCopier) also rebuilt every library card from its
 script for every simulated game.
 
-1. Undo (GameMemento / UndoManager / GameAction): in a game whose libraries hold 400+ cards, a card sitting in a
+1. Undo (GameMemento / UndoManager / GameAction): in a game whose libraries hold 300+ cards, a card sitting in a
    library is not copied or walked; the library's order still is. A card that leaves a library is recorded just
    before it moves (UndoManager.leavingLibrary), so taking back a tutor or a "put onto the battlefield" puts the
    card back exactly as it was. Normal-sized games are recorded exactly as before.
@@ -53,7 +53,7 @@ sub(MEM, """        private int gen;
         private Set<Object> dormant;
         private boolean bigGame;           // sticky: once a game had big libraries, it stays in this mode
         private boolean adopting;          // adopt(): existing nodes are never re-snapshotted
-        static final int BIG_LIBRARIES = 400;
+        static final int BIG_LIBRARIES = 300;
         private GameMemento current;   // the memento being built (receives read problems)""")
 
 sub(MEM, """        private GameMemento run(final Object root, final boolean chained) {

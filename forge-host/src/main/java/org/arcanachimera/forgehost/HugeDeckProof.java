@@ -58,6 +58,7 @@ public final class HugeDeckProof {
         host.handle(new JSONObject().put("type", "createQuickGameLobby"));
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(9);
         long firstTable = -1, slowest = 0, peakAfterGc = 0;
+        String lazyChecked = null;
         int prompts = 0, myTurns = 0, lastTurnSeen = -1, casts = 0, castTurn = -1;
         long slowestLegal = 0;
         boolean landPlayed = false, undoSent = false, undoChecked = false;
@@ -79,6 +80,8 @@ public final class HugeDeckProof {
                 System.out.println("HUGEDECK first table after " + firstTable + " ms · in use after GC: " + used + " MB");
             }
             if (!m.optBoolean("interactive")) continue;
+            if (lazyChecked == null) lazyChecked = checkLazyLibrary(host.gameForTest());
+            if (lazyChecked.startsWith("FAIL")) return lazyChecked;
             long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastSent);
             JSONObject s = m.getJSONObject("state");
             int turn = s.optInt("turnNumber");
@@ -92,13 +95,14 @@ public final class HugeDeckProof {
                 long used = usedMb();
                 peakAfterGc = Math.max(peakAfterGc, used);
                 System.out.println("HUGEDECK turn " + turn + (mine ? " (yours)" : "") + " · prompt after " + waited + " ms · in use after GC: " + used
-                        + " MB · library " + library(s) + (m.has("engineTimingsMs") ? " · stages " + m.getJSONObject("engineTimingsMs") : ""));
+                        + " MB · library " + library(s) + " · library cards loaded " + forge.game.card.CardFactory.chimeraWakes() + (m.has("engineTimingsMs") ? " · stages " + m.getJSONObject("engineTimingsMs") : ""));
                 if (used > 400) return "FAIL: " + used + " MB in use after a full clean-up on turn " + turn + " (limit for PASS: 400 MB of " + max + ")";
             }
             if (m.has("engineTimingsMs")) slowestLegal = Math.max(slowestLegal, m.getJSONObject("engineTimingsMs").optLong("legal"));
             if (myTurns >= 5 && undoChecked) {
                 return "PASS: " + size + "-card Whtz deck vs 3 AIs: table after " + firstTable + " ms, " + prompts + " prompts through turn " + turn
-                        + ", slowest of your prompts " + slowest + " ms, slowest legal-action build " + slowestLegal + " ms, " + casts + " spells cast, most in use after GC " + peakAfterGc + " MB of " + max + " MB; undo: " + undoNote;
+                        + ", slowest of your prompts " + slowest + " ms, slowest legal-action build " + slowestLegal + " ms, " + casts + " spells cast, most in use after GC " + peakAfterGc + " MB of " + max + " MB; undo: " + undoNote + "; lazy library: " + lazyChecked
+                        + ", " + forge.game.card.CardFactory.chimeraWakes() + " library cards loaded in all";
             }
             JSONObject decision = m.optJSONObject("pendingDecision");
             JSONObject send;
@@ -145,6 +149,56 @@ public final class HugeDeckProof {
         Game g = host.gameForTest();
         return "FAIL: timed out after 9 minutes (table after " + firstTable + " ms, " + prompts + " prompts, turn "
                 + (g == null ? "-" : String.valueOf(g.getPhaseHandler().getTurn())) + ", undo " + undoNote + ")";
+    }
+
+    /**
+     * Dec 6, lazily built library cards: 300 cards still waiting in your library, each compared with the same card
+     * built in full. A search filter that reads abilities ("creature with flying") must load the card and give the same
+     * answer, and afterwards the card must have the same abilities, triggers, effects, keywords and SVars.
+     */
+    private static String checkLazyLibrary(Game g) {
+        if (g == null) return "FAIL: no game";
+        forge.game.player.Player you = null;
+        for (forge.game.player.Player p : g.getPlayers()) if (p.getZone(forge.game.zone.ZoneType.Library).size() > 1000) you = p;
+        if (you == null) return "skipped (no huge library)";
+        List<forge.game.card.Card> waiting = new ArrayList<>();
+        int total = 0;
+        for (forge.game.card.Card c : you.getCardsIn(forge.game.zone.ZoneType.Library)) {
+            total++;
+            if (c.isChimeraDormant()) waiting.add(c);
+        }
+        if (waiting.size() < total / 2) return "FAIL: only " + waiting.size() + " of " + total + " library cards are waiting to load";
+        String[] filters = { "Creature.withFlying", "Card.withFlash", "Card.hasActivatedAbility", "Creature.withTrample", "Card" };
+        int compared = 0, step = Math.max(1, waiting.size() / 300);
+        for (int i = 0; i < waiting.size() && compared < 300; i += step, compared++) {
+            forge.game.card.Card lazy = waiting.get(i);
+            forge.game.card.Card full = forge.game.card.CardFactory.getCard(lazy.getPaperCard(), you, g);
+            String filter = filters[compared % filters.length];
+            boolean a = lazy.isValid(filter, you, null, null), b = full.isValid(filter, you, null, null);
+            if (a != b) return "FAIL: " + lazy.getName() + " answers '" + filter + "' " + a + " lazily, " + b + " in full";
+            if (lazy.isChimeraDormant() && !filter.equals("Card")) return "FAIL: " + lazy.getName() + " was not loaded by '" + filter + "'";
+            String why = sameTraits(lazy, full);
+            if (why != null) return "FAIL: " + lazy.getName() + " " + why;
+        }
+        return "PASS (" + waiting.size() + " of " + total + " library cards waited to load; " + compared + " compared with full builds)";
+    }
+
+    private static String sameTraits(forge.game.card.Card a, forge.game.card.Card b) {
+        a.chimeraWake();
+        if (a.getSpellAbilities().size() != b.getSpellAbilities().size()) return "spells/abilities " + a.getSpellAbilities().size() + " vs " + b.getSpellAbilities().size();
+        if (a.getTriggers().size() != b.getTriggers().size()) return "triggers " + a.getTriggers().size() + " vs " + b.getTriggers().size();
+        if (a.getStaticAbilities().size() != b.getStaticAbilities().size()) return "statics " + a.getStaticAbilities().size() + " vs " + b.getStaticAbilities().size();
+        if (a.getReplacementEffects().size() != b.getReplacementEffects().size()) return "replacement effects " + a.getReplacementEffects().size() + " vs " + b.getReplacementEffects().size();
+        List<String> ka = new ArrayList<>(), kb = new ArrayList<>();
+        for (forge.game.keyword.KeywordInterface k : a.getKeywords()) ka.add(k.getOriginal());
+        for (forge.game.keyword.KeywordInterface k : b.getKeywords()) kb.add(k.getOriginal());
+        if (!ka.equals(kb)) return "keywords " + ka + " vs " + kb;
+        if (!a.getCurrentState().getSVars().keySet().equals(b.getCurrentState().getSVars().keySet())) return "SVars differ";
+        if (!String.valueOf(a.getType()).equals(String.valueOf(b.getType())) || a.getCMC() != b.getCMC()
+                || !a.getColor().equals(b.getColor()) || a.getNetPower() != b.getNetPower() || a.getNetToughness() != b.getNetToughness())
+            return "characteristics differ";
+        if (!a.getOracleText().equals(b.getOracleText())) return "text differs";
+        return null;
     }
 
     private static String library(JSONObject s) {
