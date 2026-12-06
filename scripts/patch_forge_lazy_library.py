@@ -81,6 +81,23 @@ sub(CARD, """    public static Card fromPaperCard(IPaperCard pc, Player owner) {
         chimeraDormantFace = null;
         return f;
     }
+    /** Swaps fields without view updates, so abilities are built in the same context as at creation (see wakeDormant). */
+    final Zone chimeraSwapZone(final Zone z) {
+        final Zone old = currentZone;
+        currentZone = z;
+        return old;
+    }
+    final Player chimeraSwapOwner(final Player p) {
+        final Player old = owner;
+        owner = p;
+        return old;
+    }
+    final Player chimeraSwapController(final Player p) {
+        final Player old = controller;
+        controller = p;
+        return old;
+    }
+
     /** Builds this card's abilities now if they were left for later. */
     public final void chimeraWake() {
         if (chimeraDormantFace != null) {
@@ -148,7 +165,7 @@ sub(FACTORY, """    public static Card getCard(final IPaperCard cp, final Player
             return false;
         }
         for (final String k : face.getKeywords()) {
-            if (k.startsWith("Changeling") || k.startsWith("Devoid")) {
+            if (k.startsWith("Changeling") || k.startsWith("Devoid") || k.startsWith("MayEffectFromOpeningDeck")) {
                 return false;
             }
         }
@@ -217,8 +234,20 @@ sub(FACTORY, """    public static Card getCard(final IPaperCard cp, final Player
             if (was != CardStateName.Original) {
                 c.setState(CardStateName.Original, false);
             }
-            readFaceTraits(c, face, null);
-            buildAbilities(c);
+            // The same context getCard builds in: the face is read before the card has an owner, the abilities are
+            // set up after; the card is in no zone yet (a modal spell's description, for one, looks at its zone).
+            final forge.game.zone.Zone zone = c.chimeraSwapZone(null);
+            final Player owner = c.chimeraSwapOwner(null), controller = c.chimeraSwapController(null);
+            try {
+                readFaceTraits(c, face, null);
+                c.chimeraSwapOwner(owner);
+                c.chimeraSwapController(controller);
+                buildAbilities(c);
+            } finally {
+                c.chimeraSwapOwner(owner);
+                c.chimeraSwapController(controller);
+                c.chimeraSwapZone(zone);
+            }
             if (was != CardStateName.Original && c.hasState(was)) {
                 c.setState(was, false);
             }
@@ -264,6 +293,15 @@ sub(ACTION, """        if (zoneFrom != null && zoneFrom.is(ZoneType.Library) && 
         if (zoneFrom != null && zoneFrom.is(ZoneType.Library) && !game.isSimulationCopy()) {
             game.getUndoManager().leavingLibrary(c); // Chimera: big libraries are not walked by undo until a card leaves
         }""")
+
+# --- Player: the opening-deck effects scan (MayEffectFromOpeningDeck keeps a card from being lazy) ------------
+PLAYER = "forge-game/src/main/java/forge/game/player/Player.java"
+sub(PLAYER, """        for (final Card c : List.copyOf(getCardsIn(ZoneType.Library))) { //Copy the list so ChangeZone effects don't trigger concurrent modification.
+            for (KeywordInterface inst : c.getKeywords()) {""", """        for (final Card c : List.copyOf(getCardsIn(ZoneType.Library))) { //Copy the list so ChangeZone effects don't trigger concurrent modification.
+            if (c.isChimeraDormant()) {
+                continue; // Chimera: a lazily created card has no opening-deck effect (CardFactory.dormantEligible)
+            }
+            for (KeywordInterface inst : c.getKeywords()) {""")
 
 # --- The every-event scans skip cards that have nothing to offer from a library -------------------------------
 sub(ACTION, """        game.forEachCardInGame(c -> {
