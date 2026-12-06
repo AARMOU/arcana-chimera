@@ -2,8 +2,8 @@
 # Builds Arcana's real app with Forge as its rules engine (Chimera overlay), as a debug APK.
 # Arcana source is staged read-only from a pinned public commit into ignored third_party/; nothing is pushed to Arcana.
 set -euo pipefail
-ARCANA_SHA="${ARCANA_SHA:-a5c428ad3da42b7325adf6630238ec992fee3113}"
-FORGE_SHA="${FORGE_SHA:-7c34365c749ca46ab71336c5f267340d6088e600}"
+ARCANA_SHA="${ARCANA_SHA:-f6a149cb202587e5aa8128191beb630a7d94935d}"
+FORGE_SHA="${FORGE_SHA:-583714b8bfbd9cb04f8bc39ad95861190caf7691}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Verify host-survival patch invariants before downloading and compiling Forge.
 python3 -m unittest discover -s "$ROOT/tests" -p "test_chimera_host_survival.py" -v
@@ -31,6 +31,8 @@ ARCANA="$WORK/arcana"; FORGE="$WORK/forge"
 git -C "$ARCANA" checkout --quiet --detach "$ARCANA_SHA"
 [ -d "$FORGE/.git" ] || git clone --quiet --filter=blob:none --no-checkout https://github.com/Card-Forge/forge.git "$FORGE"
 git -C "$FORGE" checkout --quiet --detach "$FORGE_SHA"
+python3 "$(dirname "$0")/patch_forge_big_decks.py" "$FORGE"   # Dec 6: 10,000-card decks (undo, AI copies)
+python3 "$(dirname "$0")/patch_forge_lazy_library.py" "$FORGE"   # Dec 6: huge libraries load cards when needed
 
 echo "== Forge libraries"
 LIBS="$WORK/forge-libs"; rm -rf "$LIBS"; mkdir -p "$LIBS"
@@ -64,17 +66,24 @@ APP="$ARCANA/android/app"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/engine/LocalArgentumHost.kt" "$APP/src/main/java/com/arcanatable/engine/LocalArgentumHost.kt"
 mkdir -p "$APP/src/main/java/org/arcanachimera/forgehost" "$APP/libs/forge" "$APP/src/main/assets"
 cp "$ROOT/forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java" "$APP/src/main/java/org/arcanachimera/forgehost/"
+python3 "$ROOT/scripts/check_min_api.py" "$APP/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java" # owner, Nov 12: shipped code must not need a newer Android than minSdk 26
 rm -f "$APP"/libs/forge/*.jar   # a reused staging tree must not keep JARs this build no longer ships
 cp "$LIBS"/*.jar "$APP/libs/forge/"
 mkdir -p "$APP/src/main/java/org/jupnp" && cp "$STUB" "$APP/src/main/java/org/jupnp/"
 cp "$WORK/forge-res.zip" "$APP/src/main/assets/forge-res.zip"
 python3 "$ROOT/scripts/patch_arcana_for_forge.py" "$APP" # owner: no Argentum card check; Forge decides
+python3 "$ROOT/scripts/patch_commander_art_editor.py" "$APP" # Chimera: commander art picker and persistent previews
 echo "== Chimera official WotC Commander decklists (bundled offline; no Arcana writes)"
 mkdir -p "$APP/src/main/assets/precons"
-python3 "$ROOT/scripts/build_wotc_commander_precons.py" --out "$APP/src/main/assets/precons/wotc-commander-precons.json"
+if [ -n "${PRECON_CATALOG:-}" ]; then mkdir -p "$APP/src/main/assets/precons"; cp "$PRECON_CATALOG" "$APP/src/main/assets/precons/wotc-commander-precons.json"; else python3 "$ROOT/scripts/build_wotc_commander_precons.py" --out "$APP/src/main/assets/precons/wotc-commander-precons.json" --forge-cards "$RES/cardsfolder"; fi
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPrecons.kt" "$APP/src/main/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPreconTree.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_commander_precons.py" "$APP"
+python3 "$ROOT/scripts/patch_ai_deck_selector.py" "$APP" # Chimera #39: saved/imported and WotC precons for AI lobby seats
+python3 "$ROOT/scripts/patch_offline_ai_decks.py" "$APP" # Chimera #39: independent offline Forge AI decks
+python3 "$ROOT/scripts/patch_online_ai_decks.py" "$APP" # owner, Nov 13: CHANGE DECK for AI seats in the multiplayer room lobby
+python3 "$ROOT/scripts/patch_import_link_wording.py" "$APP" # owner, Nov 13: the import screen says it takes deck links
+python3 "$ROOT/scripts/patch_rematch_same_room.py" "$APP" # owner, Nov 13: PLAY AGAIN returns a host to the same room
 echo "== Card pictures for Forge's cards (Scryfall bulk data; skipped without network)"
 python3 "$ROOT/scripts/scryfall_images.py" "$WORK/scryfall-images.tsv" || : > "$WORK/scryfall-images.tsv"
 echo "== Forge's cards for Arcana's deck import and editor (ForgeCatalogExport)"
@@ -96,10 +105,13 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraDeckImport.kt"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/engine/ForgeGameService.kt" "$APP/src/main/java/com/arcanatable/engine/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/engine/ChimeraPictures.kt" "$APP/src/main/java/com/arcanatable/engine/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/engine/ChimeraLoading.kt" "$APP/src/main/java/com/arcanatable/engine/"
+for f in ForgeEngineCore ForgeIpc ForgeProcessService ForgeRemote; do # owner, Nov 21: Forge in its own process
+  cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/engine/$f.kt" "$APP/src/main/java/com/arcanatable/engine/"
+done
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraArt.kt" "$APP/src/main/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraHandFit.kt" "$APP/src/main/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraDrawer.kt" "$APP/src/main/java/com/arcanatable/"
-for f in ChimeraView ChimeraHand ChimeraHandCards ChimeraBackdrops ChimeraPresets ChimeraPlay ChimeraStudio ChimeraSkins ChimeraChoice ChimeraTerminal ChimeraTutorialBoards ChimeraHaptics ChimeraFeatures ChimeraXp ChimeraLegal GooseClippyLines GooseClippyFeature ChimeraRoomHostGuardService; do
+for f in ChimeraView ChimeraHand ChimeraHandCards ChimeraBackdrops ChimeraPresets ChimeraPlay ChimeraStudio ChimeraSkins ChimeraChoice ChimeraTerminal ChimeraTutorialBoards ChimeraHaptics ChimeraFeatures ChimeraXp ChimeraLegal GooseClippyLines GooseClippyFeature ChimeraRoomHostGuardService ChimeraGuestSeat ChimeraCrashLog ChimeraTableAssist ChimeraQuickStudio ChimeraBoardFit ChimeraStackStrip ChimeraCardMarks ChimeraRulebreaker; do
   cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/$f.kt" "$APP/src/main/java/com/arcanatable/"
 done
 mkdir -p "$APP/src/main/assets/chimera_xp" && cp "$ROOT"/arcana-overlay/app/src/main/assets/chimera_xp/*.jpg "$APP/src/main/assets/chimera_xp/" # XP Desktop wallpapers
@@ -123,10 +135,38 @@ cp "$ROOT/docs/GPLV3_RELEASE_READINESS.md" "$APP/src/main/assets/legal/GPL-RELEA
 python3 "$ROOT/scripts/patch_arcana_nov9.py" "$APP" # owner's Nov 9 list: drawer, Commander, presets, fan/catalogue, backgrounds, log detail
 python3 "$ROOT/scripts/patch_arcana_nov9c.py" "$APP" # owner's third Nov 9 list: choices, pictures, combat, mulligan grid, home picture
 python3 "$ROOT/scripts/patch_arcana_tutorial.py" "$APP" # the tutorial's text for Arcana with Forge (owner, Nov 10)
+python3 "$ROOT/scripts/patch_diagnostic_role.py" "$APP" # owner, Nov 12: a guest reports Role: guest, not Forge on this device
+python3 "$ROOT/scripts/patch_waiting_on_other.py" "$APP" # owner, Nov 12: no "answer the open prompt" or false alarm while another player decides
+python3 "$ROOT/scripts/patch_accept_all_targets.py" "$APP" # owner, Nov 13: ACCEPT ALL ON STACK on a repeated target prompt
+python3 "$ROOT/scripts/patch_fast_pass.py" "$APP" # owner, Nov 13 slowdown: Forge passes empty opponent windows itself during Pass to my turn
+python3 "$ROOT/scripts/patch_pass_safety.py" "$APP" # owner, Nov 14: Pass to my turn stops for a lethal unblocked attack; restarting passes the same spell
 python3 "$ROOT/scripts/patch_arcana_wording.py" "$APP" # owner, Nov 9: no "Argentum" on screen (fails the build if any is left)
 python3 "$ROOT/scripts/patch_chimera_host_survival.py" "$APP" # host lock + directed relay recovery; Worker deploy separate
+python3 "$ROOT/scripts/patch_chimera_restart_host.py" "$APP" # Host Lobby ends a frozen game's open session (owner, Nov 11)
+python3 "$ROOT/scripts/patch_chimera_always_yes.py" "$APP" # ALWAYS on trigger questions = Forge's always-accept (owner, Nov 11)
+python3 "$ROOT/scripts/patch_view_table.py" "$APP" # owner, Nov 12: declare attackers LATER reads VIEW TABLE
+python3 "$ROOT/scripts/patch_blocker_strip_center.py" "$APP" # owner, Nov 11-12: "CAN BLOCK WITH" strip centered
 python3 "$ROOT/scripts/patch_chimera_legal_navigation.py" "$APP" # notices and source in Options; no intrusive menu shortcuts
 python3 "$ROOT/scripts/patch_engine_running_default.py" "$APP" # engine processing banner OFF unless owner opts in
+python3 "$ROOT/scripts/patch_life_log.py" "$APP" # owner, Nov 17: every life change, with its cause, in the diagnostic log
+python3 "$ROOT/scripts/patch_room_server_endpoint.py" "$APP" # owner, Nov 17: online rooms on Arcana's own domain (config/room-server.env)
+python3 "$ROOT/scripts/patch_studio_usability.py" "$APP" # owner, Nov 19: Studio + Options audit fixes, Stack lesson, home picture
+python3 "$ROOT/scripts/patch_stale_pictures.py" "$APP" # owner, Nov 21: no previous game's pictures on this game's cards
+python3 "$ROOT/scripts/patch_status_strip.py" "$APP" # owner, Nov 21: status strip is a Studio item and can be switched off; problems always show
+python3 "$ROOT/scripts/patch_guest_rejoin.py" "$APP" # owner, Nov 21: guests kept running online; Rejoin your game after Android closes the app
+python3 "$ROOT/scripts/patch_memory_safety.py" "$APP" # owner, Nov 21: crash history, memory in the log, deck editor memory check
+python3 "$ROOT/scripts/patch_forge_process.py" "$APP" # owner, Nov 21: Forge in its own process with its own memory
+python3 "$ROOT/scripts/patch_table_chat.py" "$APP" # owner, Nov 23: chat in Forge multiplayer games, relayed by the host
+python3 "$ROOT/scripts/patch_hand_log.py" "$APP" # owner, Nov 23: Game log in Cast's place (Cast stays in Studio)
+python3 "$ROOT/scripts/patch_table_assist.py" "$APP" # owner, Nov 23: auto-pass, pop-ups, Catalogue opening hand, follow, undo
+python3 "$ROOT/scripts/patch_follow_expand.py" "$APP" # owner, Nov 29: the table view opens the active player's board
+python3 "$ROOT/scripts/patch_board_fit.py" "$APP" # owner, Nov 29: boards shrink their cards to fit before they scroll
+python3 "$ROOT/scripts/patch_quick_studio.py" "$APP" # owner, Nov 29: Quick Studio during games with other people
+python3 "$ROOT/scripts/patch_dec2_fixes.py" "$APP" # owner, Dec 2: concise stack strip + card view, clocks reset, no build number on home
+python3 "$ROOT/scripts/patch_dec5_fixes.py" "$APP" # owner, Dec 5: NO · ALWAYS, SKIP · REST OF TURN, banners/recap off by default, Chimera build in the report
+python3 "$ROOT/scripts/patch_mana_pip_center.py" "$APP" # owner, Dec 5: mana pip letters centred
+python3 "$ROOT/scripts/patch_card_marks.py" "$APP" # owner, Dec 5: counters, attachments and buffs on every screen
+python3 "$ROOT/scripts/patch_rulebreaker.py" "$APP" # owner, Dec 5: Rulebreaker in deck rules and checks
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
@@ -147,6 +187,12 @@ dependencies { implementation(fileTree(mapOf("dir" to "libs/forge", "include" to
 configurations.all { exclude(group = "com.google.guava", module = "listenablefuture") } // Forge brings full Guava
 GRADLE
 
+# Owner, Dec 5: the diagnostic report names this Chimera build (test APKs keep the donor's version name "build142").
+CHIMERA_BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo local)}}"
+CHIMERA_BUILD="$(printf '%s @ %s (%s)' "$CHIMERA_BRANCH" "$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)" "$(git -C "$ROOT" log -1 --format=%cs 2>/dev/null || date +%F)" | tr -cd 'A-Za-z0-9 ._/@()+:-')"
+cat >> "$APP/build.gradle.kts" <<GRADLE
+android { defaultConfig { buildConfigField("String", "CHIMERA_BUILD", "\"$CHIMERA_BUILD\"") } }
+GRADLE
 echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > "$ARCANA/android/local.properties"
 echo "== Licence notices and source location packaged in the app"
 mkdir -p "$ROOT/reports/license-audit"

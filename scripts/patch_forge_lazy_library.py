@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Forge: cards deep in a huge library are loaded only when the game needs them (owner, Dec 6: "Yes but make sure
+you minimize risks as much as possible").
+
+Measured on the phone (Dec 6, 47-turn game with a 10,188-card Whtz deck): Forge sat at 440-505 MB of its 512 MB;
+the 10,000 fully built library cards alone take ~300 MB, and late-game waits were up to 40% memory clean-up.
+
+How it works, and why it is safe:
+- Only in a library section of 300+ cards (Match.preparePlayerZone), and only for plain single-faced cards whose
+  rules can't do anything while they sit in a library (see dormantEligible: no split/DFC/variants, no */* or other
+  characteristic-defining abilities, no Changeling/Devoid, no static that works outside the battlefield, no trigger or
+  replacement effect that can be active in a library, no ability activated from a library). Everything else is built
+  in full, exactly as before.
+- Such a card is created with everything a library card shows: name, mana cost, colour, types, power/toughness,
+  loyalty, text, set and picture. Its abilities, triggers, static and replacement effects, keywords and SVars are
+  built the first time anything asks for them (CardState's accessors), which is the same code Forge runs when it
+  creates a card (readCardFace + buildAbilities), on the same Card object. So a search for "a creature card with
+  flying", a "cast the top card of your library" effect, an AI or rules check that reads a library card's abilities:
+  each of these loads the cards it looks at, and gets exactly what it got before.
+- A card leaving its library is always loaded first (GameAction.changeZone), before replacement effects or triggers
+  look at it.
+- The scans that visit every card in the game on every event (replacement effects, active triggers, continuous
+  effects) skip unloaded cards: by the eligibility rule above they have nothing that can apply from a library.
+- Anything else that touches all cards just loads them: slower and bigger again, never wrong. Forge prints one line
+  with the caller when more than 500 library cards had to be loaded, so such a path can be found.
+
+Fail-closed: every anchor must match exactly once.
+"""
+import sys
+from pathlib import Path
+
+forge = Path(sys.argv[1] if len(sys.argv) > 1 else "third_party/forge")
+
+
+def sub(path, old, new, count=1):
+    p = forge / path
+    s = p.read_text(encoding="utf-8")
+    if new in s:
+        return
+    n = s.count(old)
+    if n != count:
+        sys.exit(f"patch_forge_lazy_library: {path}: expected {count} match(es), found {n}:\n{old[:200]}")
+    p.write_text(s.replace(old, new), encoding="utf-8")
+
+
+def wake_after(path, signature, code="        card.chimeraWake(); // Chimera: load a lazily created library card first\n"):
+    """Insert `code` as the first line of the method whose signature line (ending in '{') is given."""
+    p = forge / path
+    s = p.read_text(encoding="utf-8")
+    line = signature + "\n"
+    if line + code in s:
+        return
+    n = s.count(line)
+    if n != 1:
+        sys.exit(f"patch_forge_lazy_library: {path}: signature found {n} times: {signature}")
+    p.write_text(s.replace(line, line + code), encoding="utf-8")
+
+
+CARD = "forge-game/src/main/java/forge/game/card/Card.java"
+STATE = "forge-game/src/main/java/forge/game/card/CardState.java"
+FACTORY = "forge-game/src/main/java/forge/game/card/CardFactory.java"
+MATCH = "forge-game/src/main/java/forge/game/Match.java"
+ACTION = "forge-game/src/main/java/forge/game/GameAction.java"
+REPL = "forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java"
+TRIG = "forge-game/src/main/java/forge/game/trigger/TriggerHandler.java"
+CONT = "forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java"
+
+# --- Card: the marker -------------------------------------------------------------------------------------------
+sub(CARD, """    public static Card fromPaperCard(IPaperCard pc, Player owner) {""",
+    """    /** Chimera, Dec 6: set while this library card's abilities are not built yet (see CardFactory.getDormantCard). */
+    private volatile ICardFace chimeraDormantFace;
+    public final boolean isChimeraDormant() {
+        return chimeraDormantFace != null;
+    }
+    final void setChimeraDormantFace(final ICardFace face) {
+        chimeraDormantFace = face;
+    }
+    /** Takes the face to build from, once; null when the card is already built. */
+    final synchronized ICardFace takeChimeraDormantFace() {
+        final ICardFace f = chimeraDormantFace;
+        chimeraDormantFace = null;
+        return f;
+    }
+    /** Swaps fields without view updates, so abilities are built in the same context as at creation (see wakeDormant). */
+    final Zone chimeraSwapZone(final Zone z) {
+        final Zone old = currentZone;
+        currentZone = z;
+        return old;
+    }
+    final Player chimeraSwapOwner(final Player p) {
+        final Player old = owner;
+        owner = p;
+        return old;
+    }
+    final Player chimeraSwapController(final Player p) {
+        final Player old = controller;
+        controller = p;
+        return old;
+    }
+
+    /** Builds this card's abilities now if they were left for later. */
+    public final void chimeraWake() {
+        if (chimeraDormantFace != null) {
+            CardFactory.wakeDormant(this);
+        }
+    }
+
+    public static Card fromPaperCard(IPaperCard pc, Player owner) {""")
+
+# --- CardFactory: build without traits, and build the traits later ----------------------------------------------
+sub(FACTORY, """        // Negative card Id's are for view purposes only
+        if (c.getId() >= 0) {
+""", """        // Negative card Id's are for view purposes only
+        if (c.getId() >= 0 && !CHIMERA_SKIP_TRAITS.get()) {
+            readFaceTraits(c, face, variantName);
+        }
+    }
+
+    /** The part of readCardFace that builds a face's abilities, triggers, effects, keywords and SVars. */
+    private static void readFaceTraits(final Card c, final ICardFace face, final String variantName) {
+        {
+""")
+
+sub(FACTORY, """    public static Card getCard(final IPaperCard cp, final Player owner, final Game game) {""",
+    """    // ---- Chimera, Dec 6: lazily built library cards (scripts/patch_forge_lazy_library.py) --------------------------
+    private static final ThreadLocal<Boolean> CHIMERA_SKIP_TRAITS = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final java.util.concurrent.atomic.AtomicInteger CHIMERA_WAKES = new java.util.concurrent.atomic.AtomicInteger();
+    private static volatile boolean chimeraBulkReported;
+
+    /** How many lazily created library cards have been built since Forge started (for the proofs and the logs). */
+    public static int chimeraWakes() {
+        return CHIMERA_WAKES.get();
+    }
+
+    private static String chimeraParam(final String script, final String key) {
+        final int i = script.indexOf(key + "$");
+        if (i < 0) {
+            return null;
+        }
+        final int end = script.indexOf('|', i);
+        return script.substring(i + key.length() + 1, end < 0 ? script.length() : end).trim();
+    }
+
+    private static boolean chimeraZoneReachesLibrary(final String zones) {
+        return zones.contains("Library") || zones.contains("All") || zones.contains("Any");
+    }
+
+    /**
+     * A card may be created without its abilities only if nothing about it can matter while it sits in a library
+     * except what is set up front (name, cost, colour, types, power/toughness, text): one plain face, printed
+     * power/toughness, no characteristic-defining or outside-the-battlefield statics, no Changeling/Devoid, and no
+     * trigger, replacement effect or activated ability that can be active in a library.
+     */
+    static boolean dormantEligible(final IPaperCard cp) {
+        final CardRules rules = cp.getRules();
+        if (rules == null || cp.isToken() || rules.getSplitType() != CardSplitType.None) {
+            return false;
+        }
+        final ICardFace face = rules.getMainPart();
+        if (face == null || face.hasFunctionalVariants() || rules.getOtherPart() != null) {
+            return false;
+        }
+        if ((face.getPower() != null && face.getPower().contains("*"))
+                || (face.getToughness() != null && face.getToughness().contains("*"))) {
+            return false;
+        }
+        for (final String k : face.getKeywords()) {
+            if (k.startsWith("Changeling") || k.startsWith("Devoid") || k.startsWith("MayEffectFromOpeningDeck")) {
+                return false;
+            }
+        }
+        for (final String s : face.getStaticAbilities()) {
+            if (s.contains("EffectZone") || s.contains("CharacteristicDefining")) {
+                return false;
+            }
+        }
+        for (final String t : face.getTriggers()) {
+            final String z = chimeraParam(t, "TriggerZones");
+            if (z == null ? !t.contains("Card.Self") : chimeraZoneReachesLibrary(z)) {
+                return false;
+            }
+        }
+        for (final String r : face.getReplacements()) {
+            final String z = chimeraParam(r, "ActiveZones");
+            if (z == null ? !r.contains("Card.Self") : chimeraZoneReachesLibrary(z)) {
+                return false;
+            }
+        }
+        for (final String a : face.getAbilities()) {
+            final String z = chimeraParam(a, "ActivationZone");
+            if (z != null && chimeraZoneReachesLibrary(z)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** As getCard, for a card that goes into a huge library: its abilities are built when first needed. */
+    public static Card getDormantCard(final IPaperCard cp, final Player owner) {
+        final Game game = owner.getGame();
+        if (!dormantEligible(cp)) {
+            return getCard(cp, owner, game);
+        }
+        final Card c;
+        CHIMERA_SKIP_TRAITS.set(Boolean.TRUE);
+        try {
+            c = readCard(cp, game.nextCardId(), game);
+        } finally {
+            CHIMERA_SKIP_TRAITS.set(Boolean.FALSE);
+        }
+        if (c.hasAlternateState()) { // not expected for an eligible card; build it in full to be safe
+            final Card full = getCard(cp, owner, game);
+            return full;
+        }
+        c.setOwner(owner);
+        c.setSetCode(cp.getEdition());
+        c.setRarity(cp.getRarity());
+        c.setImageKey(cp.getImageKey(false));
+        c.setGamePieceType(c.getRules().getType().getGamePieceType());
+        CardTranslation.buildOracleMapping(cp.getRules().getMainPart().getName(), cp.getRules().getMainPart().getOracleText(), null);
+        c.updateStateForView();
+        c.setChimeraDormantFace(cp.getRules().getMainPart());
+        return c;
+    }
+
+    /** Builds a lazily created card's abilities: the same steps getCard runs, on the same card. */
+    static void wakeDormant(final Card c) {
+        synchronized (c) {
+            final ICardFace face = c.takeChimeraDormantFace();
+            if (face == null) {
+                return;
+            }
+            final CardStateName was = c.getCurrentStateName();
+            if (was != CardStateName.Original) {
+                c.setState(CardStateName.Original, false);
+            }
+            // The same context getCard builds in: the face is read before the card has an owner, the abilities are
+            // set up after; the card is in no zone yet (a modal spell's description, for one, looks at its zone).
+            final forge.game.zone.Zone zone = c.chimeraSwapZone(null);
+            final Player owner = c.chimeraSwapOwner(null), controller = c.chimeraSwapController(null);
+            try {
+                readFaceTraits(c, face, null);
+                c.chimeraSwapOwner(owner);
+                c.chimeraSwapController(controller);
+                buildAbilities(c);
+            } finally {
+                c.chimeraSwapOwner(owner);
+                c.chimeraSwapController(controller);
+                c.chimeraSwapZone(zone);
+            }
+            if (was != CardStateName.Original && c.hasState(was)) {
+                c.setState(was, false);
+            }
+        }
+        final int n = CHIMERA_WAKES.incrementAndGet();
+        if (n >= 500 && !chimeraBulkReported) {
+            chimeraBulkReported = true;
+            final StringBuilder b = new StringBuilder("Chimera: 500 library cards loaded so far; this one by:");
+            for (final StackTraceElement e : new Throwable().getStackTrace()) {
+                b.append("\\n    at ").append(e);
+            }
+            System.out.println(b);
+        }
+    }
+
+    public static Card getCard(final IPaperCard cp, final Player owner, final Game game) {""")
+
+# --- Match: huge library sections are created lazily ----------------------------------------------------------
+sub(MATCH, """        PlayerZone library = player.getZone(zoneType);
+        List<Card> newLibrary = new ArrayList<>();
+        for (final Entry<PaperCard, Integer> stackOfCards : section) {
+            final PaperCard cp = stackOfCards.getKey();
+            for (int i = 0; i < stackOfCards.getValue(); i++) {
+                final Card card = Card.fromPaperCard(cp, player);""", """        PlayerZone library = player.getZone(zoneType);
+        List<Card> newLibrary = new ArrayList<>();
+        // Chimera, Dec 6: a 300+ card library builds each card's abilities when first needed (CardFactory.getDormantCard)
+        int sectionSize = 0;
+        for (final Entry<PaperCard, Integer> stackOfCards : section) {
+            sectionSize += stackOfCards.getValue();
+        }
+        final boolean lazy = zoneType == ZoneType.Library && sectionSize >= 300;
+        for (final Entry<PaperCard, Integer> stackOfCards : section) {
+            final PaperCard cp = stackOfCards.getKey();
+            for (int i = 0; i < stackOfCards.getValue(); i++) {
+                final Card card = lazy ? forge.game.card.CardFactory.getDormantCard(cp, player) : Card.fromPaperCard(cp, player);""")
+
+# --- GameAction: a card leaving its library is built first ---------------------------------------------------
+sub(ACTION, """        if (zoneFrom != null && zoneFrom.is(ZoneType.Library) && !game.isSimulationCopy()) {
+            game.getUndoManager().leavingLibrary(c); // Chimera: big libraries are not walked by undo until a card leaves
+        }""", """        if (zoneFrom != null && zoneFrom.is(ZoneType.Library)) {
+            c.chimeraWake(); // Chimera: a lazily created library card gets its abilities before it moves
+        }
+        if (zoneFrom != null && zoneFrom.is(ZoneType.Library) && !game.isSimulationCopy()) {
+            game.getUndoManager().leavingLibrary(c); // Chimera: big libraries are not walked by undo until a card leaves
+        }""")
+
+# --- Player: the opening-deck effects scan (MayEffectFromOpeningDeck keeps a card from being lazy) ------------
+PLAYER = "forge-game/src/main/java/forge/game/player/Player.java"
+sub(PLAYER, """        for (final Card c : List.copyOf(getCardsIn(ZoneType.Library))) { //Copy the list so ChangeZone effects don't trigger concurrent modification.
+            for (KeywordInterface inst : c.getKeywords()) {""", """        for (final Card c : List.copyOf(getCardsIn(ZoneType.Library))) { //Copy the list so ChangeZone effects don't trigger concurrent modification.
+            if (c.isChimeraDormant()) {
+                continue; // Chimera: a lazily created card has no opening-deck effect (CardFactory.dormantEligible)
+            }
+            for (KeywordInterface inst : c.getKeywords()) {""")
+
+# --- The every-event scans skip cards that have nothing to offer from a library -------------------------------
+sub(ACTION, """        game.forEachCardInGame(c -> {
+            // need to get Card from preList if able
+            final Card co = preList.get(c);""", """        game.forEachCardInGame(c -> {
+            if (c.isChimeraDormant()) {
+                return true; // Chimera: a lazily created library card has no static abilities that work there
+            }
+            // need to get Card from preList if able
+            final Card co = preList.get(c);""")
+sub(REPL, """        game.forEachCardInGame(crd -> {
+            Card c = preList == null ? crd : preList.get(crd);""", """        game.forEachCardInGame(crd -> {
+            if (crd.isChimeraDormant()) {
+                return true; // Chimera: a lazily created library card has no replacement effects that work there
+            }
+            Card c = preList == null ? crd : preList.get(crd);""")
+sub(REPL, """        game.forEachCardInGame(new Visitor<Card>() {
+            @Override
+            public boolean visit(Card c) {
+                for (final ReplacementEffect re : c.getReplacementEffects()) {""", """        game.forEachCardInGame(new Visitor<Card>() {
+            @Override
+            public boolean visit(Card c) {
+                if (c.isChimeraDormant()) {
+                    return true; // Chimera: nothing that works from a library
+                }
+                for (final ReplacementEffect re : c.getReplacementEffects()) {""")
+sub(TRIG, """        activeTriggers.clear();
+        game.forEachCardInGame(c -> {""", """        activeTriggers.clear();
+        game.forEachCardInGame(c -> {
+            if (c.isChimeraDormant()) {
+                return true; // Chimera: a lazily created library card has no triggers that work there
+            }""")
+
+# --- CardState: every read of abilities, triggers, effects, keywords or SVars builds a lazy card first --------
+for sig in [
+    "    public final KeywordCollection getCachedKeywords() {",
+    "    public final Collection<KeywordInterface> getCachedKeyword(final Keyword keyword) {",
+    "    public final boolean hasKeyword(Keyword key) {",
+    "    public final Collection<KeywordInterface> getIntrinsicKeywords() {",
+    "    public final boolean hasIntrinsicKeyword(String k) {",
+    "    public final boolean hasIntrinsicKeyword(Keyword k) {",
+    "    public final FCollectionView<SpellAbility> getSpellAbilities() {",
+    "    public final FCollectionView<SpellAbility> getManaAbilities() {",
+    "    public final FCollectionView<SpellAbility> getNonManaAbilities() {",
+    "    public final FCollectionView<Trigger> getTriggers() {",
+    "    public final FCollectionView<StaticAbility> getStaticAbilities() {",
+    "    public FCollectionView<ReplacementEffect> getReplacementEffects(boolean rulesHost) {",
+    "    public final boolean hasReplacementEffect(final ReplacementEffect re) {",
+    "    public final boolean hasReplacementEffect(final int id) {",
+    "    public final ReplacementEffect getReplacementEffect(final int id) {",
+    "    public final Map<String, String> getSVars() {",
+    "    public final String getSVar(final String var) {",
+    "    public final boolean hasSVar(final String var) {",
+]:
+    wake_after(STATE, sig)
+wake_after(STATE, "    public final void copyFrom(final CardState source, final boolean lki, final CardTraitBase ctb) {",
+           "        source.getCard().chimeraWake(); // Chimera: copying a lazily created library card copies all of it\n")
+wake_after(STATE, "    public final void addAbilitiesFrom(final CardState source, final boolean lki) {",
+           "        source.getCard().chimeraWake(); // Chimera: copying a lazily created library card copies all of it\n")
+
+# --- The small one: a continuous effect on "the card itself" looked through every affected zone --------------
+sub(CONT, """            if (zones.contains(ZoneType.Library) && onlyTopsOfLibraries(stAb.getParam("Affected"))) {""",
+    """            if ("Card.Self".equals(stAb.getParam("Affected"))) {
+                // Chimera, Dec 6 (Armor of Thorns): only the card itself can pass, so only it is looked at
+                final forge.game.zone.Zone home = game.getZoneOf(hostCard);
+                if (home != null && zones.contains(home.getZoneType())) {
+                    affectedCards.add(hostCard);
+                }
+            } else if (zones.contains(ZoneType.Library) && onlyTopsOfLibraries(stAb.getParam("Affected"))) {""")
+
+# --- FSnapshotTable: one shared empty snapshot (every Card holds ~33 of these tables, almost all empty) ---------
+# Snapshots are immutable once published (writes copy: see put/remove/hashCopy), so all empty tables of a kind can
+# share one empty snapshot. Measured Dec 6: 238,000 empty sorted snapshots and 139,000 empty Guava tables for a
+# 10,000-card game. versionOf() still changes on every write and is the same only for equal (empty) content.
+FST = "forge-core/src/main/java/forge/util/collect/FSnapshotTable.java"
+sub(FST, """        static final Object[] NO_DATA = new Object[0];
+""", """        static final Object[] NO_DATA = new Object[0];
+        /** Chimera: the one empty sorted snapshot, shared by all empty tree tables. */
+        static final SortedSnap EMPTY = new SortedSnap(NO_DATA, 0);
+""")
+sub(FST, """            if (n == 1) {
+                return new SortedSnap<>(NO_DATA, 0);
+            }""", """            if (n == 1) {
+                return (SortedSnap<R, C, V>) EMPTY;
+            }""")
+sub(FST, """        return new FSnapshotTable<R, C, V>(true, new SortedSnap<R, C, V>(SortedSnap.NO_DATA, 0));""",
+    """        return new FSnapshotTable<R, C, V>(true, (SortedSnap<R, C, V>) SortedSnap.EMPTY);""")
+sub(FST, """        return new FSnapshotTable<R, C, V>(false, new HashSnap<R, C, V>(HashBasedTable.<R, C, V>create()));""",
+    """        return new FSnapshotTable<R, C, V>(false, (HashSnap<R, C, V>) EMPTY_HASH);""")
+sub(FST, """        snap = sorted ? new SortedSnap<R, C, V>(SortedSnap.NO_DATA, 0) : new HashSnap<R, C, V>(HashBasedTable.<R, C, V>create());""",
+    """        snap = sorted ? (SortedSnap<R, C, V>) SortedSnap.EMPTY : (HashSnap<R, C, V>) EMPTY_HASH;""")
+sub(FST, """        snap = w == 0 ? new SortedSnap<R, C, V>(SortedSnap.NO_DATA, 0) : new SortedSnap<R, C, V>(Arrays.copyOf(out, 3 * w), w);""",
+    """        snap = w == 0 ? (SortedSnap<R, C, V>) SortedSnap.EMPTY : new SortedSnap<R, C, V>(Arrays.copyOf(out, 3 * w), w);""")
+sub(FST, """    private FSnapshotTable(boolean sorted, Snap<R, C, V> initial) {""",
+    """    /** Chimera: the one empty hash snapshot; its Guava table is never written (writes copy it first). */
+    private static final HashSnap EMPTY_HASH = new HashSnap(HashBasedTable.create());
+
+    private FSnapshotTable(boolean sorted, Snap<R, C, V> initial) {""")
+
+print("patch_forge_lazy_library: applied")

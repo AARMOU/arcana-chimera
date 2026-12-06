@@ -147,7 +147,8 @@ public final class SoakTest {
             totalDecisions += game.decisions; totalActions += game.actions;
             String decksLine = String.join(" vs ", pick.stream().map(Deck::name).toList());
             System.out.println("SOAK game seed=" + seed + " " + players + "p" + (humans > 1 ? " (" + humans + " people)" : "") + " [" + decksLine + "] -> " + outcome
-                    + " (turn " + game.turn + ", " + game.actions + " actions, " + game.decisions + " answers, decisions " + game.decisionTypes + ")");
+                    + " (turn " + game.turn + ", " + game.actions + " actions, " + game.decisions + " answers, decisions " + game.decisionTypes
+                    + ", live memory at the end " + game.liveMbAtEnd + " MB; plays seen: " + game.opponentCasts + " opponent spells, " + game.ownCasts + " yours, " + game.landsPlayed + " lands)");
             if (outcome.startsWith("FAIL")) failures.add("seed=" + seed + " " + outcome);
             else if (outcome.startsWith("GAME OVER")) finished++;
             else limited++;
@@ -165,9 +166,21 @@ public final class SoakTest {
         final ArcanaForgeHost.AiStrength ai;
         final LinkedBlockingQueue<JSONObject> inbox = new LinkedBlockingQueue<>();
         final ProtocolGuard guard = new ProtocolGuard();
+        { guard.trackQuestions(); } // owner, Nov 12: a table that wipes an unanswered question is a failure
         final Set<String> answered = new HashSet<>();
         final Map<String, Integer> decisionTypes = new LinkedHashMap<>();
         int turn, actions, decisions, actionsThisStep, unboundedNumbers;
+        /** Owner, Nov 29: plays reported in the updates' events (the played-card popup reads these). */
+        int opponentCasts, ownCasts, landsPlayed;
+        String badPlay;
+        long liveMbAtEnd = -1;
+
+        /** Memory still in use after a full garbage collection, in MB (the game is still running). */
+        static long liveMb() {
+            for (int i = 0; i < 3; i++) { System.gc(); try { Thread.sleep(100); } catch (InterruptedException ignored) { } }
+            Runtime rt = Runtime.getRuntime();
+            return (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
+        }
         String stepKey = "";
         boolean youLost;
         /** Multiplayer: how many seats are people (seat 0 is the host; the rest are Wi-Fi/internet guests). */
@@ -187,7 +200,7 @@ public final class SoakTest {
             this.seed = seed; this.rng = rng; this.decks = decks; this.turnLimit = turnLimit; this.ai = ai; this.forgeDir = forgeDir;
         }
 
-        void send(ArcanaForgeHost host, JSONObject message) { host.handleFrom(me, message); }
+        void send(ArcanaForgeHost host, JSONObject message) { guard.playerActed(); host.handleFrom(me, message); }
 
         String play() throws Exception {
             ArcanaForgeHost host = new ArcanaForgeHost(m -> { guard.observe(m); inbox.add(m); });
@@ -233,7 +246,7 @@ public final class SoakTest {
                     }
                 }
                 return "FAIL STALL game took over 15 minutes";
-            } finally { host.shutdown(); }
+            } finally { liveMbAtEnd = liveMb(); host.shutdown(); } // owner, Nov 21: memory a whole game keeps
         }
 
         /** One message to this bot's seat. A non-null result ends the game. */
@@ -277,12 +290,33 @@ public final class SoakTest {
                     if (broken != null) return broken;
                     String leak = privacy(m, st);
                     if (leak != null) return leak;
+                    JSONArray evs = m.optJSONArray("events");
+                    if (evs != null) for (int i = 0; i < evs.length(); i++) {
+                        JSONObject e = evs.optJSONObject(i);
+                        if (e == null || !e.has("isYours")) { badPlay = "event without isYours: " + e; continue; }
+                        switch (e.optString("type")) {
+                            case "spellCast" -> {
+                                if (e.optString("spellName").isEmpty() || !e.optString("spellId").startsWith("f")) badPlay = "spellCast without a card: " + e;
+                                if (e.optBoolean("isYours")) ownCasts++; else opponentCasts++;
+                            }
+                            case "permanentEntered" -> landsPlayed++;
+                            default -> { }
+                        }
+                    }
                     // Arcana's game log comes from state.gameLog (Nov 9: it was always empty)
                     if (turn >= 3 && st.optJSONArray("gameLog") != null && st.getJSONArray("gameLog").length() == 0)
                         return "FAIL LOG game log still empty on turn " + turn;
                     for (Object o : st.getJSONArray("players")) {
                         JSONObject p = (JSONObject) o;
                         if (p.optString("playerId").equals(me) && p.optBoolean("hasLost")) youLost = true;
+                    }
+                    if (turn > turnLimit && me.equals(ArcanaForgeHost.HUMAN_ID) && System.getenv("SOAK_DUMP_LOG") != null) {
+                        // Owner, Dec 2 (detailed game log): SOAK_DUMP_LOG=1 prints the game log the app would show.
+                        JSONArray log = st.optJSONArray("gameLog");
+                        for (int i = 0; log != null && i < log.length(); i++) {
+                            JSONObject l = log.getJSONObject(i);
+                            System.out.println("LOG " + (l.has("isYours") ? (l.optBoolean("isYours") ? "[you] " : "[opp] ") : "      ") + l.optString("description"));
+                        }
                     }
                     if (turn > turnLimit && me.equals(ArcanaForgeHost.HUMAN_ID)) {
                         String extra = verdict(host);
@@ -330,6 +364,10 @@ public final class SoakTest {
             for (String d : host.defaultedPrompts) if (!d.startsWith("play or draw") && !d.startsWith("coin toss")) defaulted.add(d); // both decided on purpose (owner, Nov 9)
             if (!defaulted.isEmpty()) return "FAIL DEFAULTED " + defaulted;
             if (!guard.clean()) return "FAIL PROTOCOL " + guard.failures();
+            if (badPlay != null) return "FAIL PLAYS " + badPlay;
+            // Every seat but this one is an AI or another person; over several turns someone casts a spell.
+            if (me.equals(ArcanaForgeHost.HUMAN_ID) && turn >= 8 && opponentCasts == 0) return "FAIL PLAYS no opponent spell reported in " + turn + " turns";
+            if (me.equals(ArcanaForgeHost.HUMAN_ID) && turn >= 8 && landsPlayed == 0) return "FAIL PLAYS no land play reported in " + turn + " turns";
             for (Game g : guests) if (!g.guard.clean()) return "FAIL PROTOCOL (seat " + g.me + ") " + g.guard.failures();
             return null;
         }
