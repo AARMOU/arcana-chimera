@@ -33,6 +33,9 @@ timeout 300s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # (phone, Nov 11: host stuck on the loading screen through AI turns after keeping its hand)
 timeout 600s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.MultiStartProof "$FORGE/forge-gui/" 8
+# Owner, Dec 5 (Rulebreaker): Whtz, the Bibliophile has no maximum deck size; a 250-card deck plays with every card
+timeout 300s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.BigDeckProof "$FORGE/forge-gui/"
 # Owner priority 1: every card Forge ships must build into a game object; plus the cards Arcana used to drop
 # from the owner's deck (Nov 8 09:45). Report-only for now: printed as ALLCARDS lines, doesn't fail the job.
 # Every card in Arcana's bundled decks (precons + AI Commander decks), read at build time from the pinned

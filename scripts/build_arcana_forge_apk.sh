@@ -164,6 +164,7 @@ python3 "$ROOT/scripts/patch_dec2_fixes.py" "$APP" # owner, Dec 2: concise stack
 python3 "$ROOT/scripts/patch_dec5_fixes.py" "$APP" # owner, Dec 5: NO · ALWAYS, SKIP · REST OF TURN, banners/recap off by default, Chimera build in the report
 python3 "$ROOT/scripts/patch_mana_pip_center.py" "$APP" # owner, Dec 5: mana pip letters centred
 python3 "$ROOT/scripts/patch_card_marks.py" "$APP" # owner, Dec 5: counters, attachments and buffs on every screen
+python3 "$ROOT/scripts/patch_rulebreaker.py" "$APP" # owner, Dec 5: Rulebreaker in deck rules and checks
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
