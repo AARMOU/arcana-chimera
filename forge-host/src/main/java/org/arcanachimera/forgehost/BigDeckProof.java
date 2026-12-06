@@ -51,8 +51,9 @@ public final class BigDeckProof {
                 Game game = host.gameForTest();
                 if (game == null || game.getPhaseHandler().getTurn() < 1) continue;
                 Player you = null;
-                for (Player p : game.getRegisteredPlayers()) if (p.getName().equals("Host")) you = p;
-                if (you == null) return "FAIL: no Host player";
+                for (Player p : game.getRegisteredPlayers())
+                    for (forge.game.card.Card c : p.getCommanders()) if (WHTZ.equals(c.getName())) you = p;
+                if (you == null) return "FAIL: no player has Whtz as commander";
                 int cards = you.getCardsIn(ZoneType.Library).size() + you.getCardsIn(ZoneType.Hand).size()
                         + you.getCardsIn(ZoneType.Battlefield).size() + you.getCardsIn(ZoneType.Graveyard).size();
                 if (cards < 249) return "FAIL: only " + cards + " of the 249 cards reached the game" + (error[0].isEmpty() ? "" : " (" + error[0] + ")");
