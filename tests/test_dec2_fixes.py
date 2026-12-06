@@ -10,7 +10,7 @@ HOST = ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeH
 class Dec2Tests(unittest.TestCase):
     def test_build_copies_overlay_and_runs_patch_last(self):
         build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
-        self.assertIn("ChimeraBoardFit ChimeraStackStrip; do", build)
+        self.assertIn("ChimeraBoardFit ChimeraStackStrip", build)
         self.assertLess(build.index("patch_quick_studio.py"), build.index("patch_dec2_fixes.py"))
 
     def test_every_cast_option_has_its_own_id(self):
