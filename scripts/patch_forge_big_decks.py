@@ -293,4 +293,56 @@ sub(CONT, """    public static CardCollectionView getAffectedCards(final StaticA
 
     public static CardCollectionView getAffectedCards(final StaticAbility stAb, final CardCollectionView preList) {""")
 
+# Every reset of active triggers asks every card for its triggers, and that list was rebuilt each time. A card in a
+# big library keeps the list it had while its own triggers, traits and keywords are unchanged.
+sub(STATE, """    public final FCollectionView<Trigger> getTriggers() {
+        FCollection<Trigger> result = new FCollection<>(triggers);""", """    private FCollection<Trigger> libraryTriggers, libraryTriggersFrom;
+    private Object libraryTriggersTraits, libraryTriggersTraitsByText;
+    private KeywordCollection libraryTriggersKeywords;
+    private int libraryTriggersVersion = -1;
+
+    public final FCollectionView<Trigger> getTriggers() {
+        // Chimera, Dec 6: cached for a card sitting in a big library (see getReplacementEffects)
+        final forge.game.zone.Zone home = card.getZone();
+        Object traitsNow = null, traitsByTextNow = null;
+        if (home != null && home.is(forge.game.zone.ZoneType.Library) && home.size() >= 300) {
+            traitsNow = FSnapshotTable.versionOf(card.getChangedCardTraits());
+            traitsByTextNow = FSnapshotTable.versionOf(card.getChangedCardTraitsByText());
+            if (traitsNow != null && traitsByTextNow != null && libraryTriggers != null
+                    && libraryTriggersFrom == triggers && libraryTriggersVersion == triggers.version()
+                    && libraryTriggersTraits == traitsNow && libraryTriggersTraitsByText == traitsByTextNow
+                    && libraryTriggersKeywords == cachedKeywords) {
+                return libraryTriggers.isEmpty() ? libraryTriggers : libraryTriggers.shareCopy();
+            }
+        }
+        final FCollection<Trigger> result = getTriggersBuilt();
+        if (traitsNow != null && traitsByTextNow != null) {
+            libraryTriggers = result;
+            libraryTriggersFrom = triggers;
+            libraryTriggersVersion = triggers.version();
+            libraryTriggersTraits = traitsNow;
+            libraryTriggersTraitsByText = traitsByTextNow;
+            libraryTriggersKeywords = cachedKeywords;
+            return result.shareCopy();
+        }
+        return result;
+    }
+
+    private FCollection<Trigger> getTriggersBuilt() {
+        FCollection<Trigger> result = new FCollection<>(triggers);""")
+
+# Which continuous effects still look through whole libraries (printed once per card, for the logs)
+sub(CONT, """            } else {
+                affectedCards.addAll(game.getCardsIn(zones));
+            }""", """            } else {
+                if (zones.contains(ZoneType.Library) && LIBRARY_SCANNERS.add(hostCard.getName())) {
+                    System.out.println("Chimera: " + hostCard.getName() + " has a continuous effect on library cards ("
+                            + stAb.getParam("Affected") + ")");
+                }
+                affectedCards.addAll(game.getCardsIn(zones));
+            }""")
+sub(CONT, """    static boolean onlyTopsOfLibraries(final String affected) {""", """    private static final Set<String> LIBRARY_SCANNERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static boolean onlyTopsOfLibraries(final String affected) {""")
+
 print("patch_forge_big_decks: applied")

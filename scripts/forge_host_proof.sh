@@ -20,15 +20,6 @@ timeout 60s java -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachime
 # Owner, Nov 21: what Forge keeps in memory, under the phone's 512 MB limit (report only; never fails the proof)
 timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.ForgeMemoryProbe "$FORGE/forge-gui/" || echo "MEMORY PROBE · did not finish (exit $?)"
-# TEMP (Dec 6, reverted next): profile the 10,000-card game and a 100-card one, nothing else
-if [ -f "$ROOT/.profile-only" ]; then
-  for n in 10000 100; do
-    timeout 720s java -Xmx512m -XX:StartFlightRecording=filename=/tmp/huge$n.jfr,settings=profile -Djava.awt.headless=true \
-      -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.HugeDeckProof "$FORGE/forge-gui/" $n || echo "HUGEDECK $n exit $?"
-    python3 "$ROOT/scripts/jfr_top.py" /tmp/huge$n.jfr "PROF$n" || true
-  done
-  exit 0
-fi
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:
 # play several turns against three AIs, with undo (HugeDeckProof); then what stays in memory (BigDeckMemoryProbe).
 timeout 720s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
