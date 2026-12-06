@@ -36,12 +36,13 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
                     : name.startsWith("L") ? illegalBlock() : name.startsWith("N") ? alwaysYes()
                     : name.startsWith("P") ? alwaysNo() : name.startsWith("Q") ? logSpeed()
+                    : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -839,6 +840,72 @@ public final class PromptScenarios {
                 JSONObject a = castAction(m, "Hill Giant");
                 if (a != null && !cast) { cast = true; s.send(a); continue; }
                 return "FAIL: stuck (cast " + cast + ") notices " + s.notices;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ R. Mana that sacrifices (owner, Dec 5)
+
+    /**
+     * Phyrexian Tower + 3 Mountains + Grizzly Bears, Hill Giant {3}{R}: paid with the Mountains and the Tower's {C};
+     * nothing sacrificed, no question (phone, Dec 5: auto-pay sacrificed Umbris, the target of the spell being paid for).
+     */
+    private static String sacManaAvoid() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Phyrexian Tower;Mountain;Mountain;Mountain;Grizzly Bears", "Phyrexian Tower");
+        try {
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && s.fresh(d)) return "FAIL: asked " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                if (d != null) continue;
+                if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Hill Giant").isEmpty()) {
+                    boolean bears = !battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty();
+                    return bears ? "PASS: paid with the Mountains and Phyrexian Tower's {C}; Grizzly Bears not sacrificed"
+                            : "FAIL: Grizzly Bears was sacrificed to pay for Hill Giant";
+                }
+                JSONObject a = castAction(m, "Hill Giant");
+                if (a != null && !cast) { cast = true; s.send(a); continue; }
+                return "FAIL: stuck (cast " + cast + ") notices " + s.notices;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    /** Phyrexian Tower + 2 Mountains + Grizzly Bears, Hill Giant: only the sacrifice pays; asked first, "no" keeps the Bears. */
+    private static String sacManaAsk() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Phyrexian Tower;Mountain;Mountain;Grizzly Bears", "Phyrexian Tower");
+        try {
+            int asked = 0;
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String prompt = d.optString("prompt");
+                    if (!d.optString("type").equals("YesNoDecision") || !prompt.contains("Phyrexian Tower") || !prompt.contains("sacrifice"))
+                        return "FAIL: unexpected decision " + d.optString("type") + " (" + prompt + ")";
+                    if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) return "FAIL: Bears gone before the question";
+                    asked++;
+                    s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", false));
+                    continue;
+                }
+                if (asked == 1) {
+                    if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) return "FAIL: Bears sacrificed after answering no";
+                    if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Hill Giant").isEmpty()) return "FAIL: Hill Giant resolved after answering no";
+                    return "PASS: asked before sacrificing for mana; \"no\" cancelled Hill Giant and kept Grizzly Bears";
+                }
+                JSONObject a = castAction(m, "Hill Giant");
+                if (a != null && !cast) { cast = true; s.send(a); continue; }
+                return "FAIL: stuck (cast " + cast + ", asked " + asked + ") notices " + s.notices;
             }
             return "FAIL: timed out";
         } finally { s.close(); }

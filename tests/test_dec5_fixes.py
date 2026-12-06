@@ -31,6 +31,12 @@ class Dec5Tests(unittest.TestCase):
         self.assertNotIn("details.put(tidy(plain(d.message())));", host)
         self.assertIn('.put("legal", legalMs).put("state", stateMs).put("log", lastLogMs)', host)
 
+    def test_auto_pay_holds_back_sacrifice_mana(self):
+        host = HOST.read_text(encoding="utf-8")
+        self.assertIn("if (costsLife(ma) || sacrificesOther(ma)) out.add(ma);", host)
+        self.assertIn('ma.getRestrictions().setLimitToCheck("0");', host)
+        self.assertIn('"Pay, the game picks"', host)
+
     def test_game_over_lists_losers(self):
         self.assertIn('.put("losers", losers(game))', HOST.read_text(encoding="utf-8"))
 

@@ -823,22 +823,37 @@ public final class ArcanaForgeHost {
 
     // ---- Mana that costs life (owner, Nov 17: Treasonous Ogre paid 3 life a time, silently, down to 1 life) ----
 
-    /** Your mana abilities that cost life to activate ("Pay 3 life: Add {R}"), on the battlefield or in the command zone. */
+    /**
+     * Your mana abilities that automatic payment holds back, on the battlefield or in the command zone: ones that cost
+     * life ("Pay 3 life: Add {R}") and, owner Dec 5, ones that sacrifice something else (Phyrexian Tower sacrificed
+     * Umbris, the creature Irenicus's Vile Duplication was copying, and the spell fizzled). A Treasure or Lotus Petal
+     * sacrificing itself is its normal use and is not held back.
+     */
     private static List<SpellAbility> lifeManaAbilities(Player p) {
         List<SpellAbility> out = new ArrayList<>();
         if (p == null) return out;
         for (ZoneType z : new ZoneType[] { ZoneType.Battlefield, ZoneType.Command })
             for (Card c : p.getCardsIn(z))
                 for (SpellAbility ma : c.getManaAbilities())
-                    if (ma.getPayCosts() != null && ma.getPayCosts().getCostParts().stream().anyMatch(part -> part instanceof forge.game.cost.CostPayLife))
-                        out.add(ma);
+                    if (costsLife(ma) || sacrificesOther(ma)) out.add(ma);
         return out;
+    }
+
+    private static boolean costsLife(SpellAbility ma) {
+        return ma.getPayCosts() != null && ma.getPayCosts().getCostParts().stream().anyMatch(part -> part instanceof forge.game.cost.CostPayLife);
+    }
+
+    /** "{T}, Sacrifice a creature: Add {B}{B}": a sacrifice of something other than the ability's own card. */
+    private static boolean sacrificesOther(SpellAbility ma) {
+        return ma.getPayCosts() != null && ma.getPayCosts().getCostParts().stream()
+                .anyMatch(part -> part instanceof forge.game.cost.CostSacrifice && !part.payCostFromSource());
     }
 
     /** "Treasonous Ogre (Pay 3 life: Add {R})", one per card. */
     private static String lifeManaText(List<SpellAbility> lifeMana) {
         java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
         for (SpellAbility ma : lifeMana) names.add((ma.getHostCard() == null ? "a card" : ma.getHostCard().getName()) + " (" + ma.toUnsuppressedString().trim().replaceAll("\\.$", "") + ")");
+        // (life and sacrifice abilities both: their own cost text says which)
         return String.join(", ", names);
     }
 
@@ -847,14 +862,36 @@ public final class ArcanaForgeHost {
      * Raised out of reach, the payment can't use it; the old values come back afterwards.
      */
     private static final String NO_LIFE = String.valueOf(Integer.MAX_VALUE / 2);
+    /** Marks the old activation limit of a sacrifice ability that had none. */
+    private static final String NO_LIMIT = "<none>";
+    /**
+     * Holds the abilities back from Forge's payment: a life ability's threshold is raised out of reach; a sacrifice
+     * ability gets an activation limit of 0 for the moment (owner, Dec 5), so it can't be played. Keys "life:" / "sac:".
+     */
     private static Map<SpellAbility, String> withoutLifeMana(List<SpellAbility> lifeMana) {
         Map<SpellAbility, String> before = new java.util.HashMap<>();
-        for (SpellAbility ma : lifeMana) { before.put(ma, ma.hasParam("AILifeThreshold") ? ma.getParam("AILifeThreshold") : null); ma.putParam("AILifeThreshold", NO_LIFE); }
+        for (SpellAbility ma : lifeMana) {
+            if (sacrificesOther(ma) && ma.getRestrictions() != null) {
+                String limit = ma.getRestrictions().getLimitToCheck();
+                before.put(ma, "sac:" + (limit == null ? NO_LIMIT : limit));
+                ma.getRestrictions().setLimitToCheck("0");
+            } else {
+                before.put(ma, "life:" + (ma.hasParam("AILifeThreshold") ? ma.getParam("AILifeThreshold") : NO_LIMIT));
+                ma.putParam("AILifeThreshold", NO_LIFE);
+            }
+        }
         return before;
     }
     private static void restoreLifeMana(Map<SpellAbility, String> before) {
         for (Map.Entry<SpellAbility, String> e : before.entrySet()) {
-            if (e.getValue() == null) e.getKey().removeParam("AILifeThreshold"); else e.getKey().putParam("AILifeThreshold", e.getValue());
+            String v = e.getValue();
+            if (v.startsWith("sac:")) {
+                String limit = v.substring(4);
+                e.getKey().getRestrictions().setLimitToCheck(NO_LIMIT.equals(limit) ? null : limit);
+            } else {
+                String old = v.substring(5);
+                if (NO_LIMIT.equals(old)) e.getKey().removeParam("AILifeThreshold"); else e.getKey().putParam("AILifeThreshold", old);
+            }
         }
     }
 
@@ -895,9 +932,14 @@ public final class ArcanaForgeHost {
         lifeAsked = input;
         String what = paidFor.getHostCard() == null ? "this" : paidFor.getHostCard().getName();
         String cost = String.valueOf(field(input, "manaCost")).trim();
-        JSONObject d = decisionBase("YesNoDecision", "Paying " + cost + " for " + what + " needs mana from " + lifeManaText(lifeMana)
-                + ". You have " + you.getPlayer().getLife() + " life. Pay with life?")
-                .put("yesText", "Pay with life").put("noText", "Cancel, I'll tap mana myself");
+        boolean sacrifice = lifeMana.stream().anyMatch(ArcanaForgeHost::sacrificesOther);
+        boolean life = lifeMana.stream().anyMatch(ArcanaForgeHost::costsLife);
+        // Owner, Dec 5: a sacrifice is never made without asking; tapping it yourself lets you pick what to sacrifice.
+        JSONObject d = decisionBase("YesNoDecision", "Paying " + cost + " for " + what + " needs mana from " + lifeManaText(lifeMana) + "."
+                + (life ? " You have " + you.getPlayer().getLife() + " life." : "")
+                + (sacrifice ? " Paying automatically lets the game pick what to sacrifice; to pick it yourself, cancel, tap that mana first, then cast again." : "")
+                + (sacrifice && life ? " Pay with life and a sacrifice?" : sacrifice ? " Let the game pick what to sacrifice?" : " Pay with life?"))
+                .put("yesText", sacrifice ? "Pay, the game picks" : "Pay with life").put("noText", "Cancel, I'll tap mana myself");
         openForInput(d, new java.util.HashMap<>(), r -> {
             if (r.optBoolean("choice")) { lastAutoPaid = payInput; ok(you); }
             else { lastAutoPaid = payInput; cancel(you); note(what + " was cancelled. Tap the mana you want to use first, then cast it again."); }
@@ -1484,6 +1526,7 @@ public final class ArcanaForgeHost {
             if (pending != null) { emitDecision(); return; }
             SpellAbility paidFor = field(input, "saPaidFor") instanceof SpellAbility sa ? sa : null;
             boolean optionalTrigger = paidFor != null && (paidFor.isTrigger() || paidFor.getRootAbility().isTrigger());
+            // Owner, Dec 5: the same for mana that sacrifices something else (Phyrexian Tower ate the spell's own target).
             // Owner, Nov 17 (lost 38 life on turn 5): Forge's automatic payment spent Treasonous Ogre's "Pay 3 life: Add {R}"
             // over and over without asking, down to 1 life. Mana that costs life is never spent automatically now: if the
             // cost can be paid without it, it is; if not, you're asked first.
@@ -1505,8 +1548,9 @@ public final class ArcanaForgeHost {
                 }
                 boolean needsLife = !lifeMana.isEmpty() && !canPayNow(input, paidFor, you.getPlayer(), lifeMana);
                 JSONObject d = decisionBase("YesNoDecision", "Pay " + cost + " for " + source + "? " + paidFor.getStackDescription()
-                        + (needsLife ? " This needs mana from " + lifeManaText(lifeMana) + ". You have " + you.getPlayer().getLife() + " life." : ""))
-                        .put("yesText", needsLife ? "Pay " + cost + " with life" : "Pay " + cost).put("noText", "Don't pay");
+                        + (needsLife ? " This needs mana from " + lifeManaText(lifeMana) + "." + (lifeMana.stream().anyMatch(ArcanaForgeHost::costsLife) ? " You have " + you.getPlayer().getLife() + " life." : "")
+                                + (lifeMana.stream().anyMatch(ArcanaForgeHost::sacrificesOther) ? " The game picks what to sacrifice." : "") : ""))
+                        .put("yesText", needsLife ? "Pay " + cost + (lifeMana.stream().anyMatch(ArcanaForgeHost::sacrificesOther) ? " (sacrifice)" : " with life") : "Pay " + cost).put("noText", "Don't pay");
                 openForInput(d, new java.util.HashMap<>(), r -> {
                     if (!r.optBoolean("choice")) { cancel(you); return; }
                     lastAutoPaid = payInput;
