@@ -2222,6 +2222,26 @@ public final class ArcanaForgeHost {
         }
         card.put("counters", counters);
         if (c.getAttachedTo() != null) card.put("attachedTo", cardId(c.getAttachedTo()));
+        // Owner, Dec 5 ("it doesn't show attachments or anything on the combat screen"): what is on the card now,
+        // not just what is printed. Keywords as Forge has them (granted ones too: Equipment's flying, an anthem's
+        // haste), with their full titles ("Protection from red", "Ward {2}"); the Auras and Equipment attached; and
+        // the base power/toughness, so the table can tell a buffed creature from a shrunk one.
+        if (!c.isFaceDown() || c.getController() == youPlayer()) {
+            try {
+                java.util.LinkedHashSet<String> kw = new java.util.LinkedHashSet<>(), titles = new java.util.LinkedHashSet<>();
+                for (forge.game.keyword.KeywordInterface ki : c.getKeywords()) {
+                    if (ki == null || ki.getKeyword() == null) continue;
+                    if (ki.getKeyword() != forge.game.keyword.Keyword.UNDEFINED) kw.add(ki.getKeyword().name());
+                    String title = ki.getTitle();
+                    if (title != null && !title.trim().isEmpty() && titles.size() < 24) titles.add(title.trim());
+                }
+                card.put("keywords", new JSONArray(new ArrayList<>(kw))).put("keywordTitles", new JSONArray(new ArrayList<>(titles)));
+            } catch (RuntimeException ignored) { } // a card mid-change: keep the empty lists
+            JSONArray attached = new JSONArray();
+            for (Card a : c.getAttachedCards()) attached.put(cardId(a));
+            card.put("attachments", attached);
+            if (c.isCreature()) card.put("basePower", c.getBasePower()).put("baseToughness", c.getBaseToughness());
+        }
         if (c.getDamage() > 0) card.put("damage", c.getDamage());
         card.put("isToken", c.isToken()).put("isCommander", c.isCommander());
         if (c.isFaceDown()) { // hidden from opponents: no name, text or cost

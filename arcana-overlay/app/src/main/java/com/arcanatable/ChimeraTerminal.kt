@@ -263,7 +263,7 @@ private fun ColumnScope.Board(c: TermCtx, cols: Int, title: String, cards: List<
     val sorted = cards.sortedWith(compareBy({ it.type.contains("Land", true) }, { it.name }))
     val line: @Composable (ChimeraCardGroups.Line, String) -> Unit = { l, pad ->
         val card = l.card
-        val counters = card.counters.filterValues { it > 0 }.entries.joinToString(" ") { "+${it.value}" }
+        val counters = ChimeraCardMarks.summary(card, withPt = false).let { if (it.isEmpty()) "" else "[$it]" } // owner, Dec 5
         val name = card.name + if (l.count > 1) " x${l.count}" + (if (l.tapped > 0) " (${l.tapped} tap)" else "") else if (counters.isNotEmpty()) " $counters" else ""
         val text = pad + fit(if (upper) name.uppercase() else name, nameW - (pad.length - 2)) + " " + fit(if (l.count > 1) "" else pt(card), 6, right = true) + " " + fit(if (l.count > 1) "" else state(card), 3)
         TTap(text, c.colorOf(card, mine), { g.tapPermanent(card, mine) }, { g.preview(card) })

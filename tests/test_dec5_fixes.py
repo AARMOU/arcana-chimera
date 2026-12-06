@@ -43,6 +43,17 @@ class Dec5Tests(unittest.TestCase):
         precon = (OVERLAY / "ChimeraPreconTree.kt").read_text(encoding="utf-8")
         self.assertIn("style = chimeraPipTextStyle", precon)
 
+    def test_card_marks_everywhere(self):
+        build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
+        self.assertLess(build.index("patch_mana_pip_center.py"), build.index("patch_card_marks.py"))
+        host = HOST.read_text(encoding="utf-8")
+        self.assertIn('card.put("attachments", attached);', host)
+        self.assertIn('.put("keywordTitles",', host)
+        marks = (OVERLAY / "ChimeraCardMarks.kt").read_text(encoding="utf-8")
+        self.assertIn("fun BoxScope.ChimeraCardMarkings(", marks)
+        for f in ("ChimeraXp.kt", "ChimeraTerminal.kt", "ChimeraSkins.kt", "ChimeraChoice.kt"):
+            self.assertIn("ChimeraCardMarks.", (OVERLAY / f).read_text(encoding="utf-8"), f)
+
     def test_game_over_lists_losers(self):
         self.assertIn('.put("losers", losers(game))', HOST.read_text(encoding="utf-8"))
 

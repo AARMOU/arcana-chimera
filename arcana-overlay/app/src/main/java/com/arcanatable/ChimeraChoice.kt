@@ -211,13 +211,21 @@ internal object ChimeraPlayState {
 @Composable
 internal fun ChimeraZoomCounters(card: GameCard, width: androidx.compose.ui.unit.Dp) {
     if (card.isFaceDown) return
-    val counters = card.counters.filterValues { it > 0 }
-    if (counters.isEmpty() && card.damage <= 0) return
+    // Owner, Dec 5: everything on the permanent now: counters in their colours, what is attached, keywords (granted
+    // ones too) and power/toughness against its base.
+    val counters = ChimeraCardMarks.counters(card)
+    val attached = ChimeraCardMarks.attachments(card)
+    val pt = ChimeraCardMarks.ptColor(card)
+    val keywords = card.keywordLabels.ifEmpty { card.keywords.map { it.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) } }
+    if (counters.isEmpty() && attached.isEmpty() && pt == null && keywords.isEmpty() && card.damage <= 0) return
     FlowRow(Modifier.width(width), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        counters.forEach { (kind, n) -> ZoomChip(if (n == 1) kind else "$kind ×$n", CounterGold, Ink) }
-        if (card.power != null && card.toughness != null && counters.isNotEmpty()) ZoomChip("Now ${card.power}/${card.toughness}", PanelLight, SoftWhite)
+        counters.forEach { (kind, n) -> val (bg, ink) = ChimeraCardMarks.counterColors(kind); ZoomChip(ChimeraCardMarks.counterText(kind, n), bg, ink) }
+        attached.forEach { ZoomChip("⛓ $it", ChimeraCardMarks.Attached, Color.White) }
+        if (card.power != null && card.toughness != null && (pt != null || counters.isNotEmpty()))
+            ZoomChip("Now ${card.power}/${card.toughness}" + (if (pt != null) " · base ${card.basePower}/${card.baseToughness}" else ""), PanelLight, pt ?: SoftWhite)
         if (card.damage > 0) ZoomChip("${card.damage} damage", Color(0xFF8E2F2A), Color.White)
+        keywords.forEach { ZoomChip(it, Ink, SoftWhite) }
     }
 }
 

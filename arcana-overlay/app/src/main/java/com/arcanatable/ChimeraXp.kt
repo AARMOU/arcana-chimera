@@ -876,7 +876,8 @@ private fun BoardGroup(key: String, title: String, cards: List<GameCard>, g: Ski
             .combinedClickable(onClick = { if (hand) ui.pick(c) else g.tapPermanent(c, mine) }, onLongClick = { g.preview(c) })
             .padding(start = 6.dp + indent, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(typeIcon(c), fontSize = 12.sp, modifier = Modifier.width(24.dp))
-            val counters = c.counters.filterValues { it > 0 }.entries.joinToString("") { " +${it.value}" }.take(12)
+            // owner, Dec 5: say which counters and what is attached, not just "+3"
+            val counters = ChimeraCardMarks.summary(c, withPt = false).let { if (it.isEmpty()) "" else "  [$it]" }
             XText((if (c.isFaceDown) "Face-down card" else c.name) + (if (l.count > 1) " ×${l.count}" + (if (l.tapped > 0) " · ${l.tapped} tapped" else "") else counters), 12.sp, if (sel) Color.White else Xp.ink, mono = true, modifier = Modifier.weight(1f))
             if (l.count == 1 && c.power != null && c.toughness != null) XText("${c.power}/${c.toughness}", 12.sp, if (sel) Color.White else Xp.ink, mono = true, modifier = Modifier.padding(horizontal = 6.dp))
             XText(when { l.count > 1 -> ""; c.tapped -> "TAP"; c.summoningSick && c.type.contains("Creature", true) -> "NEW"; else -> "" }, 11.sp,

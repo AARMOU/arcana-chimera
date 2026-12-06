@@ -662,10 +662,11 @@ internal object ChimeraCardGroups {
      */
     data class Line(val card: GameCard, val count: Int, val tapped: Int)
     fun lines(cards: List<GameCard>): List<Line> {
-        val byName = cards.groupBy { if (it.isFaceDown) "\u0000${it.id}" else it.name }
+        // owner, Dec 5: copies with different counters, attachments or stats are not merged into one line
+        val byName = cards.groupBy { if (it.isFaceDown) "\u0000${it.id}" else it.name + "\u0001" + ChimeraCardMarks.key(it) }
         val seen = mutableSetOf<String>()
         return cards.mapNotNull { c ->
-            val key = if (c.isFaceDown) "\u0000${c.id}" else c.name
+            val key = if (c.isFaceDown) "\u0000${c.id}" else c.name + "\u0001" + ChimeraCardMarks.key(c)
             val same = byName.getValue(key)
             if (same.size <= 5) Line(c, 1, if (c.tapped) 1 else 0)
             else if (seen.add(key)) Line(same.firstOrNull { !it.tapped } ?: same.first(), same.size, same.count { it.tapped })
