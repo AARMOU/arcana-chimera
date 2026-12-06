@@ -11,9 +11,9 @@ script for every simulated game.
    library is not copied or walked; the library's order still is. A card that leaves a library is recorded just
    before it moves (UndoManager.leavingLibrary), so taking back a tutor or a "put onto the battlefield" puts the
    card back exactly as it was. Normal-sized games are recorded exactly as before.
-2. AI simulations (GameCopier): in a copied game, a library with more than 300 cards keeps its top 40 as real cards
-   and the rest as light hidden stand-ins (Forge's own hidden-card placeholder). Library sizes stay exact. The real
-   game is untouched; this only changes what the AI's look-ahead copies.
+2. AI simulations (GameCopier): in a copied game, a library with more than 300 cards keeps its top 40 as real cards,
+   then light hidden stand-ins (Forge's own hidden-card placeholder) up to 100 cards. The real game is untouched; this
+   only changes what the AI's look-ahead copies (it sees a 100-card library there).
 
 Fail-closed: every anchor must match exactly once.
 """
@@ -160,26 +160,54 @@ sub(ACTION, """    private Card changeZone(final Zone zoneFrom, Zone zoneTo, fin
 sub(COPIER, """        for (ZoneType zone : ZONES) {
             for (Card card : origGame.getCardsIn(zone)) {
                 addCard(newGame, zone, card, aiPlayer);
-            }""", """        // Chimera, Dec 6: a 10,000-card library was rebuilt from its card scripts for every simulated game. Past its
-        // top 40 cards, a library of 300+ is copied as hidden stand-ins: same size, a fraction of the cost.
+            }""", """        // Chimera, Dec 6: a 10,000-card library was rebuilt from its card scripts for every simulated game, and each
+        // card added redid the library's whole view (profiled: 60% of the AI's time). A library of 300+ is copied as
+        // its top 40 cards, then hidden stand-ins up to 100 cards; the rest is left out of the look-ahead (a card
+        // that is still asked for gets a stand-in then, see find).
         deepLibrary = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        omittedLibrary = new java.util.IdentityHashMap<>();
         for (Player p : origGame.getPlayers()) {
             if (p.getZone(ZoneType.Library).size() <= HUGE_LIBRARY) { continue; }
             int i = 0;
-            for (Card c : p.getZone(ZoneType.Library).getCards()) { if (i++ >= KEPT_ON_TOP) { deepLibrary.add(c); } }
+            for (Card c : p.getZone(ZoneType.Library).getCards()) {
+                if (i >= COPIED_AT_MOST) { omittedLibrary.put(c, p); }
+                else if (i >= KEPT_ON_TOP) { deepLibrary.add(c); }
+                i++;
+            }
         }
+        omittedInto = newGame;
         for (ZoneType zone : ZONES) {
             for (Card card : origGame.getCardsIn(zone)) {
+                if (omittedLibrary.containsKey(card)) { continue; }
                 addCard(newGame, zone, card, aiPlayer);
             }""")
 
 sub(COPIER, """    private static final boolean PRUNE_HIDDEN_INFO = false;""",
     """    private static final boolean PRUNE_HIDDEN_INFO = false;
-    private static final int HUGE_LIBRARY = 300, KEPT_ON_TOP = 40;
-    private java.util.Set<Card> deepLibrary = java.util.Collections.emptySet();""")
+    private static final int HUGE_LIBRARY = 300, KEPT_ON_TOP = 40, COPIED_AT_MOST = 100;
+    private java.util.Set<Card> deepLibrary = java.util.Collections.emptySet();
+    private java.util.Map<Card, Player> omittedLibrary = java.util.Collections.emptyMap();
+    private Game omittedInto;""")
 
 sub(COPIER, """            if (PRUNE_HIDDEN_INFO && aiPlayer != null && !c.getView().canBeShownTo(aiPlayer.getView())) {""",
     """            if (deepLibrary.contains(c)
                     || PRUNE_HIDDEN_INFO && aiPlayer != null && !c.getView().canBeShownTo(aiPlayer.getView())) {""")
+
+sub(COPIER, """        T result = null;
+        if (o instanceof Card) {
+            result = (T) cardMap.get(o);
+            if (result != null) {
+                return result;""", """        T result = null;
+        if (o instanceof Card) {
+            result = (T) cardMap.get(o);
+            if (result == null && omittedLibrary.containsKey(o) && omittedInto != null) {
+                // Chimera: a card deep in a huge library that the look-ahead left out
+                final Card stand = new Card(((Card) o).getId(), hidden_info_card, omittedInto);
+                stand.setOwner(playerMap.get(omittedLibrary.get(o)));
+                cardMap.put((Card) o, stand);
+                result = (T) stand;
+            }
+            if (result != null) {
+                return result;""")
 
 print("patch_forge_big_decks: applied")

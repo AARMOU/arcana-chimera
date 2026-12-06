@@ -58,7 +58,8 @@ public final class HugeDeckProof {
         host.handle(new JSONObject().put("type", "createQuickGameLobby"));
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(9);
         long firstTable = -1, slowest = 0, peakAfterGc = 0;
-        int prompts = 0, myTurns = 0, lastTurnSeen = -1;
+        int prompts = 0, myTurns = 0, lastTurnSeen = -1, casts = 0, castTurn = -1;
+        long slowestLegal = 0;
         boolean landPlayed = false, undoSent = false, undoChecked = false;
         String fieldBefore = null;
         String undoNote = "not tried";
@@ -94,9 +95,10 @@ public final class HugeDeckProof {
                         + " MB · library " + library(s) + (m.has("engineTimingsMs") ? " · stages " + m.getJSONObject("engineTimingsMs") : ""));
                 if (used > 400) return "FAIL: " + used + " MB in use after a full clean-up on turn " + turn + " (limit for PASS: 400 MB of " + max + ")";
             }
-            if (myTurns >= 3 && undoChecked) {
+            if (m.has("engineTimingsMs")) slowestLegal = Math.max(slowestLegal, m.getJSONObject("engineTimingsMs").optLong("legal"));
+            if (myTurns >= 5 && undoChecked) {
                 return "PASS: " + size + "-card Whtz deck vs 3 AIs: table after " + firstTable + " ms, " + prompts + " prompts through turn " + turn
-                        + ", slowest of your prompts " + slowest + " ms, most in use after GC " + peakAfterGc + " MB of " + max + " MB; undo: " + undoNote;
+                        + ", slowest of your prompts " + slowest + " ms, slowest legal-action build " + slowestLegal + " ms, " + casts + " spells cast, most in use after GC " + peakAfterGc + " MB of " + max + " MB; undo: " + undoNote;
             }
             JSONObject decision = m.optJSONObject("pendingDecision");
             JSONObject send;
@@ -124,6 +126,10 @@ public final class HugeDeckProof {
                     fieldBefore = field;
                     landPlayed = true;
                     send = land.getJSONObject("action");
+                } else if (mine && step.endsWith("MAIN") && castTurn != turn && OneTurnProof.find(legal, "CastSpell") != null) {
+                    castTurn = turn; // one spell a turn, so the board fills up as in a real game
+                    casts++;
+                    send = OneTurnProof.find(legal, "CastSpell").getJSONObject("action");
                 } else if (attack != null || block != null) {
                     send = new JSONObject((attack != null ? attack : block).getJSONObject("action").toString());
                     if (attack != null) send.put("attackers", new JSONObject());
