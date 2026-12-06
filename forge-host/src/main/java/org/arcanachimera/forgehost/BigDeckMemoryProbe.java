@@ -93,7 +93,8 @@ public final class BigDeckMemoryProbe {
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(12);
         int states = 0;
         long firstState = -1;
-        while (System.nanoTime() < deadline && states < 3) {
+        while (System.nanoTime() < deadline && states < 3
+                && (firstState < 0 || TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0) < firstState + 20_000)) {
             JSONObject m = inbox.poll(4, TimeUnit.SECONDS);
             if (m == null) continue;
             String type = m.optString("type");

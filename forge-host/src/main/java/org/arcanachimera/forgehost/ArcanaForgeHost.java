@@ -382,6 +382,9 @@ public final class ArcanaForgeHost {
             // dragging cards around the whole library (manipulateCardList; found by the soak test, Nov 8).
             prefs.setPref(forge.localinstance.properties.ForgePreferences.FPref.UI_SELECT_FROM_CARD_DISPLAYS, false);
             prefs.setPref(forge.localinstance.properties.ForgePreferences.FPref.YIELD_SKIP_RESOLVE_DELAY, true);
+            // Dec 6: Forge's own replay files (not the app's game history, which the app keeps itself) re-encoded the whole
+            // table on every game event and wrote it to storage: 2.3 MB at the start of a 10,000-card game. Nothing reads them.
+            prefs.setPref(forge.localinstance.properties.ForgePreferences.FPref.UI_RECORD_REPLAYS, false);
             return null;
         });
         forgeLoaded = true;
@@ -3026,7 +3029,13 @@ public final class ArcanaForgeHost {
             Map<String, Object> objects = new LinkedHashMap<>();
             JSONArray legal = new JSONArray();
             for (Player p : game.getPlayers()) if (sa.canTarget(p)) { objects.put(playerId(p), p); legal.put(playerId(p)); }
-            for (Card c : game.getCardsInGame()) if (sa.canTarget(c)) { objects.put(cardId(c), c); legal.put(cardId(c)); }
+            // Dec 6: a 10,000-card library made every targeting prompt test each library card; skip libraries unless
+            // the spell can target there
+            boolean libraries = tgt == null || tgt.getZone() == null || tgt.getZone().contains(ZoneType.Library);
+            for (Card c : game.getCardsInGame()) {
+                if (!libraries && c.isInZone(ZoneType.Library)) continue;
+                if (sa.canTarget(c)) { objects.put(cardId(c), c); legal.put(cardId(c)); }
+            }
             int min = tgt == null ? 1 : tgt.getMinTargets(sa.getHostCard(), sa), max = tgt == null ? 1 : tgt.getMaxTargets(sa.getHostCard(), sa);
             JSONObject d = decisionBase("ChooseTargetsDecision", "Choose targets for " + sa.getHostCard().getName())
                     .put("targetRequirements", new JSONArray().put(new JSONObject().put("index", 0)
