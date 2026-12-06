@@ -21,8 +21,10 @@ timeout 60s java -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachime
 # Owner, Nov 21: what Forge keeps in memory, under the phone's 512 MB limit (report only; never fails the proof)
 timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.ForgeMemoryProbe "$FORGE/forge-gui/" || echo "MEMORY PROBE · did not finish (exit $?)"
-# TEMP (Dec 6, reverted next): what keeps finished games in memory
+# TEMP (Dec 6, reverted next): long games back to back at 512 MB; then, if games stay behind, what keeps them
 if [ -f "$ROOT/.longgames" ]; then
+  timeout 1200s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+    org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 4 40 || echo "LONGGAMES exit $?"
   timeout 1500s java -Xmx3g -Dchimera.leakPath=true -Djava.awt.headless=true \
     --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED \
     --add-opens java.base/java.util.concurrent=ALL-UNNAMED --add-opens java.base/java.util.concurrent.atomic=ALL-UNNAMED \

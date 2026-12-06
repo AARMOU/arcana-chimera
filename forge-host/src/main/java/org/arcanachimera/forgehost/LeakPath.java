@@ -70,9 +70,7 @@ final class LeakPath {
                 }
                 continue;
             }
-            if (s.obj instanceof Class || s.obj instanceof java.lang.ref.Reference && !(s.obj instanceof Thread)) {
-                if (s.obj instanceof java.lang.ref.Reference) continue; // weak/soft: not a leak
-            }
+            // a weak reference's own referent is skipped (fieldsOf), its other fields (a WeakHashMap entry's value) are not
             for (Field f : fieldsOf(c, fieldCache)) {
                 try {
                     Object v = f.get(s.obj);

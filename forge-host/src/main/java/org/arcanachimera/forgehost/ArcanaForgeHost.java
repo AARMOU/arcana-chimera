@@ -1262,11 +1262,16 @@ public final class ArcanaForgeHost {
                 LINES.put(game, java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>()));
             }
             ChimeraLog log = new ChimeraLog(game);
-            WRITERS.put(game, log);
+            WRITERS.put(game, new java.lang.ref.WeakReference<>(log));
             game.subscribeToEvents(log);
         }
-        /** This game's one writer. */
-        private static final Map<Game, ChimeraLog> WRITERS = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+        /**
+         * This game's one writer. Owner, Dec 6 (a game stalled at 511 MB in the third long game in a row): the writer
+         * refers to its game, so holding it here strongly kept every finished game in memory for good (~35 MB each;
+         * a weak map's value must not refer to its own key). The game itself keeps its writer alive (it is subscribed
+         * to the game's events), so a weak reference here is enough.
+         */
+        private static final Map<Game, java.lang.ref.WeakReference<ChimeraLog>> WRITERS = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
         /** {replaces, fid} for one of our lines, or null for Forge's own. */
         static int[] meta(Game game, String message) {
@@ -1383,7 +1388,8 @@ public final class ArcanaForgeHost {
         /** From the life ledger: every life change with its cause. Several viewers' ledgers see the same event; once. */
         private final java.util.Set<Object> lifeSeen = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
         static void life(Game game, Object event, int fid, String who, int from, int to, String cause) {
-            ChimeraLog log = WRITERS.get(game);
+            java.lang.ref.WeakReference<ChimeraLog> ref = WRITERS.get(game);
+            ChimeraLog log = ref == null ? null : ref.get();
             if (log == null) return;
             synchronized (log.lifeSeen) { if (!log.lifeSeen.add(event)) return; }
             int change = to - from;
