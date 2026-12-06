@@ -39,7 +39,8 @@ internal object ChimeraCardMarks {
     val Down = Color(0xFFFF9A90)
     val Mixed = Color(0xFFFFD166)
 
-    /** Background and text colour of a counter tag. */
+    /** Background and text colour of a counter tag (theme colours for the plain ones, so @Composable). */
+    @Composable
     fun counterColors(kind: String): Pair<Color, Color> {
         val k = kind.trim().lowercase()
         return when {
