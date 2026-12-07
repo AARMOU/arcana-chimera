@@ -594,6 +594,17 @@ public final class ArcanaForgeHost {
         }
     }
 
+    private static String undoNote(Game game, PlayerControllerHuman you) {
+        try {
+            if (game == null || you == null) return "-";
+            if (you.canUndoLastAction()) return game.getUndoManager().depth() + " steps";
+            String why = undoWhy(game, you);
+            return why == null ? "none" : why;
+        } catch (RuntimeException e) {
+            return "?";
+        }
+    }
+
     /** Owner, Nov 23: why undo isn't possible right now, in Forge's words ("Card drawn", "Opponent acted"...). */
     private static String undoWhy(Game game, PlayerControllerHuman you) {
         if (game == null) return "the game hasn't started";
@@ -1764,7 +1775,10 @@ public final class ArcanaForgeHost {
                     // Owner, Nov 9: is memory costing time? Memory in use now, and time spent cleaning it since your action.
                     .put("usedMb", (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20)
                     .put("gcMs", gcMsAtAction >= 0 && gcMs() >= 0 ? gcMs() - gcMsAtAction : -1)
-                    .put("ai", aiStrength.name()));
+                    .put("ai", aiStrength.name())
+                    // Owner, Dec 6 ("undo is pretty hit and miss"): undo's state at every stop, for the diagnostic log only
+                    // (no UI): how many steps can be taken back, or Forge's reason it can't ("randomness used", ...).
+                    .put("undo", undoNote(game, you)));
             lastPlayerActionAt = 0;
         }
         // Forge's game thread can ask a question while this table was being built (it was checked for one many

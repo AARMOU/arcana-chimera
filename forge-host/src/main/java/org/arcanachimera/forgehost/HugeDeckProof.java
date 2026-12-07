@@ -156,6 +156,14 @@ public final class HugeDeckProof {
      * built in full. A search filter that reads abilities ("creature with flying") must load the card and give the same
      * answer, and afterwards the card must have the same abilities, triggers, effects, keywords and SVars.
      */
+    /** Owner, Dec 6: the every-event scans visit only loaded library cards; they must see what a full walk that skips unloaded cards sees, in order. */
+    private static String sameAwakeCards(Game g, String when) {
+        List<forge.game.card.Card> all = new ArrayList<>(), awake = new ArrayList<>();
+        g.forEachCardInGame(c -> { if (!c.isChimeraDormant()) all.add(c); return true; }, true);
+        g.chimeraForEachAwakeCard(c -> { awake.add(c); return true; }, true);
+        return all.equals(awake) ? null : "FAIL: the scans' loaded-card list differs " + when + " (" + awake.size() + " vs " + all.size() + " cards)";
+    }
+
     private static String checkLazyLibrary(Game g) {
         if (g == null) return "FAIL: no game";
         forge.game.player.Player you = null;
@@ -168,6 +176,8 @@ public final class HugeDeckProof {
             if (c.isChimeraDormant()) waiting.add(c);
         }
         if (waiting.size() < total / 2) return "FAIL: only " + waiting.size() + " of " + total + " library cards are waiting to load";
+        String same = sameAwakeCards(g, "before loading");
+        if (same != null) return same;
         String[] filters = { "Creature.withFlying", "Card.withFlash", "Card.hasActivatedAbility", "Creature.withTrample", "Card" };
         int compared = 0, step = Math.max(1, waiting.size() / 300);
         for (int i = 0; i < waiting.size() && compared < 300; i += step, compared++) {
@@ -181,7 +191,9 @@ public final class HugeDeckProof {
             String why = sameTraits(lazy, full);
             if (why != null) return "FAIL: " + lazy.getName() + " " + why;
         }
-        return "PASS (" + waiting.size() + " of " + total + " library cards waited to load; " + compared + " compared with full builds)";
+        same = sameAwakeCards(g, "after loading " + compared + " cards");
+        if (same != null) return same;
+        return "PASS (" + waiting.size() + " of " + total + " library cards waited to load; " + compared + " compared with full builds; the scans' list of loaded cards matched)";
     }
 
     private static String sameTraits(forge.game.card.Card a, forge.game.card.Card b) {

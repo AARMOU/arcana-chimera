@@ -345,4 +345,14 @@ sub(CONT, """    static boolean onlyTopsOfLibraries(final String affected) {""",
 
     static boolean onlyTopsOfLibraries(final String affected) {""")
 
+# --- Owner, Dec 6 ("Ok go"): no undo snapshots on the opponents' turns ------------------------------------------------
+# Forge saved a snapshot of the whole game at every stop where you had priority, including every stop of every AI
+# turn (the app passes most of them for you). With a token-heavy board that was about a quarter of Forge's time.
+# And almost all of them were thrown away: anything random since your last stop (a shuffle, the AI's own search)
+# clears the history. Forge's own switch for this: on an opponent's turn the history ends there ("Opponent's
+# turn"), and your own turn starts a fresh one at its first stop, so undo works through your turn as before. What
+# goes: taking back something you did during an AI's turn.
+sub(UNDO, """    public static final boolean OWN_TURN_ONLY = false;""",
+    """    public static final boolean OWN_TURN_ONLY = true; // Chimera: no snapshots on the opponents' turns (owner, Dec 6)""")
+
 print("patch_forge_big_decks: applied")

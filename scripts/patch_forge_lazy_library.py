@@ -306,14 +306,14 @@ sub(PLAYER, """        for (final Card c : List.copyOf(getCardsIn(ZoneType.Libra
 # --- The every-event scans skip cards that have nothing to offer from a library -------------------------------
 sub(ACTION, """        game.forEachCardInGame(c -> {
             // need to get Card from preList if able
-            final Card co = preList.get(c);""", """        game.forEachCardInGame(c -> {
+            final Card co = preList.get(c);""", """        game.chimeraForEachAwakeCard(c -> {
             if (c.isChimeraDormant()) {
                 return true; // Chimera: a lazily created library card has no static abilities that work there
             }
             // need to get Card from preList if able
             final Card co = preList.get(c);""")
 sub(REPL, """        game.forEachCardInGame(crd -> {
-            Card c = preList == null ? crd : preList.get(crd);""", """        game.forEachCardInGame(crd -> {
+            Card c = preList == null ? crd : preList.get(crd);""", """        game.chimeraForEachAwakeCard(crd -> {
             if (crd.isChimeraDormant()) {
                 return true; // Chimera: a lazily created library card has no replacement effects that work there
             }
@@ -321,7 +321,7 @@ sub(REPL, """        game.forEachCardInGame(crd -> {
 sub(REPL, """        game.forEachCardInGame(new Visitor<Card>() {
             @Override
             public boolean visit(Card c) {
-                for (final ReplacementEffect re : c.getReplacementEffects()) {""", """        game.forEachCardInGame(new Visitor<Card>() {
+                for (final ReplacementEffect re : c.getReplacementEffects()) {""", """        game.chimeraForEachAwakeCard(new Visitor<Card>() {
             @Override
             public boolean visit(Card c) {
                 if (c.isChimeraDormant()) {
@@ -330,7 +330,7 @@ sub(REPL, """        game.forEachCardInGame(new Visitor<Card>() {
                 for (final ReplacementEffect re : c.getReplacementEffects()) {""")
 sub(TRIG, """        activeTriggers.clear();
         game.forEachCardInGame(c -> {""", """        activeTriggers.clear();
-        game.forEachCardInGame(c -> {
+        game.chimeraForEachAwakeCard(c -> {
             if (c.isChimeraDormant()) {
                 return true; // Chimera: a lazily created library card has no triggers that work there
             }""")
@@ -400,5 +400,124 @@ sub(FST, """    private FSnapshotTable(boolean sorted, Snap<R, C, V> initial) {"
     private static final HashSnap EMPTY_HASH = new HashSnap(HashBasedTable.create());
 
     private FSnapshotTable(boolean sorted, Snap<R, C, V> initial) {""")
+
+# --- Owner, Dec 6 (Build 150, turn 25 took 234 s): the every-event scans still walked all 10,000 library cards -------
+# They skipped each unloaded card, but the walk itself ran on every rules question: with ~75 Squirrel tokens the AI
+# asks "can this tap?" thousands of times per decision, and each question walked the whole game. Measured on desktop
+# with 60 tokens: one tap check 0.52 ms with the 10,000-card deck vs 0.04 ms with a 99-card deck; one state-based
+# check 25 ms vs 6 ms. A library of 300+ cards now keeps the list of its loaded cards (in library order), rebuilt
+# only when the library changes or a card is loaded, and the four scans above ("The every-event scans skip...")
+# visit that list instead (Game.chimeraForEachAwakeCard). They skipped
+# every unloaded card already, so they see exactly the same cards in the same order.
+ZONE = "forge-game/src/main/java/forge/game/zone/Zone.java"
+GAME = "forge-game/src/main/java/forge/game/Game.java"
+sub(ZONE, """    protected void onChanged() {
+    }
+""", """    protected void onChanged() {
+    }
+
+    // Chimera: the loaded cards of a huge library, for the every-event scans (see chimeraAwakeCards)
+    private int chimeraVersion;
+    private List<Card> chimeraAwake;
+    private int chimeraAwakeVersion = -1, chimeraAwakeWakes = -1, chimeraAwakeSize = -1;
+
+    /**
+     * Chimera: this zone's cards without the lazily created (unloaded) ones, in zone order. Small zones return their
+     * own list. The cached list is never changed once built (a stale one is replaced), so a scan holding it is safe
+     * even if the library changes during the scan.
+     */
+    public final List<Card> chimeraAwakeCards() {
+        if (cardList.size() < 300) {
+            return cardList;
+        }
+        final int wakes = CardFactory.chimeraWakes();
+        List<Card> awake = chimeraAwake;
+        if (awake == null || chimeraAwakeVersion != chimeraVersion || chimeraAwakeWakes != wakes || chimeraAwakeSize != cardList.size()) {
+            final int version = chimeraVersion, size = cardList.size();
+            awake = new ArrayList<>();
+            for (int i = 0; i < cardList.size(); i++) {
+                final Card c = cardList.get(i);
+                if (!c.isChimeraDormant()) {
+                    awake.add(c);
+                }
+            }
+            chimeraAwake = awake;
+            chimeraAwakeVersion = version;
+            chimeraAwakeWakes = wakes;
+            chimeraAwakeSize = size;
+        }
+        return awake;
+    }
+""")
+sub(ZONE, """    public final void reorder(final Card c, final int index) {
+        cardList.remove(c);""", """    public final void reorder(final Card c, final int index) {
+        chimeraVersion++;
+        cardList.remove(c);""")
+sub(ZONE, """        if ((zoneType == ZoneType.Battlefield || !c.isToken() || c.getCurrentStateName() == CardStateName.PreparedSpell) || (zoneType == ZoneType.Stack && c.getCopiedPermanent() != null)) {
+            if (index == null) {""", """        if ((zoneType == ZoneType.Battlefield || !c.isToken() || c.getCurrentStateName() == CardStateName.PreparedSpell) || (zoneType == ZoneType.Stack && c.getCopiedPermanent() != null)) {
+            chimeraVersion++;
+            if (index == null) {""")
+sub(ZONE, """    public void remove(final Card c) {
+        if (cardList.remove(c)) {""", """    public void remove(final Card c) {
+        chimeraVersion++;
+        if (cardList.remove(c)) {""")
+sub(ZONE, """    public final void setCards(final Iterable<Card> cards) {
+        cardList.clear();""", """    public final void setCards(final Iterable<Card> cards) {
+        chimeraVersion++;
+        cardList.clear();""")
+sub(ZONE, """    public final void removeAllCards(boolean forcedWithoutEvents) {
+        if (forcedWithoutEvents) {""", """    public final void removeAllCards(boolean forcedWithoutEvents) {
+        chimeraVersion++;
+        if (forcedWithoutEvents) {""")
+sub(ZONE, """    public void shuffle() {
+        Collections.shuffle(cardList, MyRandom.getRandom());""", """    public void shuffle() {
+        chimeraVersion++;
+        Collections.shuffle(cardList, MyRandom.getRandom());""")
+sub(ZONE, """    protected void sort() {
+        cardList.sort(COMPARATOR);""", """    protected void sort() {
+        chimeraVersion++;
+        cardList.sort(COMPARATOR);""")
+sub(GAME, """    public void forEachCardInGame(Visitor<Card> visitor) {
+        forEachCardInGame(visitor, false);
+    }""", """    public void forEachCardInGame(Visitor<Card> visitor) {
+        forEachCardInGame(visitor, false);
+    }
+
+    /**
+     * Chimera: forEachCardInGame for a visitor that skips every lazily created (unloaded) library card: the same
+     * cards in the same order, without walking a huge library's unloaded cards (Zone.chimeraAwakeCards).
+     */
+    public void chimeraForEachAwakeCard(Visitor<Card> visitor) {
+        chimeraForEachAwakeCard(visitor, false);
+    }
+    public void chimeraForEachAwakeCard(Visitor<Card> visitor, boolean withSideboard) {
+        for (final Player player : getPlayers()) {
+            if (!visitor.visitAll(player.getZone(ZoneType.Graveyard).getCards())) {
+                return;
+            }
+            if (!visitor.visitAll(player.getZone(ZoneType.Hand).getCards())) {
+                return;
+            }
+            if (!visitor.visitAll(player.getZone(ZoneType.Library).chimeraAwakeCards())) {
+                return;
+            }
+            if (!visitor.visitAll(player.getZone(ZoneType.Battlefield).getCards(false))) {
+                return;
+            }
+            if (!visitor.visitAll(player.getZone(ZoneType.Exile).getCards())) {
+                return;
+            }
+            if (!visitor.visitAll(player.getCardsIn(ZoneType.PART_OF_COMMAND_ZONE))) {
+                return;
+            }
+            if (withSideboard && !visitor.visitAll(player.getZone(ZoneType.Sideboard).getCards())) {
+                return;
+            }
+            if (!visitor.visitAll(player.getInboundTokens())) {
+                return;
+            }
+        }
+        visitor.visitAll(getStackZone().getCards());
+    }""")
 
 print("patch_forge_lazy_library: applied")
