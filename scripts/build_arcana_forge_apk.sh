@@ -167,6 +167,7 @@ python3 "$ROOT/scripts/patch_dec5_fixes.py" "$APP" # owner, Dec 5: NO · ALWAYS,
 python3 "$ROOT/scripts/patch_mana_pip_center.py" "$APP" # owner, Dec 5: mana pip letters centred
 python3 "$ROOT/scripts/patch_card_marks.py" "$APP" # owner, Dec 5: counters, attachments and buffs on every screen
 python3 "$ROOT/scripts/patch_rulebreaker.py" "$APP" # owner, Dec 5: Rulebreaker in deck rules and checks
+python3 "$ROOT/scripts/patch_pass_new_game.py" "$APP" # owner, Dec 7: Pass to my turn never carries into the next game
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
