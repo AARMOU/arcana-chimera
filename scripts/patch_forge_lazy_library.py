@@ -520,4 +520,49 @@ sub(GAME, """    public void forEachCardInGame(Visitor<Card> visitor) {
         visitor.visitAll(getStackZone().getCards());
     }""")
 
+# --- Owner, Dec 6 ("the game was gone"): a library search loaded the whole 10,000-card library ---------------------
+# Every library search asks each card for Panglacial Wurm's "you may cast CARDNAME while searching" keyword
+# (ChangeZoneEffect.handleCastWhileSearching), and asking loaded the card: one Demonic Tutor loaded all ~9,500
+# unloaded cards for good (+80 MB), and with a long game Forge hit its 512 MB ceiling. Searches for "a creature with
+# flying" did the same to every creature they looked at. An unloaded card has exactly its printed keywords (nothing
+# can have changed them: the scans that change cards skip it), so keyword questions - by wording, by start of wording
+# or by keyword - are answered from the printed face. Anything changed on the card loads it as before.
+sub(CARD, """    private void visitUnhiddenKeywords(CardState state, Visitor<KeywordInterface> visitor) {
+        for (KeywordInterface kw : getUnhiddenKeywords(state)) {""", """    /** Chimera: the printed keywords of an unloaded library card nothing has changed, or null (then load it). */
+    private List<KeywordInterface> chimeraPrintedKeywords(final CardState state) {
+        final ICardFace face = chimeraDormantFace;
+        if (face == null || state != currentState || !changedCardKeywordsByText.isEmpty()
+                || !changedCardKeywordsByWord.isEmpty() || !changedCardKeywords.isEmpty()
+                || hasRemoveIntrinsic() || !getCantHaveKeyword().isEmpty()) {
+            return null;
+        }
+        final List<KeywordInterface> kws = new ArrayList<>();
+        for (final String k : face.getKeywords()) {
+            kws.add(Keyword.getInstance(k));
+        }
+        return kws;
+    }
+
+    private void visitUnhiddenKeywords(CardState state, Visitor<KeywordInterface> visitor) {
+        final List<KeywordInterface> chimeraPrinted = chimeraPrintedKeywords(state);
+        if (chimeraPrinted != null) {
+            visitor.visitAll(chimeraPrinted);
+            return;
+        }
+        for (KeywordInterface kw : getUnhiddenKeywords(state)) {""")
+sub(CARD, """    public final boolean hasKeyword(Keyword key, CardState state) {
+        return state.hasKeyword(key);
+    }""", """    public final boolean hasKeyword(Keyword key, CardState state) {
+        final List<KeywordInterface> chimeraPrinted = chimeraPrintedKeywords(state);
+        if (chimeraPrinted != null) {   // Chimera: an unloaded library card, answered from its printed keywords
+            for (final KeywordInterface kw : chimeraPrinted) {
+                if (kw.getKeyword() == key) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return state.hasKeyword(key);
+    }""")
+
 print("patch_forge_lazy_library: applied")

@@ -183,11 +183,35 @@ public final class HugeDeckProof {
         for (int i = 0; i < waiting.size() && compared < 300; i += step, compared++) {
             forge.game.card.Card lazy = waiting.get(i);
             forge.game.card.Card full = forge.game.card.CardFactory.getCard(lazy.getPaperCard(), you, g);
+            // Owner, Dec 6: keyword questions a library search asks every card are answered without loading it, the same way
+            List<String> words = new ArrayList<>(); for (String k : lazy.getRules().getMainPart().getKeywords()) words.add(k);
+            words.add("While you're searching your library, you may cast CARDNAME from your library.");
+            words.add("Flying");
+            List<Boolean> asked = new ArrayList<>();
+            for (String w : words) asked.add(lazy.hasKeyword(w));
+            // ...and by keyword ("a creature with flying") and by start of wording ("Creature.withFlying" filters)
+            java.util.Map<forge.game.keyword.Keyword, Boolean> byKeyword = new java.util.LinkedHashMap<>();
+            for (forge.game.keyword.Keyword k : forge.game.keyword.Keyword.values()) byKeyword.put(k, lazy.hasKeyword(k));
+            List<Boolean> starts = new ArrayList<>();
+            for (String w : new String[] { "Flying", "Trample", "Protection", "Ward", "Cycling", "Landwalk", "Flash" }) starts.add(lazy.hasStartOfUnHiddenKeyword(w));
+            String[] keywordFilters = { "Creature.withFlying", "Card.withFlash", "Creature.withTrample", "Card.withCycling" };
+            List<Boolean> filtered = new ArrayList<>();
+            for (String f : keywordFilters) filtered.add(lazy.isValid(f, you, null, null));
+            if (!lazy.isChimeraDormant()) return "FAIL: " + lazy.getName() + " was loaded by a keyword question";
+            for (forge.game.keyword.Keyword k : byKeyword.keySet())
+                if (byKeyword.get(k) != full.hasKeyword(k)) return "FAIL: " + lazy.getName() + " answers keyword " + k + " " + byKeyword.get(k) + " unloaded, " + full.hasKeyword(k) + " in full";
+            String[] startWords = { "Flying", "Trample", "Protection", "Ward", "Cycling", "Landwalk", "Flash" };
+            for (int w = 0; w < startWords.length; w++)
+                if (starts.get(w) != full.hasStartOfUnHiddenKeyword(startWords[w])) return "FAIL: " + lazy.getName() + " answers keyword start '" + startWords[w] + "' differently unloaded";
+            for (int w = 0; w < keywordFilters.length; w++)
+                if (filtered.get(w) != full.isValid(keywordFilters[w], you, null, null)) return "FAIL: " + lazy.getName() + " answers '" + keywordFilters[w] + "' differently unloaded";
+            for (int w = 0; w < words.size(); w++)
+                if (asked.get(w) != full.hasKeyword(words.get(w))) return "FAIL: " + lazy.getName() + " answers keyword '" + words.get(w) + "' " + asked.get(w) + " unloaded, " + !asked.get(w) + " in full";
             String filter = filters[compared % filters.length];
             boolean a = lazy.isValid(filter, you, null, null), b = full.isValid(filter, you, null, null);
             if (a != b) return "FAIL: " + lazy.getName() + " answers '" + filter + "' " + a + " lazily, " + b + " in full";
             // a card that passes an ability filter was looked at in full, so it must have been loaded for it
-            if (b && lazy.isChimeraDormant() && !filter.equals("Card")) return "FAIL: " + lazy.getName() + " passed '" + filter + "' without being loaded";
+            if (b && lazy.isChimeraDormant() && filter.equals("Card.hasActivatedAbility")) return "FAIL: " + lazy.getName() + " passed '" + filter + "' without being loaded";
             String why = sameTraits(lazy, full);
             if (why != null) return "FAIL: " + lazy.getName() + " " + why;
         }

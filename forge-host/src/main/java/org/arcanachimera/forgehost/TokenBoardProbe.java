@@ -51,7 +51,19 @@ public final class TokenBoardProbe {
                     add(game, p, tokens.getToken("g_1_1_squirrel"), SEED);
                 } else if (name.contains("Ayula")) add(game, p, tokens.getToken("g_2_2_bear"), SEED / 4);
                 else if (name.contains("Animar")) add(game, p, tokens.getToken("g_1_1_squirrel"), SEED / 6);
-                else add(game, p, tokens.getToken("w_4_4_angel_flying"), 2);
+                else {
+                    add(game, p, tokens.getToken("w_4_4_angel_flying"), 2);
+                    if (Boolean.getBoolean("chimera.tutor")) {
+                        for (int i = 0; i < 3; i++) {
+                            forge.game.card.Card c = forge.game.card.CardFactory.getCard(forge.model.FModel.getMagicDb().getCommonCards().getCard("Demonic Tutor"), p, game);
+                            game.getAction().moveTo(forge.game.zone.ZoneType.Hand, c, null, forge.game.ability.AbilityKey.newMap());
+                        }
+                        for (int i = 0; i < 6; i++) {
+                            forge.game.card.Card c = forge.game.card.CardFactory.getCard(forge.model.FModel.getMagicDb().getCommonCards().getCard("Swamp"), p, game);
+                            game.getAction().moveTo(forge.game.zone.ZoneType.Battlefield, c, null, forge.game.ability.AbilityKey.newMap());
+                        }
+                    }
+                }
             }
             System.out.println("TOKENS seeded " + SEED + " Squirrels for Hazel");
             for (forge.game.player.Player p : game.getPlayers()) {
@@ -71,6 +83,17 @@ public final class TokenBoardProbe {
                     for (int i = 0; i < BENCH; i++) game.getAction().checkStateEffects(true);
                     long t2 = System.nanoTime();
                     System.out.println(String.format("TOKENS bench: one tap check %.2f ms, one state-based check %.1f ms", (t1 - t0) / 300e6, (t2 - t1) / (BENCH * 1e6)));
+                }
+                for (forge.game.card.Card c : p.getCardsIn(forge.game.zone.ZoneType.Library)) {
+                    if (!c.isChimeraDormant()) continue;
+                    StringBuilder why = new StringBuilder("TOKENS dormant check " + c.getName() + ":");
+                    for (String f : new String[] { "changedCardKeywordsByText", "changedCardKeywordsByWord", "changedCardKeywords" }) {
+                        try { java.lang.reflect.Field fl = forge.game.card.Card.class.getDeclaredField(f); fl.setAccessible(true); Object v = fl.get(c);
+                            why.append(" ").append(f).append("=").append(v.getClass().getMethod("isEmpty").invoke(v)); } catch (Exception e) { why.append(" ").append(f).append("?").append(e); }
+                    }
+                    why.append(" land=").append(c.getCurrentState().getLandTraitChanges().isEmpty()).append(" cant=").append(c.getCantHaveKeyword().isEmpty()).append(" stillDormant=").append(c.isChimeraDormant());
+                    System.out.println(why);
+                    break;
                 }
                 System.out.println("TOKENS library " + p.getName() + ": dormant " + dormant + ", awake " + awake + " (" + withRe + " with replacement effects, " + withStatic + " with statics)");
             }
@@ -135,6 +158,29 @@ public final class TokenBoardProbe {
             JSONObject s = m.getJSONObject("state");
             int turn = s.optInt("turnNumber");
             if (seeded) { afterSeed += waited; if (turn != lastTurnSeen) turnsAfterSeed++; }
+            if (turn != lastTurnSeen && Boolean.getBoolean("chimera.memTrace")) {
+                System.gc(); Thread.sleep(200); System.gc();
+                Runtime r = Runtime.getRuntime();
+                Game gg = host.gameForTest();
+                if (Boolean.getBoolean("chimera.undoOff") && gg != null && gg.getUndoManager().mode() != forge.game.undo.UndoManager.Mode.OFF) gg.getUndoManager().setMode(forge.game.undo.UndoManager.Mode.OFF);
+                String extra = "";
+                if (gg != null) {
+                    try {
+                        java.lang.reflect.Field f = forge.game.undo.UndoManager.class.getDeclaredField("recorder"); f.setAccessible(true);
+                        forge.game.undo.GameMemento.Recorder rec = (forge.game.undo.GameMemento.Recorder) f.get(gg.getUndoManager());
+                        extra = " · undo registry ~" + rec.liveBytes() / 1048576 + " MB · log entries " + gg.getGameLog().size();
+                    } catch (Exception e) { extra = " · " + e; }
+                }
+                if (turn == 8 || turn == 34) {
+                    try {
+                        Object h = java.lang.management.ManagementFactory.getPlatformMBeanServer().invoke(
+                                new javax.management.ObjectName("com.sun.management:type=DiagnosticCommand"), "gcClassHistogram",
+                                new Object[] { new String[0] }, new String[] { String[].class.getName() });
+                        Files.writeString(Path.of("/tmp/tbp/hist" + turn + ".txt"), String.valueOf(h));
+                    } catch (Exception e) { System.out.println("TOKENS hist failed " + e); }
+                }
+                System.out.println("TOKENS mem turn " + turn + ": " + (r.totalMemory() - r.freeMemory()) / 1048576 + " MB after GC, cards loaded " + forge.game.card.CardFactory.chimeraWakes() + extra);
+            }
             if (waited > 3000 || turn != lastTurnSeen) {
                 System.out.println("TOKENS turn " + turn + " " + s.optString("currentStep") + " · waited " + waited + " ms · permanents " + permanents(s)
                         + (m.has("engineTimingsMs") ? " · gc " + m.getJSONObject("engineTimingsMs").optLong("gcMs") + " ms" : ""));
@@ -151,7 +197,14 @@ public final class TokenBoardProbe {
                 JSONObject land = OneTurnProof.find(legal, "PlayLand"), cast = OneTurnProof.find(legal, "CastSpell");
                 JSONObject attack = OneTurnProof.find(legal, "DeclareAttackers"), block = OneTurnProof.find(legal, "DeclareBlockers");
                 JSONObject pass = OneTurnProof.find(legal, "PassPriority");
-                if (mine && land != null) send = land.getJSONObject("action");
+                JSONObject tutor = null;
+                for (int i = 0; i < legal.length(); i++) if (legal.getJSONObject(i).toString().contains("Demonic Tutor")) tutor = legal.getJSONObject(i);
+                if (mine && tutor != null && Boolean.getBoolean("chimera.tutor")) {
+                    System.gc(); Thread.sleep(200); System.gc();
+                    Runtime r = Runtime.getRuntime();
+                    System.out.println("TOKENS before tutor: " + (r.totalMemory() - r.freeMemory()) / 1048576 + " MB after GC, cards loaded " + forge.game.card.CardFactory.chimeraWakes());
+                    send = tutor.getJSONObject("action");
+                } else if (mine && land != null) send = land.getJSONObject("action");
                 else if (mine && cast != null && castTurn != turn) { castTurn = turn; send = cast.getJSONObject("action"); }
                 else if (attack != null || block != null) {
                     send = new JSONObject((attack != null ? attack : block).getJSONObject("action").toString());
