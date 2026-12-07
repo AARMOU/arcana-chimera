@@ -17,6 +17,10 @@ on:
       play_version_name:
         description: 'versionName for that AAB (blank = 0.35.0-chimera-<code>)'
         default: ''
+      publish_source_release:
+        description: 'Also publish the GitHub source release chimera-<versionName> for that AAB (the link inside the app)'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java'
@@ -205,3 +209,48 @@ jobs:
           retention-days: 7
       # Binaries are uploaded only by the two "Keep ..." steps above, always with their source.
       # Claude B's original draft branch and its workflow are unchanged.
+  # Owner, Dec 7 ("I need you to be able to do all of it"): Claude's sessions can't create GitHub releases, so this
+  # job does it from inside GitHub: the release the app's source link points to, on the commit that was built, with
+  # the exact source archive (and its pairing record) from this run's AAB artifact. Only on request, only for an AAB.
+  publish-source-release:
+    needs: apk
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_source_release && inputs.play_version_code != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chimera-play-aab-UNSIGNED-with-source
+          path: aab
+      - name: Publish the source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ inputs.play_version_code }}
+          NAME_IN: ${{ inputs.play_version_name }}
+        run: |
+          set -euo pipefail
+          NAME="${NAME_IN:-0.35.0-chimera-$CODE}"
+          TAG="chimera-$NAME"
+          cd aab
+          ls -la
+          test -f chimera-source-CANDIDATE.tar.gz
+          sha256sum *.aab chimera-source-CANDIDATE.tar.gz > SHA256SUMS
+          printf '%s\n' \
+            "Complete corresponding source for Arcana Table $NAME (package com.arcanatable, versionCode $CODE), as distributed on Google Play." \
+            "" \
+            "Built from commit $GITHUB_SHA by workflow run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID." \
+            "" \
+            "- chimera-source-CANDIDATE.tar.gz: the exact patched source the AAB was built from (GPLv3)" \
+            "- SHA256SUMS: checksums for the unsigned AAB and the source archive" \
+            "- pair-manifest.json: the build's binary/source pairing record" \
+            "" \
+            "The Play AAB is the unsigned AAB of this run signed with the Play upload key; its contents are otherwise unchanged." > notes.md
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; not replacing it." >&2
+            exit 1
+          fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Arcana Table $NAME source" \
+            --notes-file notes.md chimera-source-CANDIDATE.tar.gz SHA256SUMS pair-manifest.json
+          echo "Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
