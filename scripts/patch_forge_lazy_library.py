@@ -565,4 +565,207 @@ sub(CARD, """    public final boolean hasKeyword(Keyword key, CardState state) {
         return state.hasKeyword(key);
     }""")
 
+# --- Owner, Dec 7 (Build 154): the game stuck when the AI playing the 10,000-card Whtz deck lost ---------------------
+# CR 800.4a: when a player leaves a multiplayer game, everything they own leaves too. Forge did that card by card and,
+# for each card, walked every card in the game to drop references to it (10,000 x 10,400 = 100 million steps), then
+# made a full last-known copy of it - loading all ~9,500 unloaded library cards into a heap already near 512 MB.
+# The table stopped right after Whtz reached 0 life (turn 43) and never moved again.
+# - The reference clean-up walks only the cards that hold any reference (imprinted, encoded, remembered, attached):
+#   every other card's removals did nothing, so the result is the same.
+# - The leaving player's unloaded library cards leave in one step (one library update, not one per card: each
+#   update rebuilt the view of the whole 10,000-card library). They have no abilities working and nothing attached;
+#   what's skipped is their last-known copies and their place in the "cards left the game" trigger batch.
+sub(CARD, """    public final void removeImprintedCard(final Card c) {""", """    /** Chimera: does this card hold any card reference that Game.onPlayerLost clears (imprinted, encoded, remembered, attached)? */
+    public final boolean chimeraHoldsCards() {
+        return (imprintedCards != null && !imprintedCards.isEmpty()) || (encodedCards != null && !encodedCards.isEmpty())
+                || !rememberedObjects.isEmpty() || entityAttachedTo != null || !getAttachedCards().isEmpty();
+    }
+
+    public final void removeImprintedCard(final Card c) {""")
+sub(GAME, """        CardCollectionView cards = this.getCardsInGame();
+        boolean planarControllerLost = false;""", """        CardCollectionView cards = this.getCardsInGame();
+        // Chimera (owner, Dec 7): only these cards hold references that the clean-up below removes
+        final List<Card> chimeraHolders = new ArrayList<>();
+        for (Card cc : cards) {
+            if (cc.chimeraHoldsCards()) {
+                chimeraHolders.add(cc);
+            }
+        }
+        boolean planarControllerLost = false;""")
+sub(GAME, """                    if (c.getEffectSource() != null && !c.isEmblem() && p.getZone(ZoneType.Command).contains(c)) {
+                        c.getZone().remove(c);
+                        // move effect to another player so they continue to work
+                        getNextPlayerAfter(p).getZone(ZoneType.Command).add(c);
+                    } else {
+                        for (Card cc : cards) {""", """                    if (c.getEffectSource() != null && !c.isEmblem() && p.getZone(ZoneType.Command).contains(c)) {
+                        c.getZone().remove(c);
+                        // move effect to another player so they continue to work
+                        getNextPlayerAfter(p).getZone(ZoneType.Command).add(c);
+                    } else {
+                        for (Card cc : chimeraHolders) {""")
+
+# --- Owner, Dec 7: an AI playing the 10,000-card Whtz deck loaded its whole library before its first turn ----------
+# The AI's deck plan (DeckPlan: combos, commander, archetype) reads every card the AI owns once, at its mulligan, and
+# that loaded all ~9,500 unloaded cards (Forge started the game at 360 MB in the owner's log). A plan read from a
+# 10,000-card pile means nothing anyway, so an AI with a library of 300+ cards plays without one, as with the
+# profile setting "off".
+DECKPLAN = "forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java"
+sub(DECKPLAN, """        if (s.isEmpty() || s.equals("off") || s.equals("false")) {
+            return NONE;
+        }
+        final String key = s + "#" + deckKey(player);""", """        if (s.isEmpty() || s.equals("off") || s.equals("false")) {
+            return NONE;
+        }
+        if (player.getZone(forge.game.zone.ZoneType.Library).size() >= 300) {
+            return NONE; // Chimera: a huge (Rulebreaker) library: no plan, and its cards stay unloaded
+        }
+        final String key = s + "#" + deckKey(player);""")
+
+# The AI's mulligan also counted the lands (and their colors) of its whole library, loading every land it asked
+# about. A library of 300+ cards is now judged from an evenly spaced sample of about 200 cards, scaled up: the
+# same proportions for the mulligan's heuristics, and only those ~200 cards load.
+OPENING = "forge-ai/src/main/java/forge/ai/simulation/OpeningHand.java"
+sub(OPENING, """            final CardCollectionView lib = ai.getCardsIn(ZoneType.Library);
+            int l = 0;
+            for (final Card c : lib) {
+                if (isManaLand(c)) {
+                    l++;
+                    final byte colors = producedColors(c);
+                    for (int i = 0; i < MagicColor.WUBRG.length; i++) {
+                        if ((colors & MagicColor.WUBRG[i]) != 0) {
+                            producers[i]++;
+                        }
+                    }
+                }
+            }
+            size = lib.size();
+            lands = l;""", """            final CardCollectionView lib = ai.getCardsIn(ZoneType.Library);
+            // Chimera: a huge (Rulebreaker) library is judged from an evenly spaced sample, scaled to its size
+            final int step = lib.size() >= 300 ? lib.size() / 200 : 1;
+            int l = 0;
+            int looked = 0;
+            for (int k = 0; k < lib.size(); k += step) {
+                final Card c = lib.get(k);
+                looked++;
+                if (isManaLand(c)) {
+                    l++;
+                    final byte colors = producedColors(c);
+                    for (int i = 0; i < MagicColor.WUBRG.length; i++) {
+                        if ((colors & MagicColor.WUBRG[i]) != 0) {
+                            producers[i]++;
+                        }
+                    }
+                }
+            }
+            size = lib.size();
+            if (step > 1 && looked > 0) {
+                l = (int) ((long) l * size / looked);
+                for (int i = 0; i < producers.length; i++) {
+                    producers[i] = (int) ((long) producers[i] * size / looked);
+                }
+            }
+            lands = l;""")
+
+sub(GAME, """        for (Card c : cards) {
+            if (isMultiplayer) {
+                // unattach all "Enchant Player"
+                c.removeAttachedTo(p);""", """        // Chimera (owner, Dec 7): a huge library's unloaded cards leave the game at once, quietly (see the patch notes)
+        final Set<Card> chimeraGone = new HashSet<>();
+        if (isMultiplayer && p.getZone(ZoneType.Library).size() >= 300) {
+            final Zone chimeraLib = p.getZone(ZoneType.Library);
+            final List<Card> chimeraKeep = new ArrayList<>();
+            for (Card c : chimeraLib.getCards()) {
+                if (c.isChimeraDormant()) {
+                    chimeraGone.add(c);
+                } else {
+                    chimeraKeep.add(c);
+                }
+            }
+            if (!chimeraGone.isEmpty()) {
+                for (Card cc : chimeraHolders) {
+                    for (Card c : chimeraGone) {
+                        cc.removeImprintedCard(c);
+                        cc.removeEncodedCard(c);
+                        cc.removeRemembered(c);
+                        cc.removeAttachedTo(c);
+                        cc.removeAttachedCard(c);
+                    }
+                }
+                chimeraLib.setCards(chimeraKeep);
+                for (Card c : chimeraGone) {
+                    c.setZone(p.getZone(ZoneType.None));
+                }
+            }
+        }
+        for (Card c : cards) {
+            if (chimeraGone.contains(c)) {
+                continue;
+            }
+            if (isMultiplayer) {
+                // unattach all "Enchant Player"
+                c.removeAttachedTo(p);""")
+
+# The AI's "is this a control deck" read (FlatMonteCarloPicker.controlFactor, on every Monte Carlo decision) asked every
+# card it owns for its spells, loading the whole huge library. A library of 300+ cards counts as an evenly spaced
+# sample of about 200 cards, each standing for its share: the same proportions.
+FLATMC = "forge-ai/src/main/java/forge/ai/simulation/FlatMonteCarloPicker.java"
+sub(FLATMC, """        int spells = 0;
+        int reactive = 0;
+        int counters = 0;
+        int creatures = 0;
+        for (final Card c : player.getAllCards()) {
+            if (c.isLand() || c.isToken() || c.isImmutable()) {
+                continue;
+            }
+            spells++;
+            if (c.isCreature()) {
+                creatures++;
+            }
+            final boolean counter = isCounterspell(c);
+            if (counter) {
+                counters++;
+            }
+            if (counter || isInstantSpeedSpell(c)) {
+                reactive++;
+            }
+        }""", """        int spells = 0;
+        int reactive = 0;
+        int counters = 0;
+        int creatures = 0;
+        // Chimera: a huge (Rulebreaker) library counts as an evenly spaced sample, each sampled card for its share
+        final forge.game.card.CardCollectionView chimeraLib = player.getCardsIn(forge.game.zone.ZoneType.Library);
+        final int chimeraStep = chimeraLib.size() >= 300 ? chimeraLib.size() / 200 : 1;
+        final List<Card> chimeraPool = new ArrayList<>();
+        if (chimeraStep == 1) {
+            for (final Card c : player.getAllCards()) {
+                chimeraPool.add(c);
+            }
+        } else {
+            for (final Card c : player.getAllCards()) {
+                if (!c.isInZone(forge.game.zone.ZoneType.Library)) {
+                    chimeraPool.add(c);
+                }
+            }
+            for (int k = 0; k < chimeraLib.size(); k += chimeraStep) {
+                chimeraPool.add(chimeraLib.get(k));
+            }
+        }
+        for (final Card c : chimeraPool) {
+            if (c.isLand() || c.isToken() || c.isImmutable()) {
+                continue;
+            }
+            final int w = chimeraStep > 1 && c.isInZone(forge.game.zone.ZoneType.Library) ? chimeraStep : 1;
+            spells += w;
+            if (c.isCreature()) {
+                creatures += w;
+            }
+            final boolean counter = isCounterspell(c);
+            if (counter) {
+                counters += w;
+            }
+            if (counter || isInstantSpeedSpell(c)) {
+                reactive += w;
+            }
+        }""")
+
 print("patch_forge_lazy_library: applied")

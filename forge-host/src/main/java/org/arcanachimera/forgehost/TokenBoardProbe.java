@@ -66,6 +66,19 @@ public final class TokenBoardProbe {
                 }
             }
             System.out.println("TOKENS seeded " + SEED + " Squirrels for Hazel");
+            if (Boolean.getBoolean("chimera.aiWhtz")) {
+                for (forge.game.player.Player p : game.getPlayers()) {
+                    if (!p.getName().contains("AI Whtz")) continue;
+                    System.gc(); Runtime r = Runtime.getRuntime();
+                    long before = (r.totalMemory() - r.freeMemory()) >> 20; int wakes = forge.game.card.CardFactory.chimeraWakes();
+                    long t0 = System.nanoTime();
+                    p.loseConditionMet(forge.game.player.GameLossReason.LifeReachedZero, null);
+                    game.getAction().checkStateEffects(true);
+                    long ms = (System.nanoTime() - t0) / 1_000_000;
+                    System.gc(); long after = (r.totalMemory() - r.freeMemory()) >> 20;
+                    System.out.println("TOKENS whtz left the game in " + ms + " ms · cards loaded " + (forge.game.card.CardFactory.chimeraWakes() - wakes) + " · heap " + before + " -> " + after + " MB · players left " + game.getPlayers().size() + " · lost " + p.hasLost());
+                }
+            }
             for (forge.game.player.Player p : game.getPlayers()) {
                 int dormant = 0, awake = 0, withRe = 0, withStatic = 0;
                 for (forge.game.card.Card c : p.getCardsIn(forge.game.zone.ZoneType.Library)) {
@@ -122,7 +135,11 @@ public final class TokenBoardProbe {
         String[] basics = { "Plains", "Island", "Swamp", "Mountain", "Forest" };
         for (int i = 0; whtz.size() < size; i++) whtz.add(basics[i % 5]);
         seats.add(new ArcanaForgeHost.Seat("Human", whtz, "Whtz, the Bibliophile"));
-        for (String want : new String[] { "Animar (EDHREC average)", "Hazel Squirrels", "Ayula Bears" }) {
+        if (Boolean.getBoolean("chimera.aiWhtz")) {   // owner, Dec 7: an AI seat plays the 10,000-card Whtz deck
+            seats.set(0, new ArcanaForgeHost.Seat("Human", new ArrayList<>(BigDeckMemoryProbe.realNames(assetsDir, 60).subList(0, 60)) {{ while (size() < 99) add("Plains"); }}, "Whtz, the Bibliophile"));
+            seats.add(new ArcanaForgeHost.Seat("AI Whtz", whtz, "Whtz, the Bibliophile"));
+        }
+        for (String want : Boolean.getBoolean("chimera.aiWhtz") ? new String[] { "Animar (EDHREC average)", "Hazel Squirrels" } : new String[] { "Animar (EDHREC average)", "Hazel Squirrels", "Ayula Bears" }) {
             for (int i = 0; i < decks.length(); i++) {
                 JSONObject d = decks.getJSONObject(i);
                 if (!d.getString("name").equals(want)) continue;
