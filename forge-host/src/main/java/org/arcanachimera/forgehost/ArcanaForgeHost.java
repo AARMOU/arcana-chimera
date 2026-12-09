@@ -111,8 +111,53 @@ public final class ArcanaForgeHost {
             Game game = match == null ? null : match.getGame();
             PlayerControllerHuman you = humanController();
             if (game != null && you != null && (game.isGameOver() || you.getPlayer().hasLost())) scheduleIn(0);
+            else if (game != null && you != null) watchBusy(game, you);
         } catch (Throwable ignored) { } // the game moved while being read: look again next second
         emitter.schedule(this::watchForLoss, 1, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Owner, Dec 9 (Build 154): after ordering end-step triggers with several Ocelot Prides and Anointed Procession out,
+     * the table sat still for 46 minutes. Forge was making thousands of tokens (correctly, by the rules) until its
+     * memory ran out, and nothing said so. While Forge works without asking this person anything, a note every 15 s
+     * says it is still working and how big the board is; if its game thread is gone, or its memory stays full for
+     * 30 s, the game is reported as stopped (and the next game starts in a fresh Forge process).
+     */
+    private long busySince, busyNoted, memoryFullSince;
+    private boolean stopReported;
+    private void watchBusy(Game game, PlayerControllerHuman you) {
+        long now = System.currentTimeMillis();
+        Input open = you.getInputQueue().getActualInput(you);
+        // Forge shows its "lockUI" input while its own thread works: that is not a question for this person
+        boolean asking = pending != null || inMulligan || (open != null && !(open instanceof forge.gamemodes.match.input.InputLockUI));
+        if (asking || stopReported) { busySince = 0; busyNoted = 0; memoryFullSince = 0; return; }
+        if (busySince == 0) { busySince = now; return; }
+        long busy = now - busySince;
+        if (busy < 10_000) return;
+        Runtime rt = Runtime.getRuntime();
+        long used = rt.totalMemory() - rt.freeMemory(), max = rt.maxMemory();
+        boolean full = used > max / 100 * 97;
+        memoryFullSince = full ? (memoryFullSince == 0 ? now : memoryFullSince) : 0;
+        int permanents = game.getCardsIn(ZoneType.Battlefield).size();
+        boolean threadAlive = false;
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("Game-") && t.isAlive()) threadAlive = true; // Forge's game thread pool ("Game AI Eval" is not it)
+        String board = String.format(java.util.Locale.US, "%,d permanents on the battlefield", permanents);
+        if (!threadAlive || (memoryFullSince != 0 && now - memoryFullSince >= 30_000)) {
+            stopReported = true;
+            String why = threadAlive ? "ran out of memory" : "stopped";
+            System.err.println("Forge " + why + " after " + busy / 1000 + " s busy, " + board + ", heap " + (used >> 20) + " of " + (max >> 20) + " MB");
+            try {
+                sink.accept(new JSONObject().put("type", "error").put("code", "FORGE_HOST")
+                        .put("message", "Forge " + why + " with " + board + ". This game can't continue; start a new game.")
+                        // ForgeRemote reads this: the next game starts in a fresh Forge process
+                        .put("engineTimingsMs", new JSONObject().put("usedMb", (int) (used >> 20)).put("undo", "Low memory")));
+            } catch (Exception ignored) { }
+            return;
+        }
+        if (now - busyNoted >= 15_000) {
+            busyNoted = now;
+            note("Forge is still working (" + busy / 1000 + " s) · " + board + (full ? " · memory nearly full" : ""));
+        }
     }
     private volatile Input lastAutoPaid;
     private volatile Input lastPrompted;

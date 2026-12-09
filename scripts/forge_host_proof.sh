@@ -10,6 +10,7 @@ fi
 git -C "$FORGE" checkout --quiet --detach "$FORGE_SHA"
 python3 "$(dirname "$0")/patch_forge_big_decks.py" "$FORGE"   # Dec 6: 10,000-card decks (undo, AI copies)
 python3 "$(dirname "$0")/patch_forge_lazy_library.py" "$FORGE"   # Dec 6: huge libraries load cards when needed
+python3 "$(dirname "$0")/patch_forge_storm_speed.py" "$FORGE"   # Dec 9: token/trigger storms (same game, faster)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -25,6 +26,10 @@ timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # Three long 100-card games back to back at 512 MB; fails if more than the last game is still held after each.
 timeout 900s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 3 30
+# Owner, Dec 9 (Build 154 froze 46 min): six Ocelot Pride end-step triggers with the city's blessing and Anointed
+# Procession make 3,642 Cat tokens. Under the phone's 512 MB that must finish with exactly that board.
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expect='Cat Token*=3642' -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 6 2 12
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:
 # play several turns against three AIs, with undo (HugeDeckProof); then what stays in memory (BigDeckMemoryProbe).
 timeout 720s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \

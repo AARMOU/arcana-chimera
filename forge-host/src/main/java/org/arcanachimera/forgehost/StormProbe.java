@@ -1,0 +1,141 @@
+package org.arcanachimera.forgehost;
+
+import forge.game.Game;
+import forge.game.card.Card;
+import forge.game.player.Player;
+import forge.game.zone.ZoneType;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Owner, Dec 9 (Build 154 diagnostics): the game froze in the owner's end step after ordering triggers with several
+ * Ocelot Pride copies, Anointed Procession and Panharmonicon out (city's blessing, life gained this turn). This puts
+ * that board on the human's side, passes into the end step, answers every prompt, and times how long Forge takes to
+ * hand the game back. Prints a fingerprint of the resulting board so a faster Forge can be checked for the same result.
+ * Args: forge-gui folder, Ocelot Prides, tokens that entered this turn, minutes.
+ * -Dstorm.ai=true: the AI seat gets the same board instead (AI decides everything), and the human just passes.
+ */
+public final class StormProbe {
+    public static void main(String[] args) throws Exception {
+        forge.util.MyRandom.setRandom(new java.util.Random(Long.getLong("proof.seed", 1L)));
+        int ocelots = Integer.parseInt(args[1]), entered = Integer.parseInt(args[2]);
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(Integer.parseInt(args[3]));
+        boolean aiSide = Boolean.getBoolean("storm.ai");
+        LinkedBlockingQueue<JSONObject> inbox = new LinkedBlockingQueue<>();
+        ArcanaForgeHost host = new ArcanaForgeHost(inbox::offer);
+        host.aiStrength = ArcanaForgeHost.AiStrength.valueOf(System.getProperty("chimera.ai", "MAX"));
+        ArcanaForgeHost.initForge(args[0], host);
+        Map<String, Integer> you = new LinkedHashMap<>(); you.put("Plains", 60);
+        Map<String, Integer> ai = new LinkedHashMap<>(); ai.put("Plains", 60);
+        new Thread(() -> { try { host.startGame(you, ai); } catch (Exception e) { e.printStackTrace(); } }, "storm-start").start();
+        boolean seeded = false;
+        long sent = 0, worst = 0, sinceSeed = 0;
+        int seedTurn = -1, prompts = 0, notes = 0;
+        String end = "time limit";
+        while (System.nanoTime() < deadline) {
+            JSONObject m = inbox.poll(5, TimeUnit.SECONDS);
+            if (m == null) continue;
+            String type = m.optString("type");
+            if (type.equals("gameOver")) { end = "game over"; break; }
+            if (type.equals("error")) { notes++; System.out.println("STORM " + m.optString("code") + ": " + m.optString("message")); continue; }
+            if (type.equals("mulliganDecision")) { host.handle(new JSONObject().put("type", "keepHand")); continue; }
+            if (!type.equals("stateUpdate") || !m.optBoolean("interactive")) continue;
+            long waited = sent == 0 ? 0 : TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sent);
+            JSONObject s = m.getJSONObject("state");
+            int turn = s.optInt("turnNumber");
+            boolean mine = s.optString("activePlayerId").equals(ArcanaForgeHost.HUMAN_ID);
+            if (seeded) {
+                sinceSeed += waited; worst = Math.max(worst, waited);
+                System.out.println("STORM turn " + turn + " " + s.optString("currentStep") + " · waited " + waited + " ms"
+                        + (m.has("engineTimingsMs") ? " · stages " + m.getJSONObject("engineTimingsMs") : ""));
+                boolean done = aiSide ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);
+                if (done) { end = "storm resolved"; break; }
+            }
+            if (!seeded && turn >= 3 && s.optString("currentStep").contains("MAIN") && (aiSide ? !mine : mine)) {
+                seeded = true; seedTurn = turn;
+                seed(host.gameForTest(), aiSide ? ArcanaForgeHost.AI_ID : ArcanaForgeHost.HUMAN_ID, ocelots, entered);
+            }
+            JSONObject decision = m.optJSONObject("pendingDecision"), send;
+            if (decision != null) {
+                prompts++;
+                send = new JSONObject().put("type", "SubmitDecision").put("playerId", ArcanaForgeHost.HUMAN_ID).put("response", OneTurnProof.answer(decision));
+            } else {
+                JSONArray legal = m.getJSONArray("legalActions");
+                JSONObject attack = OneTurnProof.find(legal, "DeclareAttackers"), block = OneTurnProof.find(legal, "DeclareBlockers");
+                JSONObject pass = OneTurnProof.find(legal, "PassPriority");
+                if (attack != null || block != null) {
+                    send = new JSONObject((attack != null ? attack : block).getJSONObject("action").toString());
+                    if (attack != null) send.put("attackers", new JSONObject());
+                } else if (pass != null) send = pass.getJSONObject("action");
+                else send = legal.getJSONObject(0).getJSONObject("action");
+            }
+            host.handle(new JSONObject().put("type", "submitAction").put("action", send));
+            sent = System.nanoTime();
+        }
+        Game g = host.gameForTest();
+        CountDownLatch latch = new CountDownLatch(1);
+        String[] fp = new String[1];
+        if (g != null) g.getAction().invoke(() -> { try { fp[0] = fingerprint(g); } finally { latch.countDown(); } });
+        latch.await(60, TimeUnit.SECONDS);
+        System.gc(); Thread.sleep(300); System.gc();
+        Runtime rt = Runtime.getRuntime();
+        System.out.println("STORM HEAP " + (rt.totalMemory() - rt.freeMemory()) / 1048576 + " MB after GC");
+        if (System.getProperty("storm.hist") != null) {
+            Object h = java.lang.management.ManagementFactory.getPlatformMBeanServer().invoke(
+                    new javax.management.ObjectName("com.sun.management:type=DiagnosticCommand"), "gcClassHistogram",
+                    new Object[] { new String[0] }, new String[] { String[].class.getName() });
+            java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("storm.hist")), String.valueOf(h));
+        }
+        System.out.println("STORM RESULT " + end + " · after seed " + sinceSeed + " ms · longest wait " + worst + " ms · prompts " + prompts);
+        System.out.println("STORM BOARD " + fp[0]);
+        System.exit(0);
+    }
+
+    static void seed(Game game, String who, int ocelots, int entered) throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(1);
+        game.getAction().invoke(() -> { try {
+            Player p = null;
+            for (Player q : game.getPlayers()) if ((who.equals(ArcanaForgeHost.HUMAN_ID)) == !q.getController().isAI()) p = q;
+            for (int i = 0; i < ocelots; i++) put(game, p, "Ocelot Pride");
+            put(game, p, "Anointed Procession");
+            put(game, p, "Panharmonicon");
+            for (int i = 0; i < 8; i++) put(game, p, "Plains");
+            forge.item.PaperToken cat = forge.model.FModel.getMagicDb().getAllTokens().getToken("w_1_1_cat");
+            for (int i = 0; i < entered; i++) {
+                Card t = forge.game.card.CardFactory.getCard(cat, p, game);
+                t.setGameTimestamp(game.getNextTimestamp());
+                game.getAction().moveTo(ZoneType.Battlefield, t, null, forge.game.ability.AbilityKey.newMap());
+            }
+            if (Boolean.getBoolean("storm.undoOff")) {
+                forge.model.FModel.getPreferences().setPref(forge.localinstance.properties.ForgePreferences.FPref.UI_UNDO_MODE, "Off");
+                game.getUndoManager().setMode(forge.game.undo.UndoManager.Mode.OFF);
+            }
+            p.gainLife(1, null, null);
+            game.getAction().checkStateEffects(true);
+            System.out.println("STORM seeded " + p.getName() + ": " + ocelots + " Ocelot Pride, " + entered + " tokens entered this turn, blessing " + p.hasBlessing());
+        } finally { done.countDown(); } });
+        done.await();
+    }
+
+    static void put(Game game, Player p, String name) {
+        Card c = forge.game.card.CardFactory.getCard(forge.model.FModel.getMagicDb().getCommonCards().getCard(name), p, game);
+        game.getAction().moveTo(ZoneType.Battlefield, c, null, forge.game.ability.AbilityKey.newMap());
+        c.setSickness(false);
+    }
+
+    /** Per player: life, and battlefield counts by name/token/tapped; the same game must give the same line. */
+    static String fingerprint(Game game) {
+        StringBuilder b = new StringBuilder();
+        for (Player p : game.getRegisteredPlayers()) {
+            Map<String, Integer> n = new java.util.TreeMap<>();
+            for (Card c : p.getCardsIn(ZoneType.Battlefield)) n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), 1, Integer::sum);
+            b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
+        }
+        return b.toString();
+    }
+}

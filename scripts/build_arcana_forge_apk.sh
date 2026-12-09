@@ -33,6 +33,7 @@ git -C "$ARCANA" checkout --quiet --detach "$ARCANA_SHA"
 git -C "$FORGE" checkout --quiet --detach "$FORGE_SHA"
 python3 "$(dirname "$0")/patch_forge_big_decks.py" "$FORGE"   # Dec 6: 10,000-card decks (undo, AI copies)
 python3 "$(dirname "$0")/patch_forge_lazy_library.py" "$FORGE"   # Dec 6: huge libraries load cards when needed
+python3 "$(dirname "$0")/patch_forge_storm_speed.py" "$FORGE"   # Dec 9: token/trigger storms (same game, faster)
 
 echo "== Forge libraries"
 LIBS="$WORK/forge-libs"; rm -rf "$LIBS"; mkdir -p "$LIBS"
