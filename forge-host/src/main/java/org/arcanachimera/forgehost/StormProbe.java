@@ -5,8 +5,8 @@ import forge.game.card.Card;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -31,18 +31,7 @@ public final class StormProbe {
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(Integer.parseInt(args[3]));
         boolean aiSide = Boolean.getBoolean("storm.ai");
         LinkedBlockingQueue<JSONObject> inbox = new LinkedBlockingQueue<>();
-        ArcanaForgeHost host = new ArcanaForgeHost(m -> {
-            String ms = System.getProperty("storm.big") == null ? "" : m.toString();
-            if (ms.length() > 200_000) {   // dev: what makes a message big
-                try {
-                    JSONObject o = m;
-                    StringBuilder sb = new StringBuilder("STORM BIG " + ms.length() + " " + o.optString("type") + ":");
-                    sizes(o, "", sb, 0);
-                    System.out.println(sb);
-                } catch (Exception e) { System.out.println("STORM BIG " + ms.length()); }
-            }
-            inbox.offer(m);
-        });
+        ArcanaForgeHost host = new ArcanaForgeHost(inbox::offer);
         host.aiStrength = ArcanaForgeHost.AiStrength.valueOf(System.getProperty("chimera.ai", "MAX"));
         ArcanaForgeHost.initForge(args[0], host);
         Map<String, Integer> you = new LinkedHashMap<>(); you.put("Plains", 60);
@@ -111,27 +100,8 @@ public final class StormProbe {
         Game g = host.gameForTest();
         CountDownLatch latch = new CountDownLatch(1);
         String[] fp = new String[1];
-        if (g != null && System.getProperty("storm.whoHolds") != null && forge.game.ChimeraStacks.LAST_ABSORBED != null) {
-            Object target = forge.game.ChimeraStacks.LAST_ABSORBED.get();
-            System.out.println("STACKS holders of an absorbed token: " + (target == null ? "none (collected)" : pathsTo(new Object[] { g, host }, target, 6)));
-        }
         if (g != null) g.getAction().invoke(() -> { try { fp[0] = fingerprint(g); } finally { latch.countDown(); } });
         latch.await(60, TimeUnit.SECONDS);
-        if (forge.game.ChimeraStacks.enabled()) {
-            if (g != null) {
-                java.util.Map<String, Integer> ls = new java.util.TreeMap<>();
-                for (forge.game.player.Player p : g.getPlayers())
-                    for (forge.game.card.Card c : forge.game.ChimeraStacks.leadersOnly(() -> p.getCardsIn(forge.game.zone.ZoneType.Battlefield)))
-                        ls.merge(c.getName() + (c.getChimeraStackCount() > 1 ? " stack" : ""), 1, Integer::sum);
-                System.out.println("STACKS battlefield as kept: " + ls);
-            }
-            System.out.println("STACKS joined " + forge.game.ChimeraStacks.joined + " (never made " + forge.game.ChimeraStacks.unmade + ") · made back into cards " + forge.game.ChimeraStacks.made);
-            forge.game.ChimeraStacks.MATERIALIZED.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(15)
-                    .forEach(e -> System.out.println("STACKS unpacked " + e.getValue() + "x by " + e.getKey()));
-            forge.game.ChimeraStacks.DIFFS.forEach((k, v) -> System.out.println("STACKS copy differs " + v + "x: " + k));
-            forge.game.ChimeraStacks.NOT_PLAIN.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(10)
-                    .forEach(e -> System.out.println("STACKS not plain " + e.getValue() + "x: " + e.getKey()));
-        }
         System.gc(); Thread.sleep(300); System.gc();
         Runtime rt = Runtime.getRuntime();
         System.out.println("STORM HEAP " + (rt.totalMemory() - rt.freeMemory()) / 1048576 + " MB after GC");
@@ -153,56 +123,6 @@ public final class StormProbe {
         if (wantEnd != null && !end.contains(wantEnd)) fails.add("ended '" + end.substring(0, Math.min(200, end.length())) + "', expected " + wantEnd);
         System.out.println("STORM CHECK " + (fails.isEmpty() ? "PASS" : "FAIL: " + String.join("; ", fails)));
         System.exit(fails.isEmpty() ? 0 : 1);
-    }
-
-    /** Dev only: breadth-first over fields from the roots; up to max distinct paths that reach target. */
-    static String pathsTo(Object[] roots, Object target, int max) {
-        java.util.IdentityHashMap<Object, Object[]> seen = new java.util.IdentityHashMap<>();   // obj -> {parent, label}
-        java.util.ArrayDeque<Object> q = new java.util.ArrayDeque<>();
-        for (Object r : roots) { seen.put(r, new Object[] { null, r.getClass().getSimpleName() }); q.add(r); }
-        StringBuilder out = new StringBuilder();
-        java.util.Set<String> found = new java.util.LinkedHashSet<>();
-        while (!q.isEmpty() && found.size() < max) {
-            Object o = q.poll();
-            Class<?> k = o.getClass();
-            java.util.List<Object[]> kids = new java.util.ArrayList<>();
-            if (k.isArray()) {
-                if (!k.getComponentType().isPrimitive()) { Object[] a = (Object[]) o; for (int i = 0; i < a.length; i++) if (a[i] != null) kids.add(new Object[] { a[i], "[]" }); }
-            } else {
-                for (Class<?> c = k; c != null && c != Object.class; c = c.getSuperclass()) {
-                    for (java.lang.reflect.Field f : c.getDeclaredFields()) {
-                        if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
-                        try { f.setAccessible(true); Object v = f.get(o); if (v != null) kids.add(new Object[] { v, c.getSimpleName() + "." + f.getName() }); }
-                        catch (Throwable e) { /* module-closed */ }
-                    }
-                }
-            }
-            for (Object[] kv : kids) {
-                Object v = kv[0];
-                if (v == target) {
-                    StringBuilder path = new StringBuilder(String.valueOf(kv[1]));
-                    for (Object p = o; p != null; p = seen.get(p)[0]) path.insert(0, seen.get(p)[1] + " > ");
-                    found.add(path.toString().replaceAll("( > \\[\\])+", "[]"));
-                    continue;
-                }
-                if (v instanceof String || v instanceof Number || v instanceof Class || v instanceof Thread || seen.containsKey(v)) continue;
-                seen.put(v, new Object[] { o, kv[1] });
-                q.add(v);
-            }
-        }
-        for (String f : found) out.append("\n   ").append(f);
-        return out.length() == 0 ? "no path from the game" : out.toString();
-    }
-
-    static void sizes(Object o, String path, StringBuilder sb, int depth) {
-        if (o instanceof JSONObject j) {
-            for (String k : j.keySet()) {
-                Object v = j.get(k); int n = String.valueOf(v).length();
-                if (n > 50_000) { sb.append(' ').append(path).append(k).append('=').append(n); if (depth < 3) sizes(v, path + k + ".", sb, depth + 1); }
-            }
-        } else if (o instanceof JSONArray a && a.length() > 0) {
-            sb.append(" [").append(a.length()).append(" items, first: ").append(String.valueOf(a.get(0)), 0, Math.min(150, String.valueOf(a.get(0)).length())).append(']');
-        }
     }
 
     static void seed(Game game, String who, int ocelots, int entered) throws InterruptedException {
@@ -242,9 +162,7 @@ public final class StormProbe {
         StringBuilder b = new StringBuilder();
         for (Player p : game.getRegisteredPlayers()) {
             Map<String, Integer> n = new java.util.TreeMap<>();
-            // every stacked copy counted, without making the copies (a stack's copies are its leader's twins)
-            for (Card c : forge.game.ChimeraStacks.leadersOnly(() -> p.getCardsIn(ZoneType.Battlefield)))
-                n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), c.getChimeraStackCount(), Integer::sum);
+            for (Card c : p.getCardsIn(ZoneType.Battlefield)) n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), 1, Integer::sum);
             b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
         }
         return b.toString();

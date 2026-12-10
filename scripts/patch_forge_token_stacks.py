@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Token stacks, EXPERIMENTAL and off by default (-Dchimera.stacks=true, or ChimeraStacks.setEnabled): identical plain
+"""NOT APPLIED IN ANY BUILD (owner, Dec 10: keep this engine work out of future builds). Kept for reference only;
+no build or proof script runs it (tests/test_forge_storm_speed.py checks that).
+
+Token stacks, EXPERIMENTAL and off by default (-Dchimera.stacks=true, or ChimeraStacks.setEnabled): identical plain
 tokens are kept as one card with a count (owner, Dec 10: "Can you work on the bigger fix for the engine?").
 Applied after patch_forge_storm_guard.py.
 

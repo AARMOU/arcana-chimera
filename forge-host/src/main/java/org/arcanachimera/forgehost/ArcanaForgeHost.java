@@ -138,7 +138,7 @@ public final class ArcanaForgeHost {
         long used = rt.totalMemory() - rt.freeMemory(), max = rt.maxMemory();
         boolean full = used > max / 100 * 97;
         memoryFullSince = full ? (memoryFullSince == 0 ? now : memoryFullSince) : 0;
-        int permanents = forge.game.ChimeraStacks.battlefieldSize(game);
+        int permanents = game.getCardsIn(ZoneType.Battlefield).size();
         boolean threadAlive = false;
         for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("Game-") && t.isAlive()) threadAlive = true; // Forge's game thread pool ("Game AI Eval" is not it)
         String board = String.format(java.util.Locale.US, "%,d permanents on the battlefield", permanents);
@@ -1571,9 +1571,6 @@ public final class ArcanaForgeHost {
         // most a seventh of the memory limit as history. Games with only AI players record nothing until a person acts.
         game.getUndoManager().setMode(forge.game.undo.UndoManager.Mode.OFF);
         forge.game.StormGuard.setAsker(this::stormWarning);   // Dec 9: the too-large warning (see stormWarning)
-        // Owner, Dec 10 ("the bigger fix for the engine"): token stacks, EXPERIMENTAL. On in Arcana's games (this test
-        // build); -Dchimera.stacks=false turns them off (the proofs of the engine without stacks do).
-        forge.game.ChimeraStacks.setEnabled(!"false".equals(System.getProperty("chimera.stacks")));
         game.AI_FLAT_MONTE_CARLO = aiStrength != AiStrength.OFF;
         // Owner, Nov 10: the app now gets more memory (less time cleaning it up), but Brutal keeps the phone-sized search it
         // has always had here; Forge would switch to its slower desktop search once the app has over 768 MB.
@@ -1972,8 +1969,7 @@ public final class ArcanaForgeHost {
         for (Player p : game.getRegisteredPlayers()) { // everyone who started: a player who lost stays, with hasLost
             String pid = playerId(p);
             for (ZoneType z : new ZoneType[]{ZoneType.Library, ZoneType.Hand, ZoneType.Battlefield, ZoneType.Graveyard, ZoneType.Exile, ZoneType.Command}) {
-                // a stack of identical tokens (ChimeraStacks) is sent as its leader with "stackCount"; size counts them all
-                Collection<Card> in = z == ZoneType.Battlefield ? forge.game.ChimeraStacks.leadersOnly(() -> p.getCardsIn(z)) : p.getCardsIn(z);
+                Collection<Card> in = p.getCardsIn(z);
                 boolean visible = z != ZoneType.Library && (z != ZoneType.Hand || p == viewer);
                 JSONArray ids = new JSONArray();
                 int shown = 0;
@@ -1983,7 +1979,7 @@ public final class ArcanaForgeHost {
                     if (z == ZoneType.Command && internalEffect(c)) continue;
                     ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); shown++;
                 }
-                int size = z == ZoneType.Command && visible ? shown : z == ZoneType.Battlefield ? p.getZone(z).size() : in.size();
+                int size = z == ZoneType.Command && visible ? shown : in.size();
                 zones.put(new JSONObject().put("zoneId", new JSONObject().put("zoneType", zoneName(z)).put("ownerId", pid))
                         .put("cardIds", ids).put("size", size).put("isVisible", visible).put("positions", JSONObject.NULL));
             }
@@ -2226,7 +2222,7 @@ public final class ArcanaForgeHost {
         JSONObject card = new JSONObject().put("id", cardId(c)).put("name", c.getName())
                 .put("manaCost", c.getManaCost() == null ? "" : c.getManaCost().getShortString()).put("manaValue", c.getCMC())
                 .put("typeLine", c.getType().toString()).put("cardTypes", types).put("subtypes", new JSONArray(new ArrayList<>(c.getType().getSubtypes())))
-                .put("colors", new JSONArray()).put("oracleText", text(c)).put("stackCount", c.getChimeraStackCount())
+                .put("colors", new JSONArray()).put("oracleText", text(c))
                 .put("power", c.isCreature() ? c.getNetPower() : JSONObject.NULL).put("toughness", c.isCreature() ? c.getNetToughness() : JSONObject.NULL)
                 .put("isTapped", c.isTapped()).put("hasSummoningSickness", c.hasSickness())
                 .put("controllerId", playerId(c.getController())).put("ownerId", playerId(c.getOwner()))
@@ -2308,8 +2304,6 @@ public final class ArcanaForgeHost {
                     : t.getName();
             counters.put(key, c.getCounters().count(t));
         }
-        // a stack of identical tokens (ChimeraStacks) shows how many it is, as a badge with the card's counters
-        if (c.getChimeraStackCount() > 1) counters.put("In stack", c.getChimeraStackCount());
         card.put("counters", counters);
         if (c.getAttachedTo() != null) card.put("attachedTo", cardId(c.getAttachedTo()));
         // Owner, Dec 5 ("it doesn't show attachments or anything on the combat screen"): what is on the card now,
@@ -2536,9 +2530,8 @@ public final class ArcanaForgeHost {
         try {
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (Player p : game.getPlayers())
-                // leaders only, each counted for its whole stack: the report must not make thousands of copies
-                for (forge.game.card.Card c : forge.game.ChimeraStacks.leadersOnly(() -> p.getCardsIn(ZoneType.Battlefield)))
-                    counts.merge(c.getName() + (c.isToken() ? " token" : ""), c.getChimeraStackCount(), Integer::sum);
+                for (forge.game.card.Card c : p.getCardsIn(ZoneType.Battlefield))
+                    counts.merge(c.getName() + (c.isToken() ? " token" : ""), 1, Integer::sum);
             StringBuilder top = new StringBuilder();
             counts.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(8)
                     .forEach(e -> top.append(top.length() == 0 ? "" : ", ").append(e.getKey()).append(" ×").append(e.getValue()));

@@ -77,14 +77,14 @@ def test_warning_offers_the_owners_choices_in_plain_words():
     assert "extends Error" in guard and "restoreLatest" in guard and "p.concede()" in guard
 
 
-def test_token_stacks_run_after_the_guard_and_the_proof_plays_10932_cats():
-    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
-        s = (ROOT / script).read_text()
-        assert s.index("patch_forge_storm_guard.py") < s.index("patch_forge_token_stacks.py") < s.index("mvn -B -q"), script
-    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
-    line = proof.split("Cat Token*=10932")[0].rsplit("timeout", 1)[1]
-    assert "-Xmx512m" in line and "-Dchimera.stacks=true" in line
-    assert "-Dstorm.expectWarnings=0" in proof.split("Cat Token*=10932")[1].split("\n")[1]
+def test_token_stacks_stay_out_of_every_build():
+    # Owner, Dec 10: the token-stacks engine work stays out of future builds
+    for path in list((ROOT / "scripts").glob("*.sh")) + list((ROOT / ".github/workflows").glob("*.yml")):
+        assert "patch_forge_token_stacks" not in path.read_text(), path
+    for path in (ROOT / "forge-host/src").rglob("*.java"):
+        s = path.read_text()
+        assert "ChimeraStacks" not in s and "getChimeraStack" not in s, path
+    assert "NOT APPLIED IN ANY BUILD" in (ROOT / "scripts/patch_forge_token_stacks.py").read_text()
 
 
 def test_storm_probe_fails_the_proof_when_an_expectation_is_missed():
@@ -92,19 +92,3 @@ def test_storm_probe_fails_the_proof_when_an_expectation_is_missed():
     for prop in ('"storm.expect"', '"storm.expectEnd"', '"storm.expectWarnings"'):
         assert prop in s
     assert "System.exit(fails.isEmpty() ? 0 : 1)" in s
-
-
-def test_token_stacks_are_off_by_default_and_safe_by_default():
-    s = (ROOT / "scripts/patch_forge_token_stacks.py").read_text()
-    assert 'Boolean.getBoolean(\\"chimera.stacks\\")' in s or "Boolean.getBoolean(\"chimera.stacks\")" in s
-    assert "ChimeraStacks.beforeChange(this)" in s       # a change to one card makes the stack's copies first
-    assert "chimeraUnpack" in s and "materialize(this)" in s   # any other read gets real cards
-    assert "Thread.currentThread() == chimeraThread" in s      # only the game thread makes copies
-    assert "ChimeraStacksTest" in s                            # rules tests with stacks on
-    assert "sys.exit(" in s and "expected {count} match(es)" in s
-
-
-def test_host_sends_a_stack_as_one_card_with_its_count():
-    s = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
-    assert '.put("stackCount", c.getChimeraStackCount())' in s
-    assert "p.getZone(z).size()" in s     # the zone size still counts every token
