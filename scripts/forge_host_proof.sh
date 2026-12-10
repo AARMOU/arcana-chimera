@@ -12,6 +12,7 @@ python3 "$(dirname "$0")/patch_forge_big_decks.py" "$FORGE"   # Dec 6: 10,000-ca
 python3 "$(dirname "$0")/patch_forge_lazy_library.py" "$FORGE"   # Dec 6: huge libraries load cards when needed
 python3 "$(dirname "$0")/patch_forge_storm_speed.py" "$FORGE"   # Dec 9: token/trigger storms (same game, faster)
 python3 "$(dirname "$0")/patch_forge_token_memory.py" "$FORGE"   # Dec 9: smaller tokens (same game)
+python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too-large warning
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -31,6 +32,11 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # Procession make 3,642 Cat tokens. Under the phone's 512 MB that must finish with exactly that board.
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expect='Cat Token*=3642' -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 6 2 12
+# Owner, Dec 9 (the too-large warning): seven Ocelot Prides pass this phone's limit; the first warning goes back (to the
+# last undo point, a few hundred permanents), the second calls the game: you win and the AI resigns.
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=back -Dstorm.choice2=call -Dstorm.expectWarnings=2 \
+  -Dstorm.expectEnd='"winnerId":"offline-you"' -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:
 # play several turns against three AIs, with undo (HugeDeckProof); then what stays in memory (BigDeckMemoryProbe).
 timeout 720s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \

@@ -54,3 +54,24 @@ def test_token_memory_patch_keeps_last_known_copies_sharing_and_views_in_order()
     assert "this instanceof forge.game.trigger.WrappedAbility" in s
     assert "CompactEnumMap" in s and "ClassValue" in s          # one shared enum table, not a copy per view
     assert "snapshot.putAll(obj.getProps())" in s               # net-play copy no longer needs an EnumMap
+
+
+def test_storm_guard_runs_last_and_the_proof_tries_go_back_and_call():
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_token_memory.py") < s.index("patch_forge_storm_guard.py") < s.index("mvn -B -q"), script
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dstorm.choice=back -Dstorm.choice2=call" in proof and "offline-you" in proof
+
+
+def test_warning_offers_the_owners_choices_in_plain_words():
+    s = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    body = s.split("private forge.game.StormGuard.Choice stormWarning(")[1].split("\n    }\n")[0]
+    assert "too large to calculate reliably and may crash" in body
+    assert "Go back to before it got this big" in body and "if (canGoBack)" in body
+    assert "Continue anyway: Forge may run out of memory" in body and "don't warn again this game" in body
+    assert "Call the game: it ends now." in body and "every other player resigns" in body
+    assert "people > 1" in body          # games with other people: no warning until their vote exists
+    assert "stormReport(" in body        # the automatic report, every time
+    guard = (ROOT / "scripts/patch_forge_storm_guard.py").read_text()
+    assert "extends Error" in guard and "restoreLatest" in guard and "p.concede()" in guard

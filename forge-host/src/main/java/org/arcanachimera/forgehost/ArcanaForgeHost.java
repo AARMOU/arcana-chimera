@@ -1570,6 +1570,7 @@ public final class ArcanaForgeHost {
         // of a person's priority prompts (its "Free" undo mode, set from Forge's preferences at every prompt) and keeps at
         // most a seventh of the memory limit as history. Games with only AI players record nothing until a person acts.
         game.getUndoManager().setMode(forge.game.undo.UndoManager.Mode.OFF);
+        forge.game.StormGuard.setAsker(this::stormWarning);   // Dec 9: the too-large warning (see stormWarning)
         game.AI_FLAT_MONTE_CARLO = aiStrength != AiStrength.OFF;
         // Owner, Nov 10: the app now gets more memory (less time cleaning it up), but Brutal keeps the phone-sized search it
         // has always had here; Forge would switch to its slower desktop search once the app has over 768 MB.
@@ -2478,6 +2479,74 @@ public final class ArcanaForgeHost {
      * Forge telling you something (the AI's choice of a creature type or color, a reveal): shown as a note, not an
      * error (owner, Nov 9: "Offline AI picked Bear" arrived as an error). Arcana shows LINK_NOTE messages plainly.
      */
+    /**
+     * Owner, Dec 9: "pop up with a warning stating that the current action is too large to be effectively calculated and
+     * will potentially crash the game". Forge's game thread waits here (StormGuard) when the battlefield passes what this
+     * phone's memory holds. Choices, as the owner set them: go back (the causing player decides; only when there is an
+     * undo point), continue (in warning wording, optionally without further warnings this game), or call the game (the
+     * player who caused it wins, everyone else resigns). Each warning writes a report to the diagnostic log.
+     * Games with other people: not yet (their vote comes with the online part); those keep the notes and the clean stop.
+     */
+    private forge.game.StormGuard.Choice stormWarning(Game game, int permanents, Player causer, boolean canGoBack) {
+        try {
+            PlayerControllerHuman you = humanController();
+            int people = 0;
+            for (Player p : game.getPlayers()) if (p.getController() instanceof PlayerControllerHuman) people++;
+            stormReport(game, permanents, causer, (people > 1 || you == null ? "not asked (game with other people)" : "asked")
+                    + "; undo: " + (canGoBack ? "can go back" : String.valueOf(game.getUndoManager().whyNot())));
+            if (you == null || people > 1) return null;
+            String who = causer == null ? "The player who caused it" : causer == you.getPlayer() ? "You" : causer.getName();
+            String board = String.format(java.util.Locale.US, "%,d", permanents);
+            List<String> labels = new ArrayList<>();
+            List<forge.game.StormGuard.Choice> choices = new ArrayList<>();
+            if (canGoBack) {
+                labels.add("Go back to before it got this big (your last priority before it)");
+                choices.add(forge.game.StormGuard.Choice.GO_BACK);
+            }
+            labels.add("⚠ Continue anyway: Forge may run out of memory and the game may end");
+            choices.add(forge.game.StormGuard.Choice.CONTINUE);
+            labels.add("⚠ Continue anyway, and don't warn again this game");
+            choices.add(forge.game.StormGuard.Choice.CONTINUE_QUIETLY);
+            labels.add("Call the game: it ends now. " + who + (who.equals("You") ? " win" : " wins")
+                    + ", and every other player resigns");
+            choices.add(forge.game.StormGuard.Choice.CALL_GAME);
+            JSONObject d = decisionBase("ChooseOptionDecision", "⚠ This action is too large to calculate reliably and may crash"
+                    + " the game (" + board + " permanents on the battlefield and growing).");
+            JSONArray options = new JSONArray();
+            for (String l : labels) options.put(l);
+            d.put("options", options).put("canCancel", false).put("chimeraStormWarning", true);
+            int i = ask(d, new java.util.HashMap<>()).optInt("optionIndex", -1);
+            forge.game.StormGuard.Choice c = i >= 0 && i < choices.size() ? choices.get(i) : forge.game.StormGuard.Choice.CONTINUE;
+            note("Storm warning: chose " + labels.get(choices.indexOf(c)));
+            return c;
+        } catch (Exception e) {
+            System.err.println("storm warning failed: " + e);
+            return null;
+        }
+    }
+
+    /** The automatic report: what was on the battlefield and what was resolving, into the diagnostic log. */
+    private void stormReport(Game game, int permanents, Player causer, String asked) {
+        try {
+            Map<String, Integer> counts = new java.util.TreeMap<>();
+            for (Player p : game.getPlayers())
+                for (forge.game.card.Card c : p.getCardsIn(ZoneType.Battlefield))
+                    counts.merge(c.getName() + (c.isToken() ? " token" : ""), 1, Integer::sum);
+            StringBuilder top = new StringBuilder();
+            counts.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(8)
+                    .forEach(e -> top.append(top.length() == 0 ? "" : ", ").append(e.getKey()).append(" ×").append(e.getValue()));
+            forge.game.spellability.SpellAbility sa = game.getStack().getResolvingAbility();
+            Runtime rt = Runtime.getRuntime();
+            String line = String.format(java.util.Locale.US, "Storm report: %,d permanents (%s); resolving: %s; caused by %s;"
+                            + " turn %d %s; memory %d of %d MB; %s",
+                    permanents, top, sa == null ? "nothing" : sa.getHostCard() == null ? sa.toString() : sa.getHostCard().getName(),
+                    causer == null ? "?" : causer.getName(), game.getPhaseHandler().getTurn(), game.getPhaseHandler().getPhase(),
+                    (rt.totalMemory() - rt.freeMemory()) >> 20, rt.maxMemory() >> 20, asked);
+            System.err.println(line);
+            note(line);
+        } catch (Exception e) { System.err.println("storm report failed: " + e); }
+    }
+
     private void note(String text) {
         try { sink.accept(new JSONObject().put("type", "error").put("code", "LINK_NOTE").put("message", plain(text))); }
         catch (Exception ignored) { }

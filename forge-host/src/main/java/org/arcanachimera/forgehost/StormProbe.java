@@ -19,6 +19,8 @@ import org.json.JSONObject;
  * hand the game back. Prints a fingerprint of the resulting board so a faster Forge can be checked for the same result.
  * Args: forge-gui folder, Ocelot Prides, tokens that entered this turn, minutes.
  * -Dstorm.ai=true: the AI seat gets the same board instead (AI decides everything), and the human just passes.
+ * The too-large warning (StormGuard): -Dstorm.choice / -Dstorm.choice2 answer the first / later ones with back, continue,
+ * quiet (continue without further warnings; the default) or call.
  */
 public final class StormProbe {
     public static void main(String[] args) throws Exception {
@@ -35,13 +37,13 @@ public final class StormProbe {
         new Thread(() -> { try { host.startGame(you, ai); } catch (Exception e) { e.printStackTrace(); } }, "storm-start").start();
         boolean seeded = false;
         long sent = 0, worst = 0, sinceSeed = 0;
-        int seedTurn = -1, prompts = 0, notes = 0;
+        int seedTurn = -1, prompts = 0, notes = 0, warnings = 0;
         String end = "time limit";
         while (System.nanoTime() < deadline) {
             JSONObject m = inbox.poll(5, TimeUnit.SECONDS);
             if (m == null) continue;
             String type = m.optString("type");
-            if (type.equals("gameOver")) { end = "game over"; break; }
+            if (type.equals("gameOver")) { end = "game over: " + m; break; }
             if (type.equals("error")) { notes++; System.out.println("STORM " + m.optString("code") + ": " + m.optString("message")); continue; }
             if (type.equals("mulliganDecision")) { host.handle(new JSONObject().put("type", "keepHand")); continue; }
             if (!type.equals("stateUpdate") || !m.optBoolean("interactive")) continue;
@@ -61,6 +63,22 @@ public final class StormProbe {
                 seed(host.gameForTest(), aiSide ? ArcanaForgeHost.AI_ID : ArcanaForgeHost.HUMAN_ID, ocelots, entered);
             }
             JSONObject decision = m.optJSONObject("pendingDecision"), send;
+            if (decision != null && decision.optBoolean("chimeraStormWarning")) {
+                warnings++;
+                String want = warnings == 1 ? System.getProperty("storm.choice", "quiet") : System.getProperty("storm.choice2", "quiet");
+                JSONArray opts = decision.getJSONArray("options");
+                int pick = -1;
+                for (int i = 0; i < opts.length(); i++) {
+                    String o = opts.getString(i).toLowerCase(java.util.Locale.ROOT);
+                    if (want.equals("back") && o.startsWith("go back") || want.equals("call") && o.startsWith("call")
+                            || want.equals("continue") && o.contains("continue anyway:") || want.equals("quiet") && o.contains("don't warn")) pick = i;
+                }
+                System.out.println("STORM WARNING " + warnings + ": " + decision.optString("prompt") + " " + opts + " -> " + want + " (" + pick + ")");
+                host.handle(new JSONObject().put("type", "submitAction").put("action", new JSONObject().put("type", "SubmitDecision")
+                        .put("playerId", ArcanaForgeHost.HUMAN_ID).put("response", new JSONObject().put("decisionId", decision.optString("id")).put("type", "OptionChosenResponse").put("optionIndex", pick))));
+                sent = System.nanoTime();
+                continue;
+            }
             if (decision != null) {
                 prompts++;
                 send = new JSONObject().put("type", "SubmitDecision").put("playerId", ArcanaForgeHost.HUMAN_ID).put("response", OneTurnProof.answer(decision));
