@@ -13,6 +13,7 @@ python3 "$(dirname "$0")/patch_forge_lazy_library.py" "$FORGE"   # Dec 6: huge l
 python3 "$(dirname "$0")/patch_forge_storm_speed.py" "$FORGE"   # Dec 9: token/trigger storms (same game, faster)
 python3 "$(dirname "$0")/patch_forge_token_memory.py" "$FORGE"   # Dec 9: smaller tokens (same game)
 python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too-large warning
+python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # Dec 10: token stacks (experimental, off by default)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -30,13 +31,18 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.LongGamesProbe "$FORGE/forge-gui/" 3 30
 # Owner, Dec 9 (Build 154 froze 46 min): six Ocelot Pride end-step triggers with the city's blessing and Anointed
 # Procession make 3,642 Cat tokens. Under the phone's 512 MB that must finish with exactly that board.
-timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expect='Cat Token*=3642' -cp "$OUT/classes:$CP" \
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dchimera.stacks=false -Dstorm.expect='Cat Token*=3642' -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 6 2 12
 # Owner, Dec 9 (the too-large warning): seven Ocelot Prides pass this phone's limit; the first warning goes back (to the
 # last undo point, a few hundred permanents), the second calls the game: you win and the AI resigns.
-timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=back -Dstorm.choice2=call -Dstorm.expectWarnings=2 \
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dchimera.stacks=false -Dstorm.choice=back -Dstorm.choice2=call -Dstorm.expectWarnings=2 \
   -Dstorm.expectEnd='"winnerId":"offline-you"' -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
+# Owner, Dec 10 (token stacks, experimental; on in Arcana's games, off in the two runs above): seven Ocelot Prides make 10,932 Cats; with
+# identical plain tokens kept as one card with a count, that end step must finish under 512 MB with exactly that
+# board and no warning (without stacks it runs out of memory near 6,600).
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dchimera.stacks=true -Dstorm.expect='Cat Token*=10932' \
+  -Dstorm.expectWarnings=0 -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:
 # play several turns against three AIs, with undo (HugeDeckProof); then what stays in memory (BigDeckMemoryProbe).
 timeout 720s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
