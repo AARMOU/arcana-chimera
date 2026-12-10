@@ -40,3 +40,17 @@ def test_host_says_forge_is_still_working_and_reports_a_dead_game():
     assert 'startsWith("Game-")' in body             # the game thread itself, not "Game AI Eval"
     assert 'note("Forge is still working' in body    # shown plainly, like other notes (LINK_NOTE)
     assert '"FORGE_HOST"' in body and '"Low memory"' in body   # error, and ForgeRemote starts the next game fresh
+
+
+def test_token_memory_patch_runs_right_after_the_speed_patch():
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_storm_speed.py") < s.index("patch_forge_token_memory.py") < s.index("mvn -B -q"), script
+
+
+def test_token_memory_patch_keeps_last_known_copies_sharing_and_views_in_order():
+    s = (ROOT / "scripts/patch_forge_token_memory.py").read_text()
+    assert "clone.replacing = replacing;" in s                 # a last-known copy still shares replacing objects
+    assert "this instanceof forge.game.trigger.WrappedAbility" in s
+    assert "CompactEnumMap" in s and "ClassValue" in s          # one shared enum table, not a copy per view
+    assert "snapshot.putAll(obj.getProps())" in s               # net-play copy no longer needs an EnumMap
