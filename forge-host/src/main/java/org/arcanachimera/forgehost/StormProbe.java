@@ -57,7 +57,8 @@ public final class StormProbe {
                 sinceSeed += waited; worst = Math.max(worst, waited);
                 System.out.println("STORM turn " + turn + " " + s.optString("currentStep") + " · waited " + waited + " ms"
                         + (m.has("engineTimingsMs") ? " · stages " + m.getJSONObject("engineTimingsMs") : ""));
-                boolean done = aiSide ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);
+                // storm.fullRound: play on through the AI's next turn too (it decides attacks against the whole storm)
+                boolean done = aiSide || Boolean.getBoolean("storm.fullRound") ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);
                 if (done) { end = "storm resolved"; break; }
             }
             if (!seeded && turn >= 3 && s.optString("currentStep").contains("MAIN") && (aiSide ? !mine : mine)) {
@@ -119,9 +120,10 @@ public final class StormProbe {
         // what the proof expects (forge_host_proof.sh): the board, how many warnings, how the game ended
         List<String> fails = new ArrayList<>();
         String wantBoard = System.getProperty("storm.expect"), wantEnd = System.getProperty("storm.expectEnd");
-        Integer wantWarnings = Integer.getInteger("storm.expectWarnings");
+        Integer wantWarnings = Integer.getInteger("storm.expectWarnings"), maxWait = Integer.getInteger("storm.expectMaxWaitMs");
         if (wantBoard != null && (fp[0] == null || !fp[0].contains(wantBoard))) fails.add("board without " + wantBoard);
         if (wantBoard != null && !end.equals("storm resolved")) fails.add("the storm did not resolve (" + end + ")");
+        if (maxWait != null && worst > maxWait) fails.add("waited " + worst + " ms at most once, expected at most " + maxWait);
         if (wantWarnings != null && warnings != wantWarnings) fails.add(warnings + " warning(s), expected " + wantWarnings);
         if (wantEnd != null && !end.contains(wantEnd)) fails.add("ended '" + end.substring(0, Math.min(200, end.length())) + "', expected " + wantEnd);
         System.out.println("STORM CHECK " + (fails.isEmpty() ? "PASS" : "FAIL: " + String.join("; ", fails)));
@@ -138,6 +140,11 @@ public final class StormProbe {
             put(game, p, "Panharmonicon");
             // more cards for the storm, ";"-separated (the proof adds Prosperous Innkeeper: a life trigger per token)
             for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());
+            for (Player o : game.getPlayers()) if (o != p)   // cards for the other side, "Name*N;..." (an AI army that might attack)
+                for (String x : System.getProperty("storm.aiExtra", "").split(";")) if (!x.isBlank()) {
+                    String[] nm = x.trim().split("\\*");
+                    for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) put(game, o, nm[0]);
+                }
             for (int i = 0; i < 8; i++) put(game, p, "Plains");
             forge.item.PaperToken cat = forge.model.FModel.getMagicDb().getAllTokens().getToken("w_1_1_cat");
             for (int i = 0; i < entered; i++) {

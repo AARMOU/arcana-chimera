@@ -112,3 +112,22 @@ def test_trigger_batching_only_combines_plain_triggers_after_twenty():
     assert "isWaitingSimultaneous" in s                                          # only onto one still waiting
     assert "CHECK_LOOKUP" in s and "chimera.checkLookup" in s                    # the old lookup stays, for checking
     assert "ChimeraStacks" not in s and "ChimeraCount" not in s                  # nothing from the stacks experiment
+
+
+def test_ai_combat_speed_runs_after_trigger_batching_and_the_proof_plays_the_ai_turn():
+    # Owner, Dec 11 diagnostics: 16+ minutes of "Forge is still working" at the AI's turn after an Innkeeper storm
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_trigger_batching.py") < s.index("patch_forge_ai_combat_speed.py") < s.index("mvn -B -q"), script
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dstorm.fullRound=true" in proof and "Grizzly Bears*30" in proof and "-Dstorm.expectMaxWaitMs=" in proof
+    assert "-Dchimera.checkStatics=true" in proof
+
+
+def test_ai_combat_speed_reuses_static_sources_only_while_the_heuristics_decide():
+    s = (ROOT / "scripts/patch_forge_ai_combat_speed.py").read_text()
+    assert "sys.exit(" in s and "expected {count} match(es)" in s
+    assert "StaticAbilitySources.begin(game)" in s and "StaticAbilitySources.end(game)" in s
+    assert "refineAttackWithFlatMonteCarlo(attacker, combat);   // rollouts change the game: outside the scope" in s
+    assert "chimera.checkStatics" in s and "went stale" in s
+    assert "AITimeoutTracker.check();   // Chimera, Dec 11" in s

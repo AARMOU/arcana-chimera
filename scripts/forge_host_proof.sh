@@ -14,6 +14,7 @@ python3 "$(dirname "$0")/patch_forge_storm_speed.py" "$FORGE"   # Dec 9: token/t
 python3 "$(dirname "$0")/patch_forge_token_memory.py" "$FORGE"   # Dec 9: smaller tokens (same game)
 python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too-large warning
 python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: combined triggers, fast entered-this-turn lookup
+python3 "$(dirname "$0")/patch_forge_ai_combat_speed.py" "$FORGE"   # Dec 11: AI combat decisions on huge boards
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -37,6 +38,12 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expect='Cat Token*=3
 # that a draw past 999 stack objects; with combined triggers it resolves, with the same life as one at a time.
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra='Prosperous Innkeeper' -Dstorm.expectWarnings=0 \
   -Dstorm.expect='Human life 2445 ' -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 5 2 12
+# Owner, Dec 11: the AI's next turn against that storm (30 attackers vs 1,212 Cats) took 2 minutes, 16+ in a real
+# 4-player game; with patch_forge_ai_combat_speed.py its attack decision takes seconds
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra='Prosperous Innkeeper' -Dstorm.fullRound=true \
+  -Dstorm.aiExtra='Grizzly Bears*30;Forest*8' -Dstorm.expectWarnings=0 -Dstorm.expect='Human life 2445 ' \
+  -Dstorm.expectMaxWaitMs=45000 -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 5 2 12
 # Owner, Dec 9 (the too-large warning): seven Ocelot Prides pass this phone's limit; the first warning goes back (to the
 # last undo point, a few hundred permanents), the second calls the game: you win and the AI resigns.
