@@ -113,6 +113,9 @@ public final class StormProbe {
         }
         System.out.println("STORM RESULT " + end + " · after seed " + sinceSeed + " ms · longest wait " + worst + " ms · prompts " + prompts);
         System.out.println("STORM BOARD " + fp[0]);
+        try {   // how many identical triggers waited as one (patch_forge_trigger_batching.py)
+            System.out.println("STORM COMBINED " + Class.forName("forge.game.trigger.TriggerBatching").getField("combined").get(null));
+        } catch (Throwable ignored) { }
         // what the proof expects (forge_host_proof.sh): the board, how many warnings, how the game ended
         List<String> fails = new ArrayList<>();
         String wantBoard = System.getProperty("storm.expect"), wantEnd = System.getProperty("storm.expectEnd");
@@ -133,6 +136,8 @@ public final class StormProbe {
             for (int i = 0; i < ocelots; i++) put(game, p, "Ocelot Pride");
             put(game, p, "Anointed Procession");
             put(game, p, "Panharmonicon");
+            // more cards for the storm, ";"-separated (the proof adds Prosperous Innkeeper: a life trigger per token)
+            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());
             for (int i = 0; i < 8; i++) put(game, p, "Plains");
             forge.item.PaperToken cat = forge.model.FModel.getMagicDb().getAllTokens().getToken("w_1_1_cat");
             for (int i = 0; i < entered; i++) {
@@ -163,7 +168,7 @@ public final class StormProbe {
         for (Player p : game.getRegisteredPlayers()) {
             Map<String, Integer> n = new java.util.TreeMap<>();
             for (Card c : p.getCardsIn(ZoneType.Battlefield)) n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), 1, Integer::sum);
-            b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
+            b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" permanents ").append(p.getZone(ZoneType.Battlefield).size()).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
         }
         return b.toString();
     }

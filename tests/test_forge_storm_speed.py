@@ -92,3 +92,23 @@ def test_storm_probe_fails_the_proof_when_an_expectation_is_missed():
     for prop in ('"storm.expect"', '"storm.expectEnd"', '"storm.expectWarnings"'):
         assert prop in s
     assert "System.exit(fails.isEmpty() ? 0 : 1)" in s
+
+
+def test_trigger_batching_runs_after_the_storm_guard_and_the_proof_plays_innkeeper():
+    # Owner, Dec 10: the real token deck (Innkeeper) drew at 999 stack objects and took minutes a turn
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_storm_guard.py") < s.index("patch_forge_trigger_batching.py") < s.index("mvn -B -q"), script
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dstorm.extra='Prosperous Innkeeper'" in proof and "Human life 2445 " in proof
+
+
+def test_trigger_batching_only_combines_plain_triggers_after_twenty():
+    s = (ROOT / "scripts/patch_forge_trigger_batching.py").read_text()
+    assert "sys.exit(" in s and "expected {count} match(es)" in s
+    assert 'Integer.getInteger(\\"chimera.combineAfter\\", 20)' in s or 'Integer.getInteger("chimera.combineAfter", 20)' in s
+    assert "decider == null && isMandatory && !regtrig.isStatic()" in s           # optional / choice triggers never wait as one
+    assert "OptionalDecider" in s and "usesTargeting()" in s and "UnlessCost" in s
+    assert "isWaitingSimultaneous" in s                                          # only onto one still waiting
+    assert "CHECK_LOOKUP" in s and "chimera.checkLookup" in s                    # the old lookup stays, for checking
+    assert "ChimeraStacks" not in s and "ChimeraCount" not in s                  # nothing from the stacks experiment

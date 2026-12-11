@@ -13,6 +13,7 @@ python3 "$(dirname "$0")/patch_forge_lazy_library.py" "$FORGE"   # Dec 6: huge l
 python3 "$(dirname "$0")/patch_forge_storm_speed.py" "$FORGE"   # Dec 9: token/trigger storms (same game, faster)
 python3 "$(dirname "$0")/patch_forge_token_memory.py" "$FORGE"   # Dec 9: smaller tokens (same game)
 python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too-large warning
+python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: combined triggers, fast entered-this-turn lookup
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -32,6 +33,11 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # Procession make 3,642 Cat tokens. Under the phone's 512 MB that must finish with exactly that board.
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expect='Cat Token*=3642' -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 6 2 12
+# Owner, Dec 10 (the real token deck): Prosperous Innkeeper too, so every Cat is two "gain 1 life" triggers. Forge called
+# that a draw past 999 stack objects; with combined triggers it resolves, with the same life as one at a time.
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra='Prosperous Innkeeper' -Dstorm.expectWarnings=0 \
+  -Dstorm.expect='Human life 2445 ' -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 5 2 12
 # Owner, Dec 9 (the too-large warning): seven Ocelot Prides pass this phone's limit; the first warning goes back (to the
 # last undo point, a few hundred permanents), the second calls the game: you win and the AI resigns.
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=back -Dstorm.choice2=call -Dstorm.expectWarnings=2 \

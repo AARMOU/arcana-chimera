@@ -36,6 +36,7 @@ python3 "$(dirname "$0")/patch_forge_lazy_library.py" "$FORGE"   # Dec 6: huge l
 python3 "$(dirname "$0")/patch_forge_storm_speed.py" "$FORGE"   # Dec 9: token/trigger storms (same game, faster)
 python3 "$(dirname "$0")/patch_forge_token_memory.py" "$FORGE"   # Dec 9: smaller tokens (same game)
 python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too-large warning
+python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: combined triggers, fast entered-this-turn lookup
 
 echo "== Forge libraries"
 LIBS="$WORK/forge-libs"; rm -rf "$LIBS"; mkdir -p "$LIBS"
