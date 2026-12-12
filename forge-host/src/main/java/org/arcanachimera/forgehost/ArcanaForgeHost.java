@@ -442,15 +442,25 @@ public final class ArcanaForgeHost {
 
     /** Starts a one-on-one game: you against Forge's AI. Decks are card name → count. */
     public void startGame(Map<String, Integer> yourDeck, Map<String, Integer> aiDeck) throws Exception {
+        startGame(yourDeck, aiDeck, 1);
+    }
+
+    /** Test-only with ais > 1: you against that many Forge AIs, each with aiDeck (a four-player table is 3). */
+    public void startGame(Map<String, Integer> yourDeck, Map<String, Integer> aiDeck, int ais) throws Exception {
         RegisteredPlayer you = new RegisteredPlayer(deck("You", yourDeck));
         you.setPlayer(GamePlayerUtil.getGuiPlayer());
-        RegisteredPlayer ai = new RegisteredPlayer(deck("AI", aiDeck));
-        ai.setPlayer(GamePlayerUtil.createAiPlayer("Forge AI", 0));
-        List<RegisteredPlayer> players = new ArrayList<>(java.util.Arrays.asList(you, ai));
+        List<RegisteredPlayer> players = new ArrayList<>(java.util.Arrays.asList(you));
+        JSONArray seen = new JSONArray().put(new JSONObject().put("playerId", HUMAN_ID).put("isYou", true));
+        if (ais > 1) seatIds.put(you, HUMAN_ID);
+        for (int i = 1; i <= ais; i++) {
+            RegisteredPlayer ai = new RegisteredPlayer(deck("AI", aiDeck));
+            ai.setPlayer(GamePlayerUtil.createAiPlayer(i == 1 ? "Forge AI" : "Forge AI " + i, i - 1));
+            if (ais > 1) seatIds.put(ai, seatId(i));
+            players.add(ai);
+            seen.put(new JSONObject().put("playerId", seatId(i)).put("isYou", false));
+        }
         match = GuiBase.getInterface().hostMatch();
-        sink.accept(new JSONObject().put("type", "gameStarted").put("players", new JSONArray()
-                .put(new JSONObject().put("playerId", HUMAN_ID).put("isYou", true))
-                .put(new JSONObject().put("playerId", AI_ID).put("isYou", false))));
+        sink.accept(new JSONObject().put("type", "gameStarted").put("players", seen));
         applyStartBoard(match);
         match.startMatch(rules(commanderRulesForTest), null, players, you, guiGame());
     }
@@ -1913,7 +1923,9 @@ public final class ArcanaForgeHost {
                     .put("ai", aiStrength.name())
                     // Owner, Dec 6 ("undo is pretty hit and miss"): undo's state at every stop, for the diagnostic log only
                     // (no UI): how many steps can be taken back, or Forge's reason it can't ("randomness used", ...).
-                    .put("undo", undoNote(game, you)));
+                    .put("undo", undoNote(game, you))
+                    // Owner, Dec 12: did tokens stack, and if not, why (stacks test branch; on bigger boards only)
+                    .put("stacks", forge.game.ChimeraStacks.battlefieldSize(game) >= 100 ? forge.game.ChimeraStacks.summary(game) : null));
             lastPlayerActionAt = 0;
         }
         // Forge's game thread can ask a question while this table was being built (it was checked for one many
@@ -2645,10 +2657,10 @@ public final class ArcanaForgeHost {
             forge.game.spellability.SpellAbility sa = game.getStack().getResolvingAbility();
             Runtime rt = Runtime.getRuntime();
             String line = String.format(java.util.Locale.US, "Storm report: %,d permanents (%s); resolving: %s; caused by %s;"
-                            + " turn %d %s; memory %d of %d MB; %s",
+                            + " turn %d %s; memory %d of %d MB; %s; stacks: %s",
                     permanents, top, sa == null ? "nothing" : sa.getHostCard() == null ? sa.toString() : sa.getHostCard().getName(),
                     causer == null ? "?" : causer.getName(), game.getPhaseHandler().getTurn(), game.getPhaseHandler().getPhase(),
-                    (rt.totalMemory() - rt.freeMemory()) >> 20, rt.maxMemory() >> 20, asked);
+                    (rt.totalMemory() - rt.freeMemory()) >> 20, rt.maxMemory() >> 20, asked, forge.game.ChimeraStacks.summary(game));
             System.err.println(line);
             note(line);
         } catch (Exception e) { System.err.println("storm report failed: " + e); }

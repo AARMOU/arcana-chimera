@@ -82,9 +82,13 @@ def test_token_stacks_only_on_the_stacks_test_branch():
     # with stacks, from its own branch (claude/token-stacks-test-*); the normal branch keeps the guard that forbids it.
     for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
         s = (ROOT / script).read_text()
-        assert s.index("patch_forge_ai_combat_speed.py") < s.index("patch_forge_token_stacks.py") < s.index("mvn -B -q"), script
+        assert s.index("patch_forge_ai_board_speed.py") < s.index("patch_forge_token_stacks.py") < s.index("mvn -B -q"), script
     host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
     assert 'ChimeraStacks.setEnabled(!"false".equals(System.getProperty("chimera.stacks")))' in host
+    # Owner, Dec 12: the diagnostics say whether tokens stacked, and why not
+    assert '.put("stacks", ' in host and "stacks: %s" in host and "ChimeraStacks.summary(game)" in host
+    patch = (ROOT / "scripts/patch_forge_token_stacks.py").read_text()
+    assert "NOT_STACKED" in patch and "watched by " in patch
 
 
 def test_storm_probe_fails_the_proof_when_an_expectation_is_missed():
@@ -142,3 +146,17 @@ def test_identical_tokens_are_priced_once_and_the_proof_plays_a_treasure_board()
     assert "beginPricing" in ai and "reused mana sources went stale" in ai
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "c_a_treasure_sac*300;c_a_food_sac*300" in proof and "-Dchimera.checkKinds=true" in proof
+
+
+def test_ai_board_speed_runs_after_ai_combat_speed_and_the_proof_plays_a_four_player_round():
+    # Owner, Dec 12 diagnostics: AI turns of 10-53 s on a four-player board of about 300 permanents
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_ai_combat_speed.py") < s.index("patch_forge_ai_board_speed.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_ai_board_speed.py").read_text()
+    assert "sys.exit(" in patch and "chimera.checkTraits" in patch and "went stale" in patch
+    assert "StaticAbilitySources.holders(" in patch and "cardsWithReplacements" in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert proof.count("-Dstorm.ais=3") >= 2 and "-Dchimera.checkTraits=true" in proof
+    probe = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StormProbe.java").read_text()
+    assert 'Integer.getInteger("storm.ais", 1)' in probe

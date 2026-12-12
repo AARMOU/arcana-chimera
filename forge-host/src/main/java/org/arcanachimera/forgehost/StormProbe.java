@@ -36,7 +36,7 @@ public final class StormProbe {
         ArcanaForgeHost.initForge(args[0], host);
         Map<String, Integer> you = new LinkedHashMap<>(); you.put("Plains", 60);
         Map<String, Integer> ai = new LinkedHashMap<>(); ai.put("Plains", 60);
-        new Thread(() -> { try { host.startGame(you, ai); } catch (Exception e) { e.printStackTrace(); } }, "storm-start").start();
+        new Thread(() -> { try { host.startGame(you, ai, Integer.getInteger("storm.ais", 1)); } catch (Exception e) { e.printStackTrace(); } }, "storm-start").start();
         if (Integer.getInteger("storm.census", 0) > 0) census(host, Integer.getInteger("storm.census"));   // dev: who holds the cards
         if (System.getProperty("storm.sample") != null) sampler(System.getProperty("storm.sample"));   // dev: where the game thread spends time
         boolean seeded = false;
@@ -119,6 +119,7 @@ public final class StormProbe {
             Class<?> k = Class.forName("forge.game.ChimeraStacks");
             System.out.println("STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " combined " + Class.forName("forge.game.trigger.TriggerBatching").getField("combined").get(null));
             ((Map<?, ?>) k.getField("MATERIALIZED").get(null)).forEach((x, y) -> System.out.println("STACKS unpacked " + y + "x by " + x));
+            System.out.println("STACKS summary " + k.getMethod("summary", Game.class).invoke(null, g));
             ((Map<?, ?>) k.getField("NOT_PLAIN").get(null)).forEach((x, y) -> System.out.println("STACKS not plain " + y + "x: " + x));
         } catch (Throwable ignored) { }
         // what the proof expects (forge_host_proof.sh): the board, how many warnings, how the game ended
