@@ -36,7 +36,7 @@ public final class StormProbe {
         ArcanaForgeHost.initForge(args[0], host);
         Map<String, Integer> you = new LinkedHashMap<>(); you.put("Plains", 60);
         Map<String, Integer> ai = new LinkedHashMap<>(); ai.put("Plains", 60);
-        new Thread(() -> { try { host.startGame(you, ai); } catch (Exception e) { e.printStackTrace(); } }, "storm-start").start();
+        new Thread(() -> { try { host.startGame(you, ai, Integer.getInteger("storm.ais", 1)); } catch (Exception e) { e.printStackTrace(); } }, "storm-start").start();
         boolean seeded = false;
         long sent = 0, worst = 0, sinceSeed = 0;
         int seedTurn = -1, prompts = 0, notes = 0, warnings = 0;

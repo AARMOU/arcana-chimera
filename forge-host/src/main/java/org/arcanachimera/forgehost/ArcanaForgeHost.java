@@ -439,15 +439,25 @@ public final class ArcanaForgeHost {
 
     /** Starts a one-on-one game: you against Forge's AI. Decks are card name → count. */
     public void startGame(Map<String, Integer> yourDeck, Map<String, Integer> aiDeck) throws Exception {
+        startGame(yourDeck, aiDeck, 1);
+    }
+
+    /** Test-only with ais > 1: you against that many Forge AIs, each with aiDeck (a four-player table is 3). */
+    public void startGame(Map<String, Integer> yourDeck, Map<String, Integer> aiDeck, int ais) throws Exception {
         RegisteredPlayer you = new RegisteredPlayer(deck("You", yourDeck));
         you.setPlayer(GamePlayerUtil.getGuiPlayer());
-        RegisteredPlayer ai = new RegisteredPlayer(deck("AI", aiDeck));
-        ai.setPlayer(GamePlayerUtil.createAiPlayer("Forge AI", 0));
-        List<RegisteredPlayer> players = new ArrayList<>(java.util.Arrays.asList(you, ai));
+        List<RegisteredPlayer> players = new ArrayList<>(java.util.Arrays.asList(you));
+        JSONArray seen = new JSONArray().put(new JSONObject().put("playerId", HUMAN_ID).put("isYou", true));
+        if (ais > 1) seatIds.put(you, HUMAN_ID);
+        for (int i = 1; i <= ais; i++) {
+            RegisteredPlayer ai = new RegisteredPlayer(deck("AI", aiDeck));
+            ai.setPlayer(GamePlayerUtil.createAiPlayer(i == 1 ? "Forge AI" : "Forge AI " + i, i - 1));
+            if (ais > 1) seatIds.put(ai, seatId(i));
+            players.add(ai);
+            seen.put(new JSONObject().put("playerId", seatId(i)).put("isYou", false));
+        }
         match = GuiBase.getInterface().hostMatch();
-        sink.accept(new JSONObject().put("type", "gameStarted").put("players", new JSONArray()
-                .put(new JSONObject().put("playerId", HUMAN_ID).put("isYou", true))
-                .put(new JSONObject().put("playerId", AI_ID).put("isYou", false))));
+        sink.accept(new JSONObject().put("type", "gameStarted").put("players", seen));
         applyStartBoard(match);
         match.startMatch(rules(commanderRulesForTest), null, players, you, guiGame());
     }
@@ -1613,6 +1623,8 @@ public final class ArcanaForgeHost {
         if (aiTuned == game) return;
         aiTuned = game;
         game.AI_TIMEOUT = Math.max(1, Math.min(game.AI_TIMEOUT, aiTimeoutSeconds)); // copies for rollouts inherit it
+        if (Integer.getInteger("chimera.aiTimeout") != null) game.AI_TIMEOUT = Integer.getInteger("chimera.aiTimeout");   // dev: side-by-side runs without clock-dependent AI
+        if (Boolean.getBoolean("chimera.noMonteCarlo")) { game.AI_FLAT_MONTE_CARLO = false; game.AI_FLAT_MONTE_CARLO_MAX = false; game.AI_FLAT_MONTE_CARLO_LITE = false; }   // dev: no simulated rollouts (their randomness differs)
         // Owner, Nov 23: undo is back ("take back a play if I pay for mana"). Forge records a copy of the game before each
         // of a person's priority prompts (its "Free" undo mode, set from Forge's preferences at every prompt) and keeps at
         // most a seventh of the memory limit as history. Games with only AI players record nothing until a person acts.

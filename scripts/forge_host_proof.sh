@@ -15,6 +15,7 @@ python3 "$(dirname "$0")/patch_forge_token_memory.py" "$FORGE"   # Dec 9: smalle
 python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too-large warning
 python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: combined triggers, fast entered-this-turn lookup
 python3 "$(dirname "$0")/patch_forge_ai_combat_speed.py" "$FORGE"   # Dec 11: AI combat decisions on huge boards
+python3 "$(dirname "$0")/patch_forge_ai_board_speed.py" "$FORGE"   # Dec 12: AI turns on big boards (4 players, 250 Cats)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -45,6 +46,17 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra='Prosperous In
   -Dstorm.aiExtra='Grizzly Bears*30;Forest*8' -Dstorm.expectWarnings=0 -Dstorm.expect='Human life 2445 ' \
   -Dstorm.expectMaxWaitMs=45000 -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 5 2 12
+# Owner, Dec 12 (four players, 250 of your Cats on a 300-permanent board): every AI turn took 10-53 s. A round of three
+# AI turns against 250 Cats took 39 s here before patch_forge_ai_board_speed.py, 18 s after; then the same round with
+# every reused list checked against a fresh one (the AI decides on a fixed clock there, so both runs see the same game)
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.ais=3 -Dstorm.fullRound=true "-Dstorm.tokens=w_1_1_cat*250" \
+  "-Dstorm.aiExtra=Carnage Tyrant;Earthshaker Dreadmaw;Etali, Primal Conqueror;Grizzly Bears*6;Forest*10" \
+  -Dstorm.expect='Cat Token*=250' -Dstorm.expectMaxWaitMs=30000 -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 12
+timeout 1500s java -Xmx512m -Djava.awt.headless=true -Dstorm.ais=3 -Dstorm.fullRound=true "-Dstorm.tokens=w_1_1_cat*250" \
+  "-Dstorm.aiExtra=Carnage Tyrant;Earthshaker Dreadmaw;Etali, Primal Conqueror;Grizzly Bears*6;Forest*10" \
+  -Dstorm.expect='Cat Token*=250' -Dchimera.checkStatics=true -Dchimera.checkTraits=true -Dchimera.aiTimeout=100000 \
+  -Dchimera.noMonteCarlo=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 22
 # Owner, Dec 11 (Rocco: 400 Treasures and Food, 90+ s per update): identical tokens are priced once per kind and mana
 # sources once per board. 600 tokens: about 45 s per update before; the check mode compares every reuse at 200+200
 timeout 900s java -Xmx512m -Djava.awt.headless=true "-Dstorm.tokens=c_a_treasure_sac*300;c_a_food_sac*300" \
