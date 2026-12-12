@@ -138,7 +138,8 @@ public final class ArcanaForgeHost {
         long used = rt.totalMemory() - rt.freeMemory(), max = rt.maxMemory();
         boolean full = used > max / 100 * 97;
         memoryFullSince = full ? (memoryFullSince == 0 ? now : memoryFullSince) : 0;
-        int permanents = game.getCardsIn(ZoneType.Battlefield).size();
+        int permanents = 0;   // zone sizes: every card, without reading the cards themselves
+        for (Player p : game.getPlayers()) permanents += p.getZone(ZoneType.Battlefield).size();
         boolean threadAlive = false;
         for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("Game-") && t.isAlive()) threadAlive = true; // Forge's game thread pool ("Game AI Eval" is not it)
         String board = String.format(java.util.Locale.US, "%,d permanents on the battlefield", permanents);
@@ -414,6 +415,8 @@ public final class ArcanaForgeHost {
     }
 
     public static synchronized void initForge(String assetsDir, ArcanaForgeHost owner) {
+        // Token-stacks test build (owner, Dec 11: "A", a separate APK): stacks on unless -Dchimera.stacks=false
+        forge.game.ChimeraStacks.setEnabled(!"false".equals(System.getProperty("chimera.stacks")));
         current = owner;
         if (forgeLoaded) return;
         // Forge keeps prefs/caches under user.home; Android has no usable home folder, so use the app's own storage.
@@ -733,6 +736,14 @@ public final class ArcanaForgeHost {
     }
 
     /** JSONObject keys on both desktop org.json and Android (Android's JSONObject has only keys()). */
+    /** Dev, side-by-side runs (-Dchimera.canonicalOrder=true): declare in an order that doesn't depend on card ids. */
+    private static List<String> devCanonical(List<String> ids, Map<String, ?> entities) {
+        if (Boolean.getBoolean("chimera.canonicalOrder")) {
+            ids.sort(java.util.Comparator.comparing(id -> entities.get(id) instanceof Card c ? c.getName() + "|" + c.isTapped() + "|" + c.getNetPower() : String.valueOf(entities.get(id))));
+        }
+        return ids;
+    }
+
     private static List<String> keys(JSONObject o) {
         List<String> out = new ArrayList<>();
         for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) out.add(it.next());
@@ -1566,6 +1577,8 @@ public final class ArcanaForgeHost {
         if (aiTuned == game) return;
         aiTuned = game;
         game.AI_TIMEOUT = Math.max(1, Math.min(game.AI_TIMEOUT, aiTimeoutSeconds)); // copies for rollouts inherit it
+        if (Integer.getInteger("chimera.aiTimeout") != null) game.AI_TIMEOUT = Integer.getInteger("chimera.aiTimeout");   // dev: side-by-side runs without clock-dependent AI
+        if (Boolean.getBoolean("chimera.noMonteCarlo")) { game.AI_FLAT_MONTE_CARLO = false; game.AI_FLAT_MONTE_CARLO_MAX = false; game.AI_FLAT_MONTE_CARLO_LITE = false; }   // dev: no simulated rollouts (their randomness differs)
         // Owner, Nov 23: undo is back ("take back a play if I pay for mana"). Forge records a copy of the game before each
         // of a person's priority prompts (its "Free" undo mode, set from Forge's preferences at every prompt) and keeps at
         // most a seventh of the memory limit as history. Games with only AI players record nothing until a person acts.
@@ -1581,6 +1594,20 @@ public final class ArcanaForgeHost {
     }
 
     private void emit() throws Exception {
+        // token stacks (engine patch, when present): the board is shown with each stack as its face and a count;
+        // rules the host asks about (can this be played, what does it cost) still see every card
+        final Exception[] failed = new Exception[1];
+        forge.game.ChimeraStacks.view(() -> {
+            try {
+                emitShown();
+            } catch (Exception e) {
+                failed[0] = e;
+            }
+        });
+        if (failed[0] != null) throw failed[0];
+    }
+
+    private void emitShown() throws Exception {
         Game game = match == null ? null : match.getGame();
         if (game == null) return;
         if (!lossWatchStarted) { lossWatchStarted = true; emitter.schedule(this::watchForLoss, 1, TimeUnit.SECONDS); }
@@ -1961,6 +1988,20 @@ public final class ArcanaForgeHost {
     }
 
     private JSONObject state(Game game, Player viewer) throws Exception {
+        final Exception[] failed = new Exception[1];
+        final JSONObject shown = forge.game.ChimeraStacks.view(() -> {   // token stacks shown as faces with counts
+            try {
+                return stateShown(game, viewer);
+            } catch (Exception e) {
+                failed[0] = e;
+                return null;
+            }
+        });
+        if (failed[0] != null) throw failed[0];
+        return shown;
+    }
+
+    private JSONObject stateShown(Game game, Player viewer) throws Exception {
         PhaseHandler ph = game.getPhaseHandler();
         stateCombat = game.getCombat();
         JSONObject cards = new JSONObject();
@@ -1979,7 +2020,7 @@ public final class ArcanaForgeHost {
                     if (z == ZoneType.Command && internalEffect(c)) continue;
                     ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); shown++;
                 }
-                int size = z == ZoneType.Command && visible ? shown : in.size();
+                int size = z == ZoneType.Command && visible ? shown : z == ZoneType.Battlefield ? p.getZone(z).size() : in.size();
                 zones.put(new JSONObject().put("zoneId", new JSONObject().put("zoneType", zoneName(z)).put("ownerId", pid))
                         .put("cardIds", ids).put("size", size).put("isVisible", visible).put("positions", JSONObject.NULL));
             }
@@ -2304,6 +2345,10 @@ public final class ArcanaForgeHost {
                     : t.getName();
             counters.put(key, c.getCounters().count(t));
         }
+        if (c.getChimeraStackCount() > 1) {   // a token stack: how many it is, as a badge with the card's counters
+            counters.put("In stack", c.getChimeraStackCount());
+            card.put("stackCount", c.getChimeraStackCount());
+        }
         card.put("counters", counters);
         if (c.getAttachedTo() != null) card.put("attachedTo", cardId(c.getAttachedTo()));
         // Owner, Dec 5 ("it doesn't show attachments or anything on the combat screen"): what is on the card now,
@@ -2530,8 +2575,8 @@ public final class ArcanaForgeHost {
         try {
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (Player p : game.getPlayers())
-                for (forge.game.card.Card c : p.getCardsIn(ZoneType.Battlefield))
-                    counts.merge(c.getName() + (c.isToken() ? " token" : ""), 1, Integer::sum);
+                for (forge.game.card.Card c : forge.game.ChimeraStacks.view(() -> p.getCardsIn(ZoneType.Battlefield)))
+                    counts.merge(c.getName() + (c.isToken() ? " token" : ""), c.getChimeraStackCount(), Integer::sum);
             StringBuilder top = new StringBuilder();
             counts.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(8)
                     .forEach(e -> top.append(top.length() == 0 ? "" : ", ").append(e.getKey()).append(" ×").append(e.getValue()));
@@ -3335,11 +3380,11 @@ public final class ArcanaForgeHost {
         }
         if (action.optString("type").equals("DeclareAttackers")) {
             JSONObject attackers = action.optJSONObject("attackers");
-            if (attackers != null) for (String a : keys(attackers))
+            if (attackers != null) for (String a : devCanonical(keys(attackers), entities))
                 if (entities.get(a) instanceof Card c && entities.get(attackers.getString(a)) instanceof forge.game.GameEntity d) combat.addAttacker(c, d);
         } else {
             JSONObject blockers = action.optJSONObject("blockers");
-            if (blockers != null) for (String b : keys(blockers)) {
+            if (blockers != null) for (String b : devCanonical(keys(blockers), entities)) {
                 JSONArray list = blockers.getJSONArray(b);
                 for (int i = 0; i < list.length(); i++)
                     if (entities.get(b) instanceof Card blocker && entities.get(list.getString(i)) instanceof Card attacker) combat.addBlocker(attacker, blocker);
@@ -3352,9 +3397,29 @@ public final class ArcanaForgeHost {
     // ---------------------------------------------------------------- Forge GUI stand-ins
 
     /** Forge's in-game GUI. Prompts and input changes trigger a state update; questions get a logged default. */
+    /**
+     * Token stacks (engine patch, when present): what Forge asks the screen (skip this phase? which buttons?) reads the
+     * board as shown, each stack as its face; rules it calls into still see every card.
+     */
+    private static java.lang.reflect.InvocationHandler shownBoard(java.lang.reflect.InvocationHandler h) {
+        return (proxy, m, args) -> {
+            final Throwable[] failed = new Throwable[1];
+            final Object out = forge.game.ChimeraStacks.view(() -> {
+                try {
+                    return h.invoke(proxy, m, args);
+                } catch (Throwable t) {
+                    failed[0] = t;
+                    return null;
+                }
+            });
+            if (failed[0] != null) throw failed[0];
+            return out;
+        };
+    }
+
     private IGuiGame guiGame() {
         Object[] gameView = new Object[1];
-        return (IGuiGame) Proxy.newProxyInstance(IGuiGame.class.getClassLoader(), new Class<?>[]{IGuiGame.class}, (proxy, m, args) -> {
+        return (IGuiGame) Proxy.newProxyInstance(IGuiGame.class.getClassLoader(), new Class<?>[]{IGuiGame.class}, shownBoard((proxy, m, args) -> {
             String name = m.getName();
             switch (name) {
                 case "setGameView": gameView[0] = args[0]; return null;
@@ -3394,7 +3459,7 @@ public final class ArcanaForgeHost {
             if (asked != NOT_HANDLED) return asked;
             notice("gui-" + name, "Forge asked something Arcana can't show yet (" + name + "); Forge's default was used.");
             return defaultAnswer(m, args);
-        });
+        }));
     }
 
     /** Stop only where Arcana normally stops: main phases and combat declarations. */

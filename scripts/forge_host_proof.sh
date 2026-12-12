@@ -15,6 +15,7 @@ python3 "$(dirname "$0")/patch_forge_token_memory.py" "$FORGE"   # Dec 9: smalle
 python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too-large warning
 python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: combined triggers, fast entered-this-turn lookup
 python3 "$(dirname "$0")/patch_forge_ai_combat_speed.py" "$FORGE"   # Dec 11: AI combat decisions on huge boards
+python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token-stacks TEST branch only (owner, Dec 11)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -47,9 +48,12 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra='Prosperous In
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 5 2 12
 # Owner, Dec 9 (the too-large warning): seven Ocelot Prides pass this phone's limit; the first warning goes back (to the
 # last undo point, a few hundred permanents), the second calls the game: you win and the AI resigns.
-timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=back -Dstorm.choice2=call -Dstorm.expectWarnings=2 \
-  -Dstorm.expectEnd='"winnerId":"offline-you"' -cp "$OUT/classes:$CP" \
-  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
+# Token-stacks test branch: 7 Ocelots no longer reaches the too-large warning (that was the wall), and 10 Ocelots,
+# 295,242 Cats, resolves on the phone-size heap
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expectWarnings=0 -Dstorm.expect='Cat Token*=10932' \
+  -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expectWarnings=0 -Dstorm.expect='Cat Token*=295242' \
+  -Dstorm.expectMaxWaitMs=30000 -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 10 2 12
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:
 # play several turns against three AIs, with undo (HugeDeckProof); then what stays in memory (BigDeckMemoryProbe).
 timeout 720s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \

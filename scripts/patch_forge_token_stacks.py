@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NOT APPLIED IN ANY BUILD (owner, Dec 10: keep this engine work out of future builds until the gates pass and the
+"""APPLIED ONLY ON THE TOKEN-STACKS TEST BRANCH (owner, Dec 10: keep this engine work out of future builds until the gates pass and the
 owner says go). Work in progress; no build or proof script runs it (tests/test_forge_storm_speed.py checks that).
 
 Token stacks (EXPERIMENTAL, off unless -Dchimera.stacks=true). Applied after patch_forge_ai_combat_speed.py

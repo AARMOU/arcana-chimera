@@ -137,8 +137,14 @@ public final class SoakTest {
             MyRandom.setRandom(new Random(seed)); // Forge's shuffles and AI choices
             int players = minP + (int) (seed % (maxP - minP + 1));
             List<Deck> pick = new ArrayList<>();
-            for (int i = 0; i < players; i++) pick.add(decks.get(rng.nextInt(decks.size())));
+            List<Deck> pool = decks;   // dev: decks=<name part>|<name part> plays only those decks
+            if (opt.containsKey("decks")) {
+                pool = new ArrayList<>();
+                for (Deck d : decks) for (String part : opt.get("decks").split("\\|")) if (d.name().contains(part)) { pool.add(d); break; }
+            }
+            for (int i = 0; i < players; i++) pick.add(pool.get(rng.nextInt(pool.size())));
             int humans = Math.min(players, minH + (int) ((seed / 3) % (maxH - minH + 1)));
+            Game.engineSeeded = false;
             Game game = new Game(seed, rng, pick, turns, ArcanaForgeHost.AiStrength.valueOf(opt.get("ai")), forgeDir);
             game.humans = humans;
             String outcome;
@@ -156,13 +162,17 @@ public final class SoakTest {
         System.out.println("SOAK summary: " + games + " games, " + finished + " finished, " + limited + " stopped at the turn limit, "
                 + failures.size() + " failed; " + totalActions + " actions, " + totalDecisions + " answers");
         failures.forEach(f -> System.out.println("SOAK FAILED " + f));
+        try {   // dev: what the stacks prototype did, when it is on the class path
+            Class<?> k = Class.forName("forge.game.ChimeraStacks");
+            System.out.println("SOAK STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " unpacked " + k.getField("MATERIALIZED").get(null) + " diffs " + k.getField("DIFFS").get(null));
+        } catch (Throwable ignored) { }
         System.out.println("SOAK RESULT " + (failures.isEmpty() ? "PASS" : "FAIL"));
         System.exit(failures.isEmpty() ? 0 : 1);
     }
 
     /** One game: the bot plays seat 0; Forge AIs play the rest. */
     static final class Game {
-        final long seed; final Random rng; final List<Deck> decks; final int turnLimit; final String forgeDir;
+        final long seed; Random rng; final List<Deck> decks; final int turnLimit; final String forgeDir;
         final ArcanaForgeHost.AiStrength ai;
         final LinkedBlockingQueue<JSONObject> inbox = new LinkedBlockingQueue<>();
         final ProtocolGuard guard = new ProtocolGuard();
@@ -254,6 +264,7 @@ public final class SoakTest {
             String type = m.optString("type");
             switch (type) {
                 case "error" -> {
+                    errorSinceAct = true;
                     String text = m.optString("message");
                     lastError = text;
                     if (blockSent && text.toLowerCase(java.util.Locale.ROOT).contains("block") && !m.optString("code").equals("INVALID_ACTION"))
@@ -372,13 +383,63 @@ public final class SoakTest {
             return null;
         }
 
+        /** Dev: the board as the rules see it: each player's life and battlefield by name (a stack counted whole). */
+        static String fingerprint(JSONObject st) {
+            JSONObject cards = st.optJSONObject("cards");
+            StringBuilder b = new StringBuilder();
+            JSONArray ps = st.optJSONArray("players");
+            for (int i = 0; ps != null && i < ps.length(); i++) b.append(ps.getJSONObject(i).optInt("life")).append(',');
+            JSONArray zs = st.optJSONArray("zones");
+            for (int i = 0; zs != null && i < zs.length(); i++) {
+                JSONObject z = zs.getJSONObject(i);
+                if (!"BATTLEFIELD".equalsIgnoreCase(z.getJSONObject("zoneId").optString("zoneType")) && !"Battlefield".equals(z.getJSONObject("zoneId").optString("zoneType"))) continue;
+                java.util.TreeMap<String, Integer> n = new java.util.TreeMap<>();
+                JSONArray ids = z.optJSONArray("cardIds");
+                for (int j = 0; ids != null && j < ids.length(); j++) {
+                    JSONObject c = cards == null ? null : cards.optJSONObject(ids.optString(j));
+                    if (c != null) n.merge(c.optString("name") + (c.optBoolean("tapped") || c.optBoolean("isTapped") ? "T" : ""), c.optInt("stackCount", 1), Integer::sum);
+                }
+                b.append('[').append(z.optInt("size")).append(n).append(']');
+            }
+            return b.toString();
+        }
+
+        /** Dev (-Dsoak.engine="Ocelot Pride;Anointed Procession;Plains*8"): put these on every player's battlefield once. */
+        static volatile boolean engineSeeded;
+        static void seedEngine(ArcanaForgeHost host) throws InterruptedException {
+            final forge.game.Game game = host.gameForTest();
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            game.getAction().invoke(() -> { try {
+                for (forge.game.player.Player p : game.getPlayers()) {
+                    for (String item : System.getProperty("soak.engine").split(";")) {
+                        String[] nm = item.trim().split("\\*");
+                        int n = nm.length > 1 ? Integer.parseInt(nm[1]) : 1;
+                        for (int i = 0; i < n; i++) StormProbe.put(game, p, nm[0].replace('_', ' '));
+                    }
+                    p.gainLife(1, null, null);
+                }
+                game.getAction().checkStateEffects(true);
+            } finally { done.countDown(); } });
+            done.await();
+        }
+
+        String lastActedSig; boolean errorSinceAct;   // dev, side-by-side runs
         void act(ArcanaForgeHost host, JSONObject m, JSONObject st) throws Exception {
+            if (System.getProperty("soak.engine") != null && !engineSeeded && st.optInt("turnNumber") >= 2
+                    && st.optString("currentStep").contains("MAIN") && host.gameForTest() != null) {
+                engineSeeded = true;
+                seedEngine(host);
+            }
             JSONObject d = m.optJSONObject("pendingDecision");
             if (d != null) {
                 if (!answered.add(d.optString("id"))) return; // a re-sent copy
                 decisions++;
                 decisionTypes.merge(d.optString("type"), 1, Integer::sum);
-                JSONObject response = answer(d).put("decisionId", d.getString("id"));
+                final Random was0 = rng;   // dev twin runs: an answer chosen from the question and the board, not history
+                if (Boolean.getBoolean("soak.twin")) rng = new Random((d.optString("type") + d.optString("prompt") + d.optJSONArray("options")).replaceAll("\\d+", "#").hashCode() + fingerprint(st).hashCode());   // card ids differ between the runs
+                JSONObject response;
+                try { response = answer(d).put("decisionId", d.getString("id")); } finally { rng = was0; }
+                if (Boolean.getBoolean("soak.trace")) System.out.println("SOAK DECISION " + d.optString("type") + " " + d.optString("prompt").replaceAll("\\d+", "#") + " " + String.valueOf(d.optJSONArray("options")).replaceAll("\\d+", "#") + " -> " + response.toString().replaceAll("\\d+", "#"));   // dev
                 send(host, new JSONObject().put("type", "submitAction").put("action", new JSONObject().put("type", "SubmitDecision")
                         .put("playerId", me).put("response", response)));
                 return;
@@ -388,8 +449,28 @@ public final class SoakTest {
             String key = st.optInt("turnNumber") + "/" + st.optString("currentStep");
             if (!key.equals(stepKey)) { stepKey = key; actionsThisStep = 0; movesThisStep = 0; blockSent = false; }
             // the game isn't moving: every move is refused or changes nothing (a stuck input, not a slow AI)
-            if (++movesThisStep > 100) throw new IllegalStateException("LOOP");
+            if (++movesThisStep > (Boolean.getBoolean("soak.twin") ? 20000 : 100)) throw new IllegalStateException("LOOP");   // twin: one pass per trigger
             JSONObject chosen = null;
+            // dev, side-by-side runs (-Dsoak.twin=true): act only with nothing on the stack (a game with combined
+            // triggers has fewer priority stops mid-resolution), and choose from the board itself, not from how many
+            // choices came before, so two runs that reach the same board make the same choice
+            final boolean twin = Boolean.getBoolean("soak.twin");
+            final Random was = rng;   // (rng is swapped for this choice only)
+            if (twin) {
+                int onStack = 0;
+                JSONArray zsNow = st.optJSONArray("zones");
+                for (int i = 0; zsNow != null && i < zsNow.length(); i++)
+                    if ("Stack".equals(zsNow.getJSONObject(i).getJSONObject("zoneId").optString("zoneType"))) onStack = zsNow.getJSONObject(i).optInt("size");
+                if (onStack > 0) {
+                    for (int i = 0; i < legal.length(); i++) if (legal.getJSONObject(i).optString("actionType").equals("PassPriority")) chosen = legal.getJSONObject(i).getJSONObject("action");
+                    if (chosen != null) { actions++; send(host, new JSONObject().put("type", "submitAction").put("action", chosen)); return; }
+                }
+                java.util.List<String> labels = new java.util.ArrayList<>();
+                for (int i = 0; i < legal.length(); i++) labels.add(legal.getJSONObject(i).optString("label").replaceAll("\\d+", "#"));
+                java.util.Collections.sort(labels);
+                rng = new Random((key + fingerprint(st) + labels + actionsThisStep).hashCode());
+            }
+            try {
             for (int i = 0; i < legal.length(); i++) {
                 JSONObject a = legal.getJSONObject(i);
                 if (a.optString("actionType").equals("DeclareAttackers")) chosen = attack(a, st);
@@ -409,7 +490,11 @@ public final class SoakTest {
                 if (!options.isEmpty() && actionsThisStep < 6 && rng.nextInt(100) < 70) chosen = options.get(rng.nextInt(options.size()));
                 else chosen = pass;
             }
+            } finally {
+                rng = was;
+            }
             if (chosen == null) return;
+            if (Boolean.getBoolean("soak.trace")) System.out.println("SOAK TRACE " + key + " " + fingerprint(st) + " -> " + chosen.optString("type") + " " + chosen.optString("abilityId").replaceAll("sa\\d+", "") );   // dev
             actionsThisStep++;
             actions++;
             if (chosen.optString("type").equals("DeclareBlockers")) blockSent = true;

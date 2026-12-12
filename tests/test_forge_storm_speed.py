@@ -77,14 +77,14 @@ def test_warning_offers_the_owners_choices_in_plain_words():
     assert "extends Error" in guard and "restoreLatest" in guard and "p.concede()" in guard
 
 
-def test_token_stacks_stay_out_of_every_build():
-    # Owner, Dec 10: the token-stacks engine work stays out of future builds
-    for path in list((ROOT / "scripts").glob("*.sh")) + list((ROOT / ".github/workflows").glob("*.yml")):
-        assert "patch_forge_token_stacks" not in path.read_text(), path
-    for path in (ROOT / "forge-host/src").rglob("*.java"):
-        s = path.read_text()
-        assert "ChimeraStacks" not in s and "getChimeraStack" not in s, path
-    assert "NOT APPLIED IN ANY BUILD" in (ROOT / "scripts/patch_forge_token_stacks.py").read_text()
+def test_token_stacks_only_on_the_stacks_test_branch():
+    # Owner, Dec 10: the token-stacks engine work stays out of future builds. Dec 11 ("A"): one separate test APK
+    # with stacks, from its own branch (claude/token-stacks-test-*); the normal branch keeps the guard that forbids it.
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_ai_combat_speed.py") < s.index("patch_forge_token_stacks.py") < s.index("mvn -B -q"), script
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert 'ChimeraStacks.setEnabled(!"false".equals(System.getProperty("chimera.stacks")))' in host
 
 
 def test_storm_probe_fails_the_proof_when_an_expectation_is_missed():

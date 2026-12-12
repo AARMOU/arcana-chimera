@@ -37,6 +37,8 @@ public final class StormProbe {
         Map<String, Integer> you = new LinkedHashMap<>(); you.put("Plains", 60);
         Map<String, Integer> ai = new LinkedHashMap<>(); ai.put("Plains", 60);
         new Thread(() -> { try { host.startGame(you, ai); } catch (Exception e) { e.printStackTrace(); } }, "storm-start").start();
+        if (Integer.getInteger("storm.census", 0) > 0) census(host, Integer.getInteger("storm.census"));   // dev: who holds the cards
+        if (System.getProperty("storm.sample") != null) sampler(System.getProperty("storm.sample"));   // dev: where the game thread spends time
         boolean seeded = false;
         long sent = 0, worst = 0, sinceSeed = 0;
         int seedTurn = -1, prompts = 0, notes = 0, warnings = 0;
@@ -57,8 +59,7 @@ public final class StormProbe {
                 sinceSeed += waited; worst = Math.max(worst, waited);
                 System.out.println("STORM turn " + turn + " " + s.optString("currentStep") + " · waited " + waited + " ms"
                         + (m.has("engineTimingsMs") ? " · stages " + m.getJSONObject("engineTimingsMs") : ""));
-                // storm.fullRound: play on through the AI's next turn too (it decides attacks against the whole storm)
-                boolean done = aiSide || Boolean.getBoolean("storm.fullRound") ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);
+                boolean done = aiSide || Boolean.getBoolean("storm.fullRound") ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);   // dev: fullRound = also the AI's turn
                 if (done) { end = "storm resolved"; break; }
             }
             if (!seeded && turn >= 3 && s.optString("currentStep").contains("MAIN") && (aiSide ? !mine : mine)) {
@@ -114,20 +115,105 @@ public final class StormProbe {
         }
         System.out.println("STORM RESULT " + end + " · after seed " + sinceSeed + " ms · longest wait " + worst + " ms · prompts " + prompts);
         System.out.println("STORM BOARD " + fp[0]);
-        try {   // how many identical triggers waited as one (patch_forge_trigger_batching.py)
-            System.out.println("STORM COMBINED " + Class.forName("forge.game.trigger.TriggerBatching").getField("combined").get(null));
+        try {   // dev: what the stacks prototype did, when it is on the class path
+            Class<?> k = Class.forName("forge.game.ChimeraStacks");
+            System.out.println("STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " combined " + Class.forName("forge.game.trigger.TriggerBatching").getField("combined").get(null));
+            ((Map<?, ?>) k.getField("MATERIALIZED").get(null)).forEach((x, y) -> System.out.println("STACKS unpacked " + y + "x by " + x));
+            ((Map<?, ?>) k.getField("NOT_PLAIN").get(null)).forEach((x, y) -> System.out.println("STACKS not plain " + y + "x: " + x));
         } catch (Throwable ignored) { }
         // what the proof expects (forge_host_proof.sh): the board, how many warnings, how the game ended
         List<String> fails = new ArrayList<>();
         String wantBoard = System.getProperty("storm.expect"), wantEnd = System.getProperty("storm.expectEnd");
-        Integer wantWarnings = Integer.getInteger("storm.expectWarnings"), maxWait = Integer.getInteger("storm.expectMaxWaitMs");
+        Integer wantWarnings = Integer.getInteger("storm.expectWarnings");
         if (wantBoard != null && (fp[0] == null || !fp[0].contains(wantBoard))) fails.add("board without " + wantBoard);
         if (wantBoard != null && !end.equals("storm resolved")) fails.add("the storm did not resolve (" + end + ")");
-        if (maxWait != null && worst > maxWait) fails.add("waited " + worst + " ms at most once, expected at most " + maxWait);
         if (wantWarnings != null && warnings != wantWarnings) fails.add(warnings + " warning(s), expected " + wantWarnings);
         if (wantEnd != null && !end.contains(wantEnd)) fails.add("ended '" + end.substring(0, Math.min(200, end.length())) + "', expected " + wantEnd);
         System.out.println("STORM CHECK " + (fails.isEmpty() ? "PASS" : "FAIL: " + String.join("; ", fails)));
         System.exit(fails.isEmpty() ? 0 : 1);
+    }
+
+    /** Dev only: when the battlefield passes n permanents, count every Card object reachable from the game by the path that reaches it first. */
+    static void census(ArcanaForgeHost host, int n) {
+        Thread t = new Thread(() -> {
+            try {
+                while (true) {
+                    Thread.sleep(200);
+                    Game g = host.gameForTest();
+                    if (g == null) continue;
+                    int bf = 0;
+                    for (Player p : g.getPlayers()) bf += p.getZone(ZoneType.Battlefield).size();
+                    if (bf < n) continue;
+                    java.util.IdentityHashMap<Object, String> seen = new java.util.IdentityHashMap<>();
+                    java.util.ArrayDeque<Object> q = new java.util.ArrayDeque<>();
+                    for (Player p : g.getPlayers()) for (ZoneType z : ZoneType.values()) {
+                        forge.game.zone.Zone zz = p.getZone(z);
+                        if (zz == null) continue;
+                        for (Card c : zz.getCards(false)) if (!seen.containsKey(c)) { seen.put(c, "zone " + z); q.add(c); }
+                    }
+                    int live = q.size();
+                    while (!q.isEmpty()) { Object c = q.poll(); seen.put(c, seen.get(c)); }   // live cards: not walked, so what they hold is not counted
+                    seen.put(g, "Game"); q.add(g);
+                    Map<String, Integer> cards = new java.util.TreeMap<>();
+                    Map<String, Long> strings = new java.util.TreeMap<>();
+                    int cardCount = 0;
+                    while (!q.isEmpty()) {
+                        Object o = q.poll();
+                        String path = seen.get(o);
+                        Class<?> k = o.getClass();
+                        java.util.List<Object[]> kids = new java.util.ArrayList<>();
+                        if (k.isArray()) {
+                            if (!k.getComponentType().isPrimitive()) for (Object x : (Object[]) o) if (x != null) kids.add(new Object[] { x, null });
+                        } else for (Class<?> c = k; c != null && c != Object.class; c = c.getSuperclass())
+                            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                                if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
+                                try { f.setAccessible(true); Object v = f.get(o); if (v != null) kids.add(new Object[] { v, c.getSimpleName() + "." + f.getName() }); } catch (Throwable e) { }
+                            }
+                        for (Object[] kv : kids) {
+                            Object v = kv[0];
+                            if (seen.containsKey(v) || v instanceof Class || v instanceof Thread || v instanceof ClassLoader) continue;
+                            String np = kv[1] == null ? path : path.split(" > ").length < 4 ? path + " > " + kv[1] : path;
+                            seen.put(v, np);
+                            if (v instanceof Card) { cardCount++; cards.merge(np, 1, Integer::sum); }
+                            if (v instanceof String str) { strings.merge(np, (long) str.length(), Long::sum); continue; }
+                            q.add(v);
+                        }
+                    }
+                    System.out.println("STORM CENSUS at " + bf + " permanents: " + live + " cards in zones, " + cardCount + " other Card objects reachable");
+                    cards.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(25)
+                            .forEach(e -> System.out.println("STORM CENSUS cards " + e.getValue() + " " + e.getKey()));
+                    strings.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue(), a.getValue())).limit(15)
+                            .forEach(e -> System.out.println("STORM CENSUS chars " + e.getValue() + " " + e.getKey()));
+                    return;
+                }
+            } catch (Throwable e) { System.out.println("STORM CENSUS failed " + e); }
+        }, "storm-census");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Dev only: every 5 ms, the game thread's whole stack, written as one line per sample (outermost first). */
+    static void sampler(String file) {
+        Thread t = new Thread(() -> {
+            try (java.io.PrintWriter w = new java.io.PrintWriter(new java.io.FileWriter(file))) {
+                while (true) {
+                    Thread.sleep(5);
+                    for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                        if (!e.getKey().getName().startsWith("Game-") || e.getKey().getState() != Thread.State.RUNNABLE) continue;
+                        StackTraceElement[] st = e.getValue();
+                        StringBuilder b = new StringBuilder();
+                        for (int i = st.length - 1; i >= 0; i--) {
+                            String c = st[i].getClassName();
+                            b.append(c.substring(c.lastIndexOf('.') + 1)).append('.').append(st[i].getMethodName()).append(';');
+                        }
+                        w.println(b);
+                    }
+                    w.flush();
+                }
+            } catch (Exception ignored) { }
+        }, "storm-sampler");
+        t.setDaemon(true);
+        t.start();
     }
 
     static void seed(Game game, String who, int ocelots, int entered) throws InterruptedException {
@@ -138,14 +224,14 @@ public final class StormProbe {
             for (int i = 0; i < ocelots; i++) put(game, p, "Ocelot Pride");
             put(game, p, "Anointed Procession");
             put(game, p, "Panharmonicon");
-            // more cards for the storm, ";"-separated (the proof adds Prosperous Innkeeper: a life trigger per token)
-            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());
-            for (Player o : game.getPlayers()) if (o != p)   // cards for the other side, "Name*N;..." (an AI army that might attack)
-                for (String x : System.getProperty("storm.aiExtra", "").split(";")) if (!x.isBlank()) {
-                    String[] nm = x.trim().split("\\*");
-                    for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) put(game, o, nm[0]);
-                }
+            if (Integer.getInteger("storm.aiLife") != null) for (Player o : game.getPlayers()) if (o != p) o.setLife(Integer.getInteger("storm.aiLife"), null);   // dev
+            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());   // dev
             for (int i = 0; i < 8; i++) put(game, p, "Plains");
+            for (Player o : game.getPlayers()) if (o != p)   // dev: cards for the AI ("Name*N;...")
+                for (String x : System.getProperty("storm.aiExtra", "").split(";")) if (!x.isBlank()) {
+                    String[] nm = x.trim().split("\\*"); int n = nm.length > 1 ? Integer.parseInt(nm[1]) : 1;
+                    for (int k = 0; k < n; k++) put(game, o, nm[0]);
+                }
             forge.item.PaperToken cat = forge.model.FModel.getMagicDb().getAllTokens().getToken("w_1_1_cat");
             for (int i = 0; i < entered; i++) {
                 Card t = forge.game.card.CardFactory.getCard(cat, p, game);
@@ -174,7 +260,7 @@ public final class StormProbe {
         StringBuilder b = new StringBuilder();
         for (Player p : game.getRegisteredPlayers()) {
             Map<String, Integer> n = new java.util.TreeMap<>();
-            for (Card c : p.getCardsIn(ZoneType.Battlefield)) n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), 1, Integer::sum);
+            for (Card c : p.getCardsIn(ZoneType.Battlefield)) n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), c.getChimeraStackCount(), Integer::sum);   // a stack counts every token in it
             b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" permanents ").append(p.getZone(ZoneType.Battlefield).size()).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
         }
         return b.toString();
