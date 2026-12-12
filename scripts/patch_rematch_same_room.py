@@ -29,6 +29,17 @@ ROOM_NEW = '''    /** Chimera: the game is over and the same room waits again. S
 
 WIFI_ADD = '''
 
+/** Chimera (owner, Dec 12): PLAY AGAIN acts once per tap burst (a double tap ran it twice). */
+internal object ChimeraPlayAgain {
+    private var at = 0L
+    fun first(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - at < 3000) return false
+        at = now
+        return true
+    }
+}
+
 /**
  * Chimera (owner, Nov 13): the host's PLAY AGAIN after a finished multiplayer game. Ends that game's engine and
  * returns everyone still connected to the same room. False when there is no such room, so the caller does what
@@ -93,7 +104,11 @@ AGAIN_OLD = ('''                val wasOffline = argentumOffline
                 closeArgentumSession(concede = false)
                 when {
 ''')
-AGAIN_NEW = ('''                val sameRoom = rematchSameRoom() // Chimera: a host with a finished game goes back to the same room
+AGAIN_NEW = ('''                // Chimera (owner, Dec 12): a double tap ran PLAY AGAIN twice; the second ran after the first had closed
+                // the offline game, so it took the online-practice path and its server deck check ("Forge cannot run
+                // card ..." for 8 cards Forge plays fine). Only the first tap in 3 s counts.
+                if (!ChimeraPlayAgain.first()) return@StudioTextButton
+                val sameRoom = rematchSameRoom() // Chimera: a host with a finished game goes back to the same room
                 val wasOffline = argentumOffline
                 val wifi = wifiRole
                 if (!sameRoom) closeArgentumSession(concede = false)
