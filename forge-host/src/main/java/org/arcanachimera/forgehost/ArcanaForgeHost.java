@@ -141,7 +141,9 @@ public final class ArcanaForgeHost {
         int permanents = 0;   // zone sizes: every card, without reading the cards themselves
         for (Player p : game.getPlayers()) permanents += p.getZone(ZoneType.Battlefield).size();
         boolean threadAlive = false;
-        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("Game-") && t.isAlive()) threadAlive = true; // Forge's game thread pool ("Game AI Eval" is not it)
+        StackTraceElement[] gameStack = null;
+        for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) // Forge's game thread pool ("Game AI Eval" is not it)
+            if (e.getKey().getName().startsWith("Game-") && e.getKey().isAlive()) { threadAlive = true; if (gameStack == null || e.getValue().length > gameStack.length) gameStack = e.getValue(); }
         String board = String.format(java.util.Locale.US, "%,d permanents on the battlefield", permanents);
         if (!threadAlive || (memoryFullSince != 0 && now - memoryFullSince >= 30_000)) {
             stopReported = true;
@@ -157,8 +159,31 @@ public final class ArcanaForgeHost {
         }
         if (now - busyNoted >= 15_000) {
             busyNoted = now;
-            note("Forge is still working (" + busy / 1000 + " s) · " + board + (full ? " · memory nearly full" : ""));
+            note("Forge is still working (" + busy / 1000 + " s) · " + board + (full ? " · memory nearly full" : ""),
+                    busy >= 25_000 ? busyIn(gameStack) : "");
         }
+    }
+    /**
+     * Owner, Dec 12 ("make slow waits explain themselves"): from 25 s on, each "still working" note also says where Forge's
+     * game thread is right now: the innermost Forge steps (one per class, newest first), e.g. "busy in: Card.getAbilityText
+     * < CardView$CardStateView.updateKeywords < GameAction.checkStaticAbilitiesInner < ...". Several notes in a row show
+     * where a long wait goes, for any deck, without a debugger.
+     */
+    static String busyIn(StackTraceElement[] stack) {
+        if (stack == null) return "";
+        List<String> steps = new ArrayList<>();
+        String lastClass = null;
+        for (StackTraceElement f : stack) {
+            String c = f.getClassName();
+            if (!c.startsWith("forge.") || c.startsWith("forge.util.") || c.startsWith("forge.gamemodes.") || c.contains("$$Lambda")) continue;
+            if (f.getMethodName().startsWith("lambda$")) continue;
+            String cls = c.substring(c.lastIndexOf('.') + 1);
+            if (cls.equals(lastClass)) continue;
+            lastClass = cls;
+            steps.add(cls + "." + f.getMethodName());
+            if (steps.size() == 8) break;
+        }
+        return steps.isEmpty() ? "" : " · busy in: " + String.join(" < ", steps);
     }
     private volatile Input lastAutoPaid;
     private volatile Input lastPrompted;
@@ -2667,7 +2692,11 @@ public final class ArcanaForgeHost {
     }
 
     private void note(String text) {
-        try { sink.accept(new JSONObject().put("type", "error").put("code", "LINK_NOTE").put("message", plain(text))); }
+        note(text, "");
+    }
+    /** A note with a tail that is sent as it is (code names, e.g. busyIn), not through plain()'s card-text rewording. */
+    private void note(String text, String asIs) {
+        try { sink.accept(new JSONObject().put("type", "error").put("code", "LINK_NOTE").put("message", plain(text) + asIs)); }
         catch (Exception ignored) { }
     }
 

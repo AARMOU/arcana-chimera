@@ -170,3 +170,11 @@ def test_stacks_only_kept_apart_by_cards_that_could_see_the_token():
     assert "-Dstorm.extra=Rocco, Cabaretti Caterer" in proof and "StackRulesAudit" in proof
     audit = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StackRulesAudit.java").read_text()
     assert "STACKAUDIT RESULT" in audit and "performTest" in audit and "canReplace" in audit
+def test_slow_waits_say_where_forge_is_busy_and_the_proof_plays_the_rocco_turn():
+    # Owner, Dec 12: "make slow waits explain themselves"; the Rocco game's 4-5 s per token
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert "static String busyIn(StackTraceElement[] stack)" in host and '" · busy in: "' in host
+    patch = (ROOT / "scripts/patch_forge_ai_board_speed.py").read_text()
+    assert "StaticAbilityMode.MinMaxBlocker)) {" in patch and "StaticAbilitySources.holders(game)" in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "Academy Manufactor;Prosperous Innkeeper" in proof and "Human life 467 " in proof
