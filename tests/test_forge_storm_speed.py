@@ -156,3 +156,13 @@ def test_ai_board_speed_runs_after_ai_combat_speed_and_the_proof_plays_a_four_pl
     assert proof.count("-Dstorm.ais=3") >= 2 and "-Dchimera.checkTraits=true" in proof
     probe = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StormProbe.java").read_text()
     assert 'Integer.getInteger("storm.ais", 1)' in probe
+
+
+def test_slow_waits_say_where_forge_is_busy_and_the_proof_plays_the_rocco_turn():
+    # Owner, Dec 12: "make slow waits explain themselves"; the Rocco game's 4-5 s per token
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert "static String busyIn(StackTraceElement[] stack)" in host and '" · busy in: "' in host
+    patch = (ROOT / "scripts/patch_forge_ai_board_speed.py").read_text()
+    assert "StaticAbilityMode.MinMaxBlocker)) {" in patch and "StaticAbilitySources.holders(game)" in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "Academy Manufactor;Prosperous Innkeeper" in proof and "Human life 467 " in proof

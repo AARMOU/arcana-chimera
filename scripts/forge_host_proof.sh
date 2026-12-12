@@ -57,6 +57,14 @@ timeout 1500s java -Xmx512m -Djava.awt.headless=true -Dstorm.ais=3 -Dstorm.fullR
   "-Dstorm.aiExtra=Carnage Tyrant;Earthshaker Dreadmaw;Etali, Primal Conqueror;Grizzly Bears*6;Forest*10" \
   -Dstorm.expect='Cat Token*=250' -Dchimera.checkStatics=true -Dchimera.checkTraits=true -Dchimera.aiTimeout=100000 \
   -Dchimera.noMonteCarlo=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 22
+# Owner, Dec 12 (Rocco game, turn 41: an end step making Treasures, Food and Clues at 4-5 s per token): the owner's
+# board from the log (Academy Manufactor, Ocelot Pride, Innkeeper, Avacyn, ...) against three AIs. 83 s here before
+# the rules-text refresh fix in patch_forge_ai_board_speed.py, 12 s after
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.ais=3 "-Dstorm.aiExtra=Grizzly Bears*4;Forest*6" \
+  "-Dstorm.extra=Academy Manufactor;Prosperous Innkeeper;Avacyn, Angel of Hope;Vigor;Biotech Specialist;The Jolly Balloon Man;Wirewood Symbiote;Quest for Renewal;Bag End Banquet;Lightning Greaves;Relic of Legends;Rocco, Cabaretti Caterer;Displaced Dinosaurs;Ancient Adamantoise;Defense of the Heart" \
+  "-Dstorm.tokens=c_a_treasure_sac*15;c_a_food_sac*8;c_a_clue_draw*8" -Dstorm.expect='Human life 467 ' \
+  -Dstorm.expectMaxWaitMs=40000 -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 1 0 15
 # Owner, Dec 11 (Rocco: 400 Treasures and Food, 90+ s per update): identical tokens are priced once per kind and mana
 # sources once per board. 600 tokens: about 45 s per update before; the check mode compares every reuse at 200+200
 timeout 900s java -Xmx512m -Djava.awt.headless=true "-Dstorm.tokens=c_a_treasure_sac*300;c_a_food_sac*300" \
