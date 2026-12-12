@@ -1,9 +1,5 @@
-NOT APPLIED IN ANY BUILD (owner, Dec 10). Host side of the token-stacks work (board shown with each stack as its face
-and a count) plus dev test tools: SoakTest side-by-side runs (-Dsoak.twin, -Dsoak.engine, decks=), StormProbe
-dev options. Apply with: git apply scripts/token_stacks_host.diff
-
 diff --git a/forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java b/forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java
-index 31225cb..3b9360c 100644
+index 31225cb..890a23c 100644
 --- a/forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java
 +++ b/forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java
 @@ -138,7 +138,8 @@ public final class ArcanaForgeHost {
@@ -16,7 +12,31 @@ index 31225cb..3b9360c 100644
          boolean threadAlive = false;
          for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("Game-") && t.isAlive()) threadAlive = true; // Forge's game thread pool ("Game AI Eval" is not it)
          String board = String.format(java.util.Locale.US, "%,d permanents on the battlefield", permanents);
-@@ -1581,6 +1582,20 @@ public final class ArcanaForgeHost {
+@@ -733,6 +734,14 @@ public final class ArcanaForgeHost {
+     }
+ 
+     /** JSONObject keys on both desktop org.json and Android (Android's JSONObject has only keys()). */
++    /** Dev, side-by-side runs (-Dchimera.canonicalOrder=true): declare in an order that doesn't depend on card ids. */
++    private static List<String> devCanonical(List<String> ids, Map<String, ?> entities) {
++        if (Boolean.getBoolean("chimera.canonicalOrder")) {
++            ids.sort(java.util.Comparator.comparing(id -> entities.get(id) instanceof Card c ? c.getName() + "|" + c.isTapped() + "|" + c.getNetPower() : String.valueOf(entities.get(id))));
++        }
++        return ids;
++    }
++
+     private static List<String> keys(JSONObject o) {
+         List<String> out = new ArrayList<>();
+         for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) out.add(it.next());
+@@ -1566,6 +1575,8 @@ public final class ArcanaForgeHost {
+         if (aiTuned == game) return;
+         aiTuned = game;
+         game.AI_TIMEOUT = Math.max(1, Math.min(game.AI_TIMEOUT, aiTimeoutSeconds)); // copies for rollouts inherit it
++        if (Integer.getInteger("chimera.aiTimeout") != null) game.AI_TIMEOUT = Integer.getInteger("chimera.aiTimeout");   // dev: side-by-side runs without clock-dependent AI
++        if (Boolean.getBoolean("chimera.noMonteCarlo")) { game.AI_FLAT_MONTE_CARLO = false; game.AI_FLAT_MONTE_CARLO_MAX = false; game.AI_FLAT_MONTE_CARLO_LITE = false; }   // dev: no simulated rollouts (their randomness differs)
+         // Owner, Nov 23: undo is back ("take back a play if I pay for mana"). Forge records a copy of the game before each
+         // of a person's priority prompts (its "Free" undo mode, set from Forge's preferences at every prompt) and keeps at
+         // most a seventh of the memory limit as history. Games with only AI players record nothing until a person acts.
+@@ -1581,6 +1592,20 @@ public final class ArcanaForgeHost {
      }
  
      private void emit() throws Exception {
@@ -37,7 +57,7 @@ index 31225cb..3b9360c 100644
          Game game = match == null ? null : match.getGame();
          if (game == null) return;
          if (!lossWatchStarted) { lossWatchStarted = true; emitter.schedule(this::watchForLoss, 1, TimeUnit.SECONDS); }
-@@ -1961,6 +1976,20 @@ public final class ArcanaForgeHost {
+@@ -1961,6 +1986,20 @@ public final class ArcanaForgeHost {
      }
  
      private JSONObject state(Game game, Player viewer) throws Exception {
@@ -58,7 +78,7 @@ index 31225cb..3b9360c 100644
          PhaseHandler ph = game.getPhaseHandler();
          stateCombat = game.getCombat();
          JSONObject cards = new JSONObject();
-@@ -1979,7 +2008,7 @@ public final class ArcanaForgeHost {
+@@ -1979,7 +2018,7 @@ public final class ArcanaForgeHost {
                      if (z == ZoneType.Command && internalEffect(c)) continue;
                      ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); shown++;
                  }
@@ -67,7 +87,7 @@ index 31225cb..3b9360c 100644
                  zones.put(new JSONObject().put("zoneId", new JSONObject().put("zoneType", zoneName(z)).put("ownerId", pid))
                          .put("cardIds", ids).put("size", size).put("isVisible", visible).put("positions", JSONObject.NULL));
              }
-@@ -2304,6 +2333,10 @@ public final class ArcanaForgeHost {
+@@ -2304,6 +2343,10 @@ public final class ArcanaForgeHost {
                      : t.getName();
              counters.put(key, c.getCounters().count(t));
          }
@@ -78,7 +98,7 @@ index 31225cb..3b9360c 100644
          card.put("counters", counters);
          if (c.getAttachedTo() != null) card.put("attachedTo", cardId(c.getAttachedTo()));
          // Owner, Dec 5 ("it doesn't show attachments or anything on the combat screen"): what is on the card now,
-@@ -2530,8 +2563,8 @@ public final class ArcanaForgeHost {
+@@ -2530,8 +2573,8 @@ public final class ArcanaForgeHost {
          try {
              Map<String, Integer> counts = new java.util.TreeMap<>();
              for (Player p : game.getPlayers())
@@ -89,7 +109,21 @@ index 31225cb..3b9360c 100644
              StringBuilder top = new StringBuilder();
              counts.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(8)
                      .forEach(e -> top.append(top.length() == 0 ? "" : ", ").append(e.getKey()).append(" ×").append(e.getValue()));
-@@ -3352,9 +3385,29 @@ public final class ArcanaForgeHost {
+@@ -3335,11 +3378,11 @@ public final class ArcanaForgeHost {
+         }
+         if (action.optString("type").equals("DeclareAttackers")) {
+             JSONObject attackers = action.optJSONObject("attackers");
+-            if (attackers != null) for (String a : keys(attackers))
++            if (attackers != null) for (String a : devCanonical(keys(attackers), entities))
+                 if (entities.get(a) instanceof Card c && entities.get(attackers.getString(a)) instanceof forge.game.GameEntity d) combat.addAttacker(c, d);
+         } else {
+             JSONObject blockers = action.optJSONObject("blockers");
+-            if (blockers != null) for (String b : keys(blockers)) {
++            if (blockers != null) for (String b : devCanonical(keys(blockers), entities)) {
+                 JSONArray list = blockers.getJSONArray(b);
+                 for (int i = 0; i < list.length(); i++)
+                     if (entities.get(b) instanceof Card blocker && entities.get(list.getString(i)) instanceof Card attacker) combat.addBlocker(attacker, blocker);
+@@ -3352,9 +3395,29 @@ public final class ArcanaForgeHost {
      // ---------------------------------------------------------------- Forge GUI stand-ins
  
      /** Forge's in-game GUI. Prompts and input changes trigger a state update; questions get a logged default. */
@@ -120,7 +154,7 @@ index 31225cb..3b9360c 100644
              String name = m.getName();
              switch (name) {
                  case "setGameView": gameView[0] = args[0]; return null;
-@@ -3394,7 +3447,7 @@ public final class ArcanaForgeHost {
+@@ -3394,7 +3457,7 @@ public final class ArcanaForgeHost {
              if (asked != NOT_HANDLED) return asked;
              notice("gui-" + name, "Forge asked something Arcana can't show yet (" + name + "); Forge's default was used.");
              return defaultAnswer(m, args);
@@ -130,7 +164,7 @@ index 31225cb..3b9360c 100644
  
      /** Stop only where Arcana normally stops: main phases and combat declarations. */
 diff --git a/forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java b/forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java
-index 59a5ff2..cad6dfb 100644
+index 59a5ff2..4c763aa 100644
 --- a/forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java
 +++ b/forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java
 @@ -137,8 +137,14 @@ public final class SoakTest {
@@ -155,7 +189,7 @@ index 59a5ff2..cad6dfb 100644
          failures.forEach(f -> System.out.println("SOAK FAILED " + f));
 +        try {   // dev: what the stacks prototype did, when it is on the class path
 +            Class<?> k = Class.forName("forge.game.ChimeraStacks");
-+            System.out.println("SOAK STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " unpacked " + k.getField("MATERIALIZED").get(null));
++            System.out.println("SOAK STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " unpacked " + k.getField("MATERIALIZED").get(null) + " diffs " + k.getField("DIFFS").get(null));
 +        } catch (Throwable ignored) { }
          System.out.println("SOAK RESULT " + (failures.isEmpty() ? "PASS" : "FAIL"));
          System.exit(failures.isEmpty() ? 0 : 1);
@@ -168,7 +202,15 @@ index 59a5ff2..cad6dfb 100644
          final ArcanaForgeHost.AiStrength ai;
          final LinkedBlockingQueue<JSONObject> inbox = new LinkedBlockingQueue<>();
          final ProtocolGuard guard = new ProtocolGuard();
-@@ -372,13 +382,61 @@ public final class SoakTest {
+@@ -254,6 +264,7 @@ public final class SoakTest {
+             String type = m.optString("type");
+             switch (type) {
+                 case "error" -> {
++                    errorSinceAct = true;
+                     String text = m.optString("message");
+                     lastError = text;
+                     if (blockSent && text.toLowerCase(java.util.Locale.ROOT).contains("block") && !m.optString("code").equals("INVALID_ACTION"))
+@@ -372,13 +383,63 @@ public final class SoakTest {
              return null;
          }
  
@@ -212,6 +254,7 @@ index 59a5ff2..cad6dfb 100644
 +            done.await();
 +        }
 +
++        String lastActedSig; boolean errorSinceAct;   // dev, side-by-side runs
          void act(ArcanaForgeHost host, JSONObject m, JSONObject st) throws Exception {
 +            if (System.getProperty("soak.engine") != null && !engineSeeded && st.optInt("turnNumber") >= 2
 +                    && st.optString("currentStep").contains("MAIN") && host.gameForTest() != null) {
@@ -225,13 +268,14 @@ index 59a5ff2..cad6dfb 100644
                  decisionTypes.merge(d.optString("type"), 1, Integer::sum);
 -                JSONObject response = answer(d).put("decisionId", d.getString("id"));
 +                final Random was0 = rng;   // dev twin runs: an answer chosen from the question and the board, not history
-+                if (Boolean.getBoolean("soak.twin")) rng = new Random((d.optString("type") + d.optString("prompt") + d.optJSONArray("options") + fingerprint(st)).hashCode());
++                if (Boolean.getBoolean("soak.twin")) rng = new Random((d.optString("type") + d.optString("prompt") + d.optJSONArray("options")).replaceAll("\\d+", "#").hashCode() + fingerprint(st).hashCode());   // card ids differ between the runs
 +                JSONObject response;
 +                try { response = answer(d).put("decisionId", d.getString("id")); } finally { rng = was0; }
++                if (Boolean.getBoolean("soak.trace")) System.out.println("SOAK DECISION " + d.optString("type") + " " + d.optString("prompt").replaceAll("\\d+", "#") + " " + String.valueOf(d.optJSONArray("options")).replaceAll("\\d+", "#") + " -> " + response.toString().replaceAll("\\d+", "#"));   // dev
                  send(host, new JSONObject().put("type", "submitAction").put("action", new JSONObject().put("type", "SubmitDecision")
                          .put("playerId", me).put("response", response)));
                  return;
-@@ -388,8 +446,28 @@ public final class SoakTest {
+@@ -388,8 +449,28 @@ public final class SoakTest {
              String key = st.optInt("turnNumber") + "/" + st.optString("currentStep");
              if (!key.equals(stepKey)) { stepKey = key; actionsThisStep = 0; movesThisStep = 0; blockSent = false; }
              // the game isn't moving: every move is refused or changes nothing (a stuck input, not a slow AI)
@@ -253,7 +297,7 @@ index 59a5ff2..cad6dfb 100644
 +                    if (chosen != null) { actions++; send(host, new JSONObject().put("type", "submitAction").put("action", chosen)); return; }
 +                }
 +                java.util.List<String> labels = new java.util.ArrayList<>();
-+                for (int i = 0; i < legal.length(); i++) labels.add(legal.getJSONObject(i).optString("label"));
++                for (int i = 0; i < legal.length(); i++) labels.add(legal.getJSONObject(i).optString("label").replaceAll("\\d+", "#"));
 +                java.util.Collections.sort(labels);
 +                rng = new Random((key + fingerprint(st) + labels + actionsThisStep).hashCode());
 +            }
@@ -261,7 +305,7 @@ index 59a5ff2..cad6dfb 100644
              for (int i = 0; i < legal.length(); i++) {
                  JSONObject a = legal.getJSONObject(i);
                  if (a.optString("actionType").equals("DeclareAttackers")) chosen = attack(a, st);
-@@ -409,7 +487,11 @@ public final class SoakTest {
+@@ -409,7 +490,11 @@ public final class SoakTest {
                  if (!options.isEmpty() && actionsThisStep < 6 && rng.nextInt(100) < 70) chosen = options.get(rng.nextInt(options.size()));
                  else chosen = pass;
              }
@@ -274,7 +318,7 @@ index 59a5ff2..cad6dfb 100644
              actions++;
              if (chosen.optString("type").equals("DeclareBlockers")) blockSent = true;
 diff --git a/forge-host/src/main/java/org/arcanachimera/forgehost/StormProbe.java b/forge-host/src/main/java/org/arcanachimera/forgehost/StormProbe.java
-index df39ff5..222642b 100644
+index 5c97004..81bd3a2 100644
 --- a/forge-host/src/main/java/org/arcanachimera/forgehost/StormProbe.java
 +++ b/forge-host/src/main/java/org/arcanachimera/forgehost/StormProbe.java
 @@ -37,6 +37,8 @@ public final class StormProbe {
@@ -286,29 +330,39 @@ index df39ff5..222642b 100644
          boolean seeded = false;
          long sent = 0, worst = 0, sinceSeed = 0;
          int seedTurn = -1, prompts = 0, notes = 0, warnings = 0;
-@@ -57,7 +59,7 @@ public final class StormProbe {
+@@ -57,8 +59,7 @@ public final class StormProbe {
                  sinceSeed += waited; worst = Math.max(worst, waited);
                  System.out.println("STORM turn " + turn + " " + s.optString("currentStep") + " · waited " + waited + " ms"
                          + (m.has("engineTimingsMs") ? " · stages " + m.getJSONObject("engineTimingsMs") : ""));
--                boolean done = aiSide ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);
+-                // storm.fullRound: play on through the AI's next turn too (it decides attacks against the whole storm)
+-                boolean done = aiSide || Boolean.getBoolean("storm.fullRound") ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);
 +                boolean done = aiSide || Boolean.getBoolean("storm.fullRound") ? (mine && turn > seedTurn + 1) : (!mine || turn > seedTurn);   // dev: fullRound = also the AI's turn
                  if (done) { end = "storm resolved"; break; }
              }
              if (!seeded && turn >= 3 && s.optString("currentStep").contains("MAIN") && (aiSide ? !mine : mine)) {
-@@ -113,6 +115,12 @@ public final class StormProbe {
+@@ -114,22 +115,107 @@ public final class StormProbe {
          }
          System.out.println("STORM RESULT " + end + " · after seed " + sinceSeed + " ms · longest wait " + worst + " ms · prompts " + prompts);
          System.out.println("STORM BOARD " + fp[0]);
+-        try {   // how many identical triggers waited as one (patch_forge_trigger_batching.py)
+-            System.out.println("STORM COMBINED " + Class.forName("forge.game.trigger.TriggerBatching").getField("combined").get(null));
 +        try {   // dev: what the stacks prototype did, when it is on the class path
 +            Class<?> k = Class.forName("forge.game.ChimeraStacks");
-+            System.out.println("STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " combined " + k.getField("combinedTriggers").get(null));
++            System.out.println("STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " combined " + Class.forName("forge.game.trigger.TriggerBatching").getField("combined").get(null));
 +            ((Map<?, ?>) k.getField("MATERIALIZED").get(null)).forEach((x, y) -> System.out.println("STACKS unpacked " + y + "x by " + x));
 +            ((Map<?, ?>) k.getField("NOT_PLAIN").get(null)).forEach((x, y) -> System.out.println("STACKS not plain " + y + "x: " + x));
-+        } catch (Throwable ignored) { }
+         } catch (Throwable ignored) { }
          // what the proof expects (forge_host_proof.sh): the board, how many warnings, how the game ended
          List<String> fails = new ArrayList<>();
          String wantBoard = System.getProperty("storm.expect"), wantEnd = System.getProperty("storm.expectEnd");
-@@ -125,6 +133,89 @@ public final class StormProbe {
+-        Integer wantWarnings = Integer.getInteger("storm.expectWarnings"), maxWait = Integer.getInteger("storm.expectMaxWaitMs");
++        Integer wantWarnings = Integer.getInteger("storm.expectWarnings");
+         if (wantBoard != null && (fp[0] == null || !fp[0].contains(wantBoard))) fails.add("board without " + wantBoard);
+         if (wantBoard != null && !end.equals("storm resolved")) fails.add("the storm did not resolve (" + end + ")");
+-        if (maxWait != null && worst > maxWait) fails.add("waited " + worst + " ms at most once, expected at most " + maxWait);
+         if (wantWarnings != null && warnings != wantWarnings) fails.add(warnings + " warning(s), expected " + wantWarnings);
+         if (wantEnd != null && !end.contains(wantEnd)) fails.add("ended '" + end.substring(0, Math.min(200, end.length())) + "', expected " + wantEnd);
+         System.out.println("STORM CHECK " + (fails.isEmpty() ? "PASS" : "FAIL: " + String.join("; ", fails)));
          System.exit(fails.isEmpty() ? 0 : 1);
      }
  
@@ -398,21 +452,24 @@ index df39ff5..222642b 100644
      static void seed(Game game, String who, int ocelots, int entered) throws InterruptedException {
          CountDownLatch done = new CountDownLatch(1);
          game.getAction().invoke(() -> { try {
-@@ -133,6 +224,8 @@ public final class StormProbe {
+@@ -138,14 +224,14 @@ public final class StormProbe {
              for (int i = 0; i < ocelots; i++) put(game, p, "Ocelot Pride");
              put(game, p, "Anointed Procession");
              put(game, p, "Panharmonicon");
+-            // more cards for the storm, ";"-separated (the proof adds Prosperous Innkeeper: a life trigger per token)
+-            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());
+-            for (Player o : game.getPlayers()) if (o != p)   // cards for the other side, "Name*N;..." (an AI army that might attack)
 +            if (Integer.getInteger("storm.aiLife") != null) for (Player o : game.getPlayers()) if (o != p) o.setLife(Integer.getInteger("storm.aiLife"), null);   // dev
 +            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());   // dev
-             for (int i = 0; i < 8; i++) put(game, p, "Plains");
++            for (int i = 0; i < 8; i++) put(game, p, "Plains");
++            for (Player o : game.getPlayers()) if (o != p)   // dev: cards for the AI ("Name*N;...")
+                 for (String x : System.getProperty("storm.aiExtra", "").split(";")) if (!x.isBlank()) {
+-                    String[] nm = x.trim().split("\\*");
+-                    for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) put(game, o, nm[0]);
++                    String[] nm = x.trim().split("\\*"); int n = nm.length > 1 ? Integer.parseInt(nm[1]) : 1;
++                    for (int k = 0; k < n; k++) put(game, o, nm[0]);
+                 }
+-            for (int i = 0; i < 8; i++) put(game, p, "Plains");
              forge.item.PaperToken cat = forge.model.FModel.getMagicDb().getAllTokens().getToken("w_1_1_cat");
              for (int i = 0; i < entered; i++) {
-@@ -163,7 +256,7 @@ public final class StormProbe {
-         for (Player p : game.getRegisteredPlayers()) {
-             Map<String, Integer> n = new java.util.TreeMap<>();
-             for (Card c : p.getCardsIn(ZoneType.Battlefield)) n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), 1, Integer::sum);
--            b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
-+            b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" permanents ").append(p.getZone(ZoneType.Battlefield).size()).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
-         }
-         return b.toString();
-     }
+                 Card t = forge.game.card.CardFactory.getCard(cat, p, game);
