@@ -131,3 +131,14 @@ def test_ai_combat_speed_reuses_static_sources_only_while_the_heuristics_decide(
     assert "refineAttackWithFlatMonteCarlo(attacker, combat);   // rollouts change the game: outside the scope" in s
     assert "chimera.checkStatics" in s and "went stale" in s
     assert "AITimeoutTracker.check();   // Chimera, Dec 11" in s
+
+
+def test_identical_tokens_are_priced_once_and_the_proof_plays_a_treasure_board():
+    # Owner, Dec 11: a Rocco board of 400 Treasures and Food took 90+ s per update to list what you can do
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert "possibleAbilities(c, z, me)" in host and "pricedKinds" in host and "CHECK_KINDS" in host
+    assert "forge.ai.ComputerUtilMana.beginPricing()" in host and "forge.ai.ComputerUtilMana.endPricing()" in host
+    ai = (ROOT / "scripts/patch_forge_ai_combat_speed.py").read_text()
+    assert "beginPricing" in ai and "reused mana sources went stale" in ai
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "c_a_treasure_sac*300;c_a_food_sac*300" in proof and "-Dchimera.checkKinds=true" in proof

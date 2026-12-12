@@ -867,6 +867,53 @@ public final class ArcanaForgeHost {
         } catch (RuntimeException e) { return false; } // could not count: offer it, as before
     }
 
+    /** Which of a token's own abilities could be played this update, by {@link #twinCard} (null: work it out per card). */
+    private final Map<String, int[]> playableKinds = new java.util.HashMap<>();
+
+    /**
+     * Owner, Dec 11: Card.getAllPossibleAbilities for each of 400 identical Treasures/Food asks every static, cost and
+     * replacement in play the same questions 400 times. A token twin of one already worked out (same card, same state,
+     * same controller) gets the same answer: the same of its own abilities, by position.
+     */
+    private List<SpellAbility> possibleAbilities(Card c, ZoneType z, Player me) {
+        String kind = z == ZoneType.Battlefield && c.isToken() && !c.isFaceDown() ? twinCard(c) : null;
+        int[] known = kind == null ? null : playableKinds.get(kind);
+        if (known != null && !CHECK_KINDS) {
+            List<SpellAbility> own = new ArrayList<>(c.getSpellAbilities()), out = new ArrayList<>();
+            for (int i : known) { SpellAbility sa = own.get(i); sa.setActivatingPlayer(me); out.add(sa); }
+            return out;
+        }
+        List<SpellAbility> all = c.getAllPossibleAbilities(me, true);
+        if (kind != null) {
+            List<SpellAbility> own = new ArrayList<>(c.getSpellAbilities());
+            int[] idx = new int[all.size()];
+            boolean mappable = true;
+            for (int i = 0; i < all.size() && mappable; i++) { idx[i] = own.indexOf(all.get(i)); mappable = idx[i] >= 0; }
+            if (CHECK_KINDS && known != null && !(mappable && java.util.Arrays.equals(known, idx)))
+                throw new IllegalStateException("Chimera: playable kind " + kind + " differs for " + c);
+            if (mappable && known == null) playableKinds.put(kind, idx);
+        }
+        return all;
+    }
+
+    /** A token as far as which of its abilities can be played or paid for: twins give the same key. */
+    private static String twinCard(Card c) {
+        return c.getName() + "|" + c.getController().getId() + "|" + c.isTapped() + "|" + c.hasSickness() + "|" + c.isPhasedOut()
+                + "|" + c.getCounters() + "|" + c.getNetPower() + "/" + c.getNetToughness() + "|" + c.getKeywords() + "|" + c.getAttachedCards().size()
+                + "|" + c.isAttachedToEntity() + "|" + c.getPaperCard() + "|" + c.getSpellAbilities().size() + "|" + c.getCurrentStateName();
+    }
+
+    /** Abilities priced this update, by {@link #twinKind}. */
+    private final Map<String, Boolean> pricedKinds = new java.util.HashMap<>();
+    /** -Dchimera.checkKinds=true: price every one anyway and stop if a reused answer would have been different. */
+    private static final boolean CHECK_KINDS = Boolean.getBoolean("chimera.checkKinds");
+
+    /** A token and one of its abilities, as far as paying for it goes: twins give the same key. */
+    private static String twinKind(Card c, SpellAbility sa) {
+        int index = c.getSpellAbilities().indexOf(sa);
+        return index < 0 ? null : twinCard(c) + "|" + index + "|" + sa;   // granted or alternative: priced one by one
+    }
+
     private boolean affordable(SpellAbility sa, Player me) {
         String failed = failedPayments.get(payKey(sa));
         if (failed != null) { if (failed.equals(manaNow(me))) return false; failedPayments.remove(payKey(sa)); }
@@ -1752,14 +1799,18 @@ public final class ArcanaForgeHost {
         if (game.getPhaseHandler().getTurn() == 0) return;
         JSONArray legal = new JSONArray();
         long legalStart = System.nanoTime();
+        forge.ai.ComputerUtilMana.beginPricing();   // Dec 11: mana sources worked out once for this board
+        try {
         offered.clear();
+        pricedKinds.clear();
+        playableKinds.clear();
         if (combatInput) legal.put(inputKind.equals("InputAttack") ? attackAction(input, you.getPlayer()) : blockAction(input, you.getPlayer()));
         if (priority) {
             Player me = you.getPlayer();
             legal.put(action("PassPriority", "Pass priority", new JSONObject().put("type", "PassPriority").put("playerId", this.me)));
             for (ZoneType z : new ZoneType[]{ZoneType.Hand, ZoneType.Battlefield, ZoneType.Command, ZoneType.Graveyard, ZoneType.Exile}) {
                 for (Card c : me.getCardsIn(z)) {
-                    for (SpellAbility sa : c.getAllPossibleAbilities(me, true)) {
+                    for (SpellAbility sa : possibleAbilities(c, z, me)) {
                         // Mana abilities are offered too, so you can choose which lands/sources to tap and float mana;
                         // Forge's automatic payment then uses the floating mana first.
                         String type = sa.isLandAbility() ? "PlayLand" : sa.isSpell() ? "CastSpell" : "ActivateAbility";
@@ -1770,7 +1821,15 @@ public final class ArcanaForgeHost {
                         String abilityId = "sa" + sa.getId();
                         JSONObject a = new JSONObject().put("type", type).put("playerId", this.me).put("abilityId", abilityId);
                         if (type.equals("ActivateAbility")) a.put("sourceId", cardId); else a.put("cardId", cardId);
-                        boolean affordable = sa.isLandAbility() || sa.isManaAbility() || affordable(sa, me);
+                        // Owner, Dec 11 (Rocco: 400 Treasures and Food, 90+ s per update): identical permanents (same
+                        // card, same state, same controller) can pay for the same ability equally, so it is priced once
+                        // per kind and the answer reused; each one is still offered with its own id.
+                        String kind = z == ZoneType.Battlefield && c.isToken() ? twinKind(c, sa) : null;
+                        Boolean known = kind == null ? null : pricedKinds.get(kind);
+                        boolean affordable = sa.isLandAbility() || sa.isManaAbility() || (known != null ? known : affordable(sa, me));
+                        if (kind != null && known == null) pricedKinds.put(kind, affordable);
+                        if (CHECK_KINDS && known != null && known != affordable(sa, me))
+                            throw new IllegalStateException("Chimera: priced kind " + kind + " differs for " + c);
                         if (affordable) {
                             offered.put(key(type, cardId, abilityId), sa);
                             // An action built without an ability id (an older client, or the app's own cast/replay
@@ -1791,6 +1850,9 @@ public final class ArcanaForgeHost {
                     }
                 }
             }
+        }
+        } finally {
+            forge.ai.ComputerUtilMana.endPricing();
         }
         long legalMs = (System.nanoTime() - legalStart) / 1_000_000, stateStart = System.nanoTime();
         JSONObject builtState = state(game, you == null ? null : you.getPlayer());

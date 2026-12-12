@@ -146,6 +146,17 @@ public final class StormProbe {
                     for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) put(game, o, nm[0]);
                 }
             for (int i = 0; i < 8; i++) put(game, p, "Plains");
+            // storm.tokens: tokens already in play, "script*N;..." (owner, Dec 11: a Rocco board of Treasures and Food)
+            for (String x : System.getProperty("storm.tokens", "").split(";")) if (!x.isBlank()) {
+                String[] nm = x.trim().split("\\*");
+                forge.item.PaperToken pt = forge.model.FModel.getMagicDb().getAllTokens().getToken(nm[0]);
+                for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) {
+                    Card t = forge.game.card.CardFactory.getCard(pt, p, game);
+                    t.setGameTimestamp(game.getNextTimestamp());
+                    game.getAction().moveTo(ZoneType.Battlefield, t, null, forge.game.ability.AbilityKey.newMap());
+                    t.setSickness(false);
+                }
+            }
             forge.item.PaperToken cat = forge.model.FModel.getMagicDb().getAllTokens().getToken("w_1_1_cat");
             for (int i = 0; i < entered; i++) {
                 Card t = forge.game.card.CardFactory.getCard(cat, p, game);

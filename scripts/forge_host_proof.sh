@@ -45,6 +45,12 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra='Prosperous In
   -Dstorm.aiExtra='Grizzly Bears*30;Forest*8' -Dstorm.expectWarnings=0 -Dstorm.expect='Human life 2445 ' \
   -Dstorm.expectMaxWaitMs=45000 -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 5 2 12
+# Owner, Dec 11 (Rocco: 400 Treasures and Food, 90+ s per update): identical tokens are priced once per kind and mana
+# sources once per board. 600 tokens: about 45 s per update before; the check mode compares every reuse at 200+200
+timeout 900s java -Xmx512m -Djava.awt.headless=true "-Dstorm.tokens=c_a_treasure_sac*300;c_a_food_sac*300" \
+  -Dstorm.expectMaxWaitMs=30000 -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 1 2 8
+timeout 900s java -Xmx512m -Djava.awt.headless=true "-Dstorm.tokens=c_a_treasure_sac*200;c_a_food_sac*200" \
+  -Dchimera.checkKinds=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 1 2 8
 # Owner, Dec 9 (the too-large warning): seven Ocelot Prides pass this phone's limit; the first warning goes back (to the
 # last undo point, a few hundred permanents), the second calls the game: you win and the AI resigns.
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=back -Dstorm.choice2=call -Dstorm.expectWarnings=2 \
