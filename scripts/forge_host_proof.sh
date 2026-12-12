@@ -48,6 +48,10 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra='Prosperous In
   org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 5 2 12
 # Owner, Dec 9 (the too-large warning): seven Ocelot Prides pass this phone's limit; the first warning goes back (to the
 # last undo point, a few hundred permanents), the second calls the game: you win and the AI resigns.
+# The too-large warning itself (go back, then call the game), with stacks off so the storm still reaches it
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dchimera.stacks=false -Dstorm.choice=back -Dstorm.choice2=call -Dstorm.expectWarnings=2 \
+  -Dstorm.expectEnd='"winnerId":"offline-you"' -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
 # Token-stacks test branch: 7 Ocelots no longer reaches the too-large warning (that was the wall), and 10 Ocelots,
 # 295,242 Cats, resolves on the phone-size heap
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expectWarnings=0 -Dstorm.expect='Cat Token*=10932' \
