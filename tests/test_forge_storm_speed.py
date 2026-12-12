@@ -160,3 +160,13 @@ def test_ai_board_speed_runs_after_ai_combat_speed_and_the_proof_plays_a_four_pl
     assert proof.count("-Dstorm.ais=3") >= 2 and "-Dchimera.checkTraits=true" in proof
     probe = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StormProbe.java").read_text()
     assert 'Integer.getInteger("storm.ais", 1)' in probe
+
+
+def test_stacks_only_kept_apart_by_cards_that_could_see_the_token():
+    # Owner, Dec 12: a Rocco game where nothing stacked ("watched by Rocco" x147); "are there any other instances?"
+    patch = (ROOT / "scripts/patch_forge_token_stacks.py").read_text()
+    assert "couldSee" in patch and "couldApply" in patch and "SAME_FOR_EVERY_TOKEN" in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dstorm.extra=Rocco, Cabaretti Caterer" in proof and "StackRulesAudit" in proof
+    audit = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StackRulesAudit.java").read_text()
+    assert "STACKAUDIT RESULT" in audit and "performTest" in audit and "canReplace" in audit

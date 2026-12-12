@@ -76,6 +76,16 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expectWarnings=0 -Ds
   -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.expectWarnings=0 -Dstorm.expect='Cat Token*=295242' \
   -Dstorm.expectMaxWaitMs=30000 -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 10 2 12
+# Every card in Forge against the stacking rules: a trigger or replacement judged unable to see a token must agree with
+# Forge's own test for a token entering, on your side and an opponent's (any disagreement fails the proof)
+timeout 1800s java -Xmx3g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StackRulesAudit "$FORGE/forge-gui/" 40
+# Owner, Dec 12 (Rocco game: nothing stacked, "watched by Rocco" x147): cards that can't see your tokens enter no longer
+# keep them apart: your Rocco (its own "enters, if you cast it"), an opponent's Impact Tremors (its own creatures),
+# Rest in Peace and Grafdigger's Cage (graveyard). Same storm as above: one stack, no warning
+timeout 900s java -Xmx512m -Djava.awt.headless=true "-Dstorm.extra=Rocco, Cabaretti Caterer" \
+  "-Dstorm.aiExtra=Impact Tremors;Rest in Peace;Grafdigger's Cage" -Dstorm.expectWarnings=0 -Dstorm.expect='Cat Token*=10932' \
+  -Dstorm.expectMaxWaitMs=30000 -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 7 2 12
 # Owner, Dec 5: a 10,000-card Whtz deck ran Forge's process out of memory on the phone. Under the phone's 512 MB:
 # play several turns against three AIs, with undo (HugeDeckProof); then what stays in memory (BigDeckMemoryProbe).
 timeout 720s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
