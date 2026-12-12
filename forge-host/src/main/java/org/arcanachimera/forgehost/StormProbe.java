@@ -227,11 +227,22 @@ public final class StormProbe {
             if (Integer.getInteger("storm.aiLife") != null) for (Player o : game.getPlayers()) if (o != p) o.setLife(Integer.getInteger("storm.aiLife"), null);   // dev
             for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());   // dev
             for (int i = 0; i < 8; i++) put(game, p, "Plains");
-            for (Player o : game.getPlayers()) if (o != p)   // dev: cards for the AI ("Name*N;...")
+            for (Player o : game.getPlayers()) if (o != p)   // cards for the other side, "Name*N;..." (an AI army that might attack)
                 for (String x : System.getProperty("storm.aiExtra", "").split(";")) if (!x.isBlank()) {
-                    String[] nm = x.trim().split("\\*"); int n = nm.length > 1 ? Integer.parseInt(nm[1]) : 1;
-                    for (int k = 0; k < n; k++) put(game, o, nm[0]);
+                    String[] nm = x.trim().split("\\*");
+                    for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) put(game, o, nm[0]);
                 }
+            // storm.tokens: tokens already in play, "script*N;..." (owner, Dec 11: a Rocco board of Treasures and Food)
+            for (String x : System.getProperty("storm.tokens", "").split(";")) if (!x.isBlank()) {
+                String[] nm = x.trim().split("\\*");
+                forge.item.PaperToken pt = forge.model.FModel.getMagicDb().getAllTokens().getToken(nm[0]);
+                for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) {
+                    Card t = forge.game.card.CardFactory.getCard(pt, p, game);
+                    t.setGameTimestamp(game.getNextTimestamp());
+                    game.getAction().moveTo(ZoneType.Battlefield, t, null, forge.game.ability.AbilityKey.newMap());
+                    t.setSickness(false);
+                }
+            }
             forge.item.PaperToken cat = forge.model.FModel.getMagicDb().getAllTokens().getToken("w_1_1_cat");
             for (int i = 0; i < entered; i++) {
                 Card t = forge.game.card.CardFactory.getCard(cat, p, game);
