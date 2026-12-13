@@ -141,8 +141,17 @@ public final class ArcanaForgeHost {
         int permanents = game.getCardsIn(ZoneType.Battlefield).size();
         boolean threadAlive = false;
         StackTraceElement[] gameStack = null;
-        for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) // Forge's game thread pool ("Game AI Eval" is not it)
-            if (e.getKey().getName().startsWith("Game-") && e.getKey().isAlive()) { threadAlive = true; if (gameStack == null || e.getValue().length > gameStack.length) gameStack = e.getValue(); }
+        for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) { // Forge's game thread pool ("Game AI Eval" is not it)
+            // Owner, Dec 12: after a crash the pool's other, idle "Game-" threads live on for a minute, so "a Game-
+            // thread is alive" said "still working" for 55 s. The game loop is alive only where a thread is in the game.
+            if (!e.getKey().getName().startsWith("Game-") || !e.getKey().isAlive()) continue;
+            boolean inGame = false;
+            for (StackTraceElement f : e.getValue()) if (f.getClassName().startsWith("forge.game.")) { inGame = true; break; }
+            if (!inGame) continue;
+            threadAlive = true;
+            if (gameStack == null || e.getValue().length > gameStack.length) gameStack = e.getValue();
+        }
+        if (!threadAlive && game.isGameOver()) return;
         String board = String.format(java.util.Locale.US, "%,d permanents on the battlefield", permanents);
         if (!threadAlive || (memoryFullSince != 0 && now - memoryFullSince >= 30_000)) {
             stopReported = true;
@@ -438,8 +447,65 @@ public final class ArcanaForgeHost {
         }
     }
 
+    /**
+     * Owner, Dec 12: a Forge error during an AI's turn ended the game loop, and nothing said so: the table showed "Forge
+     * is still working" for a minute, then "Forge stopped", and the error itself went only to the console. An error
+     * that ends one of Forge's game threads now ends the game at once with what went wrong, which reaches the
+     * diagnostics. Installed again after Forge loads (Forge may set its own handler); the one before is still called.
+     */
+    private static final class CrashHandler implements Thread.UncaughtExceptionHandler {
+        final Thread.UncaughtExceptionHandler before;
+        CrashHandler(Thread.UncaughtExceptionHandler before) { this.before = before; }
+        @Override public void uncaughtException(Thread t, Throwable e) {
+            try {
+                ArcanaForgeHost h = current;
+                if (h != null && t.getName().startsWith("Game-")) h.gameCrashed(e);
+            } catch (Throwable ignored) { }
+            if (before != null) before.uncaughtException(t, e);
+            else { System.err.print("Exception in thread \"" + t.getName() + "\" "); e.printStackTrace(); }
+        }
+    }
+
+    private static synchronized void installCrashHandler() {
+        Thread.UncaughtExceptionHandler now = Thread.getDefaultUncaughtExceptionHandler();
+        if (!(now instanceof CrashHandler)) Thread.setDefaultUncaughtExceptionHandler(new CrashHandler(now));
+    }
+
+    void gameCrashed(Throwable e) {
+        if (stopReported || stopping) return;
+        stopReported = true;
+        String what = crashSummary(e);
+        System.err.println("Forge's game thread ended with an error: " + what);
+        Runtime rt = Runtime.getRuntime();
+        try {
+            sink.accept(new JSONObject().put("type", "error").put("code", "FORGE_HOST")
+                    .put("message", "Forge hit an error and stopped this game. This game can't continue; start a new game. Error: " + what)
+                    // ForgeRemote reads this: the next game starts in a fresh Forge process
+                    .put("engineTimingsMs", new JSONObject().put("usedMb", (int) ((rt.totalMemory() - rt.freeMemory()) >> 20)).put("undo", "Low memory")));
+        } catch (Exception ignored) { }
+    }
+
+    /** "IllegalStateException: message · at Class.method:line < ... (cause: ...)": what failed, and where in Forge. */
+    static String crashSummary(Throwable e) {
+        StringBuilder b = new StringBuilder();
+        for (Throwable x = e; x != null && b.length() < 1500; x = x.getCause() == x ? null : x.getCause()) {
+            if (x != e) b.append(" · caused by ");
+            String msg = String.valueOf(x.getMessage());
+            b.append(x.getClass().getSimpleName()).append(": ").append(msg.length() > 200 ? msg.substring(0, 200) + "…" : msg);
+            int n = 0;
+            for (StackTraceElement f : x.getStackTrace()) {
+                String c = f.getClassName();
+                if (!c.startsWith("forge.") || c.contains("$$Lambda")) continue;
+                b.append(n == 0 ? " · at " : " < ").append(c.substring(c.lastIndexOf('.') + 1)).append('.').append(f.getMethodName()).append(':').append(f.getLineNumber());
+                if (++n == 10) break;
+            }
+        }
+        return b.toString();
+    }
+
     public static synchronized void initForge(String assetsDir, ArcanaForgeHost owner) {
         current = owner;
+        installCrashHandler();
         if (forgeLoaded) return;
         // Forge keeps prefs/caches under user.home; Android has no usable home folder, so use the app's own storage.
         String home = System.getProperty("user.home");
@@ -460,6 +526,7 @@ public final class ArcanaForgeHost {
             return null;
         });
         forgeLoaded = true;
+        installCrashHandler();
     }
 
     /** Starts a one-on-one game: you against Forge's AI. Decks are card name → count. */

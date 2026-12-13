@@ -166,3 +166,14 @@ def test_slow_waits_say_where_forge_is_busy_and_the_proof_plays_the_rocco_turn()
     assert "StaticAbilityMode.MinMaxBlocker)) {" in patch and "StaticAbilitySources.holders(game)" in patch
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "Academy Manufactor;Prosperous Innkeeper" in proof and "Human life 467 " in proof
+
+
+def test_a_forge_crash_ends_the_game_at_once_and_says_what_failed():
+    # Owner, Dec 12: "Forge is still working" for 55 s after the game loop had died, and no error in the diagnostics
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert "class CrashHandler implements Thread.UncaughtExceptionHandler" in host
+    assert host.count("installCrashHandler();") >= 2 and "Forge hit an error and stopped this game" in host
+    body = host.split("private void watchBusy(")[1].split("\n    }\n")[0]
+    assert 'startsWith("forge.game.")' in body      # an idle pool thread is not a running game
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dstorm.crash=true" in proof

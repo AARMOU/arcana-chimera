@@ -57,6 +57,10 @@ timeout 1500s java -Xmx512m -Djava.awt.headless=true -Dstorm.ais=3 -Dstorm.fullR
   "-Dstorm.aiExtra=Carnage Tyrant;Earthshaker Dreadmaw;Etali, Primal Conqueror;Grizzly Bears*6;Forest*10" \
   -Dstorm.expect='Cat Token*=250' -Dchimera.checkStatics=true -Dchimera.checkTraits=true -Dchimera.aiTimeout=100000 \
   -Dchimera.noMonteCarlo=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 22
+# Owner, Dec 12 (a Forge error on an AI's turn: "still working" for a minute, then "Forge stopped", no error shown):
+# an error on Forge's game thread must end the game at once and say what failed
+timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.expectEnd='Error: IllegalStateException: StormProbe test crash' \
+  -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 3
 # Owner, Dec 12 (Rocco game, turn 41: an end step making Treasures, Food and Clues at 4-5 s per token): the owner's
 # board from the log (Academy Manufactor, Ocelot Pride, Innkeeper, Avacyn, ...) against three AIs. 83 s here before
 # the rules-text refresh fix in patch_forge_ai_board_speed.py, 12 s after
