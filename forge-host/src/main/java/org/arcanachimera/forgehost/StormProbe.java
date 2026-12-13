@@ -147,7 +147,7 @@ public final class StormProbe {
             put(game, p, "Anointed Procession");
             put(game, p, "Panharmonicon");
             // more cards for the storm, ";"-separated (the proof adds Prosperous Innkeeper: a life trigger per token)
-            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());
+            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) { String[] nm = extra.trim().split("\\*"); for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) put(game, p, nm[0]); }   // "Name" or "Name*N"
             for (Player o : game.getPlayers()) if (o != p)   // cards for the other side, "Name*N;..." (an AI army that might attack)
                 for (String x : System.getProperty("storm.aiExtra", "").split(";")) if (!x.isBlank()) {
                     String[] nm = x.trim().split("\\*");

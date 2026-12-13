@@ -240,3 +240,14 @@ def test_nothing_changes_the_game_from_another_thread_while_it_runs_and_waiting_
     assert "primary.waitingGameThread = null;" in ask and "primary.waitingGameThread = waitingBefore;" in ask
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "spamPass=true" in proof
+
+
+def test_the_too_large_warning_also_watches_memory():
+    # Owner, Dec 13 (turn 40: OutOfMemoryError with no warning; heavy token copies ran memory out below the card count)
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_waiting_triggers_safe.py") < s.index("patch_forge_storm_guard_memory.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_storm_guard_memory.py").read_text()
+    assert "memoryTight" in patch and "System.gc();" in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "Ocelot Pride*12" in proof

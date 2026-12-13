@@ -20,6 +20,7 @@ python3 "$(dirname "$0")/patch_forge_ai_eval_wait.py" "$FORGE"   # Dec 12: a tim
 python3 "$(dirname "$0")/patch_forge_stack_statics_speed.py" "$FORGE"   # Dec 12: spells' stack options without two whole-board passes (Sliver turns)
 python3 "$(dirname "$0")/patch_forge_token_entry_speed.py" "$FORGE"   # Dec 12: each token entering costs less (Rocco end step)
 python3 "$(dirname "$0")/patch_forge_waiting_triggers_safe.py" "$FORGE"   # Dec 13: a trigger event queued while waiting ones are collected can't end the game
+python3 "$(dirname "$0")/patch_forge_storm_guard_memory.py" "$FORGE"   # Dec 13: the too-large warning also watches memory
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -75,6 +76,12 @@ timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -c
 # cards entering, each reuse also worked out the old way (-Dchimera.checkStatics) and compared
 timeout 1200s java -Xmx3g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.EnterReplacementAudit "$FORGE/forge-gui/"
+# Owner, Dec 13 (turn 40: "OutOfMemoryError" and no too-large warning): the Rocco turn-41 board with Exalted Sunborn and
+# 12 more Ocelot Prides; the end step's heavy token copies fill memory below the card count. The warning must come
+# (answered "call the game": you win) before memory runs out
+timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=call -Dstorm.expectWarnings=1 -Dstorm.expectEnd='"winnerId":"offline-you"' \
+  -Dstorm.ais=3 "-Dstorm.extra=$(cat "$ROOT/scripts/rocco_turn41_extra.txt");Exalted Sunborn;Ocelot Pride*12" "-Dstorm.aiExtra=Grizzly Bears*4;Forest*6" \
+  "-Dstorm.tokens=c_a_treasure_sac*15;c_a_food_sac*8;c_a_clue_draw*8" -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 1 0 15
 # Owner, Dec 13 (turn 21: a pass from the app arrived while an update was being worked out, and the game crashed): you
 # (Rocco, played by the soak bot) against Baylen, Bello and Hazel's squirrels, with passes also sent every 20-120 ms
 # from another thread; fails on any Forge error
