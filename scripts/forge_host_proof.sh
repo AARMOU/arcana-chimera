@@ -16,6 +16,7 @@ python3 "$(dirname "$0")/patch_forge_storm_guard.py" "$FORGE"   # Dec 9: the too
 python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: combined triggers, fast entered-this-turn lookup
 python3 "$(dirname "$0")/patch_forge_ai_combat_speed.py" "$FORGE"   # Dec 11: AI combat decisions on huge boards
 python3 "$(dirname "$0")/patch_forge_ai_board_speed.py" "$FORGE"   # Dec 12: AI turns on big boards (4 players, 250 Cats)
+python3 "$(dirname "$0")/patch_forge_ai_eval_wait.py" "$FORGE"   # Dec 12: a timed-out AI evaluation never runs next to the game (turn-31 crash)
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token-stacks TEST branch only (owner, Dec 11)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
@@ -58,6 +59,17 @@ timeout 1500s java -Xmx512m -Djava.awt.headless=true -Dstorm.ais=3 -Dstorm.fullR
   "-Dstorm.aiExtra=Carnage Tyrant;Earthshaker Dreadmaw;Etali, Primal Conqueror;Grizzly Bears*6;Forest*10" \
   -Dstorm.expect='Cat Token*=250' -Dchimera.checkStatics=true -Dchimera.checkTraits=true -Dchimera.aiTimeout=100000 \
   -Dchimera.noMonteCarlo=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 22
+# Owner, Dec 12 (a Forge error on an AI's turn: "still working" for a minute, then "Forge stopped", no error shown):
+# an error on Forge's game thread must end the game at once and say what failed
+timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.expectEnd='Error: IllegalStateException: StormProbe test crash' \
+  -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 3
+# Owner, Dec 12 (turn 31 of a four-player game, Rocco vs Pantlaza, Sliver Overlord and The Wandering Minstrel: the game
+# loop died during an AI's turn): the same decks, every seat played by Forge's AI with a 1 s thinking limit so its
+# evaluations time out often (patch_forge_ai_eval_wait.py); fails on any Forge error, or a step stuck for 5 minutes
+D="$ROOT/forge-host/decks"
+timeout 1500s java -Xmx512m -Djava.awt.headless=true -Dchimera.aiTimeout=1 -Dsoak.stepLimit=300 -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.SoakTest "$FORGE/forge-gui/" "$D" decks="$D/rocco.txt,$D/pantlaza.txt,$D/sliver.txt,$D/minstrel.txt" \
+  seat0=ai ai=LITE games=1 seed=2 turns=30
 # Owner, Dec 12 (Rocco game, turn 41: an end step making Treasures, Food and Clues at 4-5 s per token): the owner's
 # board from the log (Academy Manufactor, Ocelot Pride, Innkeeper, Avacyn, ...) against three AIs. 83 s here before
 # the rules-text refresh fix in patch_forge_ai_board_speed.py, 12 s after

@@ -48,7 +48,12 @@ public final class StormProbe {
             if (m == null) continue;
             String type = m.optString("type");
             if (type.equals("gameOver")) { end = "game over: " + m; break; }
-            if (type.equals("error")) { notes++; System.out.println("STORM " + m.optString("code") + ": " + m.optString("message")); continue; }
+            if (type.equals("error")) {
+                notes++; System.out.println("STORM " + m.optString("code") + ": " + m.optString("message"));
+                // storm.crash: the host must end the game at once, saying what failed
+                if (m.optString("code").equals("FORGE_HOST")) { end = "forge error: " + m.optString("message"); break; }
+                continue;
+            }
             if (type.equals("mulliganDecision")) { host.handle(new JSONObject().put("type", "keepHand")); continue; }
             if (!type.equals("stateUpdate") || !m.optBoolean("interactive")) continue;
             long waited = sent == 0 ? 0 : TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sent);
@@ -65,6 +70,9 @@ public final class StormProbe {
             if (!seeded && turn >= 3 && s.optString("currentStep").contains("MAIN") && (aiSide ? !mine : mine)) {
                 seeded = true; seedTurn = turn;
                 seed(host.gameForTest(), aiSide ? ArcanaForgeHost.AI_ID : ArcanaForgeHost.HUMAN_ID, ocelots, entered);
+                if (Boolean.getBoolean("storm.crash")) { // owner, Dec 12: an error inside Forge's game loop, on its own thread
+                    host.gameForTest().getAction().invoke(() -> { throw new IllegalStateException("StormProbe test crash"); });
+                }
             }
             JSONObject decision = m.optJSONObject("pendingDecision"), send;
             if (decision != null && decision.optBoolean("chimeraStormWarning")) {

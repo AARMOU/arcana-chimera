@@ -178,3 +178,33 @@ def test_slow_waits_say_where_forge_is_busy_and_the_proof_plays_the_rocco_turn()
     assert "StaticAbilityMode.MinMaxBlocker)) {" in patch and "StaticAbilitySources.holders(game)" in patch
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "Academy Manufactor;Prosperous Innkeeper" in proof and "Human life 467 " in proof
+
+
+def test_a_forge_crash_ends_the_game_at_once_and_says_what_failed():
+    # Owner, Dec 12: "Forge is still working" for 55 s after the game loop had died, and no error in the diagnostics
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert "class CrashHandler implements Thread.UncaughtExceptionHandler" in host
+    assert host.count("installCrashHandler();") >= 2 and "Forge hit an error and stopped this game" in host
+    body = host.split("private void watchBusy(")[1].split("\n    }\n")[0]
+    assert 'startsWith("forge.game.")' in body      # an idle pool thread is not a running game
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dstorm.crash=true" in proof
+
+
+def test_a_timed_out_ai_evaluation_never_runs_next_to_the_game_and_the_owners_decks_play_whole_games():
+    # Owner, Dec 12 (turn 31): Forge gave up on a slow AI evaluation after 2 s and went on while it kept changing the game
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_ai_board_speed.py") < s.index("patch_forge_ai_eval_wait.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_ai_eval_wait.py").read_text()
+    assert "while (t.isAlive() && System.nanoTime() - waitStart < TimeUnit.SECONDS.toNanos(60))" in patch
+    assert "t.join(2000); // 2 seconds wait" in patch    # the anchor it replaces
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    step = proof.split("seat0=ai")[0].rsplit("timeout 1500s", 1)[1]
+    assert "-Dchimera.aiTimeout=1" in step and "rocco.txt" in step and "sliver.txt" in step
+    for deck in ("rocco", "pantlaza", "sliver", "minstrel"):
+        lines = (ROOT / f"forge-host/decks/{deck}.txt").read_text().splitlines()
+        assert lines[0].startswith("COMMANDER ")
+        assert 1 + sum(int(l.split(" ", 1)[0]) for l in lines[1:] if l.strip()) == 100, deck
+    soak = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java").read_text()
+    assert 'return "FAIL FORGE_CRASH' in soak
