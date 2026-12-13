@@ -53,17 +53,18 @@ public final class StackStaticsAudit {
             if (m.optString("type").equals("stateUpdate") && m.optBoolean("interactive")) break;
         }
         Game game = host.gameForTest();
+        Player[] sides = new Player[2];   // you, an opponent
+        for (Player q : game.getPlayers()) if (q.getController().isAI()) sides[1] = q; else sides[0] = q;
         if (bench) { bench(game, args.length > 2 ? args[2] : null); System.exit(0); }
         List<String> failures = new ArrayList<>();
         int[] n = new int[5];   // cards with statics reaching the stack, spells checked, of them skipped, named cards, their skips
         CountDownLatch done = new CountDownLatch(1);
         game.getAction().invoke(() -> { try {
-            Player you = null, opp = null;
-            for (Player q : game.getPlayers()) if (q.getController().isAI()) opp = q; else you = q;
+            Player you = sides[0], opp = sides[1];
             for (Player p : new Player[] { you, opp })
                 for (String name : HAND) put(game, p, name, ZoneType.Hand);
             for (PaperCard pc : forge.model.FModel.getMagicDb().getCommonCards().getUniqueCards()) {
-                if (!reachesStackText(pc)) continue;
+                if (Boolean.getBoolean("audit.namedOnly") || !reachesStackText(pc)) continue;
                 for (Player owner : new Player[] { you, opp }) {
                     Card r;
                     try { r = put(game, owner, pc.getName(), ZoneType.Battlefield); }
@@ -88,19 +89,33 @@ public final class StackStaticsAudit {
             }
             // Dec 13: statics that name what they affect (Self, Enchanted, Equipped, AttachedBy Self) on your battlefield,
             // attached to a creature when they attach; the same card in your hand is cast too (its own "Self").
+            // the passes only run while something gives spells an ability on the stack (as in the owner's games)
+            Card hatchery = forge.game.card.CardFactory.getCard(forge.model.FModel.getMagicDb().getCommonCards().getCard("Hatchery Sliver"), opp, game);
+            opp.getZone(ZoneType.Battlefield).add(hatchery);
             int step = Integer.getInteger("audit.definedEvery", 1);
             int k = 0;
             for (PaperCard pc : forge.model.FModel.getMagicDb().getCommonCards().getUniqueCards()) {
                 if (!definedText(pc) || (k++ % step) != 0) continue;
                 Card bears = null, r = null, inHand = null;
                 try {
-                    bears = put(game, you, "Grizzly Bears", ZoneType.Battlefield);
-                    r = put(game, you, pc.getName(), ZoneType.Battlefield);
+                    bears = forge.game.card.CardFactory.getCard(forge.model.FModel.getMagicDb().getCommonCards().getCard("Grizzly Bears"), you, game);
+                    you.getZone(ZoneType.Battlefield).add(bears);
+                    // placed directly: "as this enters, choose ..." would wait for an answer, and doesn't matter here
+                    r = forge.game.card.CardFactory.getCard(forge.model.FModel.getMagicDb().getCommonCards().getCard(pc.getName()), you, game);
+                    you.getZone(ZoneType.Battlefield).add(r);
+                    r.setSickness(false);
                     if (r.isEquipment() || r.isAura()) r.attachToEntity(bears, null, true);
                     inHand = put(game, you, pc.getName(), ZoneType.Hand);
                 } catch (RuntimeException e) { failures.add(pc.getName() + " (named): " + e); }
                 n[3]++;
+                if (n[3] % 250 == 0) System.out.println("STACK STATICS progress: " + n[3] + " named cards, " + n[4] + " skips");
                 try { game.getAction().checkStaticAbilities(false); } catch (RuntimeException e) { failures.add(pc.getName() + " statics: " + e); }
+                if (n[3] == 1 || Boolean.getBoolean("audit.dump")) {   // what counts as reaching (none should, for most spells)
+                    for (Card c : game.getCardsInGame()) for (forge.game.staticability.StaticAbility st : c.getStaticAbilities())
+                        if (st.checkMode(forge.game.staticability.StaticAbilityMode.Continuous) && st.zonesCheck()
+                                && (st.hasParam("AffectedDefined") || (st.hasParam("AffectedZone") && st.getParam("AffectedZone").contains("Stack"))))
+                            System.out.println("STACK STATICS dump: " + c.getName() + " in " + c.getZone() + ": " + st.getParam("AffectedDefined") + " / " + st.getParam("AffectedZone") + " / " + st.getParam("Affected"));
+                }
                 for (Card c : new ArrayList<>(you.getCardsIn(ZoneType.Hand))) {
                     for (SpellAbility sa : new ArrayList<>(c.getSpells())) {
                         sa.setActivatingPlayer(you);
