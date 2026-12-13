@@ -25,3 +25,14 @@ def test_token_art_picker_in_the_deck_builder():
     # a double-sided token shows the face with this name, not its front
     assert 'face.optString("name").equals(base, ignoreCase = true)' in ART
     assert 'if (chimeraTokenArt) ChimeraTokenArtPicker { chimeraTokenArt = false }' in PATCH and '"TOKEN ART"' in PATCH
+
+
+def test_counter_removal_cost_is_asked_and_stuck_questions_are_cancelled():
+    # Owner, Dec 13: Lieutenant Commander Data's "Remove three counters from among creatures you control" stopped the game
+    assert "input instanceof forge.player.HumanCostDecision.InputSelectCardToRemoveCounter rc" in HOST
+    assert "private void askRemoveCounter(" in HOST
+    assert "input == autoAnswered && pending == null" in HOST and "cancel(you);" in HOST
+    # an answer whose work asks a further question is given once
+    assert "if (!claimed.compareAndSet(false, true)) return true;" in HOST
+    scenarios = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/PromptScenarios.java").read_text(encoding="utf-8")
+    assert '"T-data-counters", "T-data-cancel"' in scenarios

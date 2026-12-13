@@ -196,6 +196,8 @@ public final class ArcanaForgeHost {
     }
     private volatile Input lastAutoPaid;
     private volatile Input lastPrompted;
+    /** Dec 13: the last question answered automatically, and the last one cancelled because the answer didn't take. */
+    private volatile Input autoAnswered, autoCancelled;
     private volatile Input lifeAsked; // the payment waiting on "pay with life?"
     /** This person's "always yes" optional triggers (Forge's yieldKey: card and trigger), for this game. */
     private final java.util.Set<String> alwaysAccept = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -1775,19 +1777,28 @@ public final class ArcanaForgeHost {
         ArcanaForgeHost h = primary;
         Thread waiting = h.waitingGameThread;
         if (waiting == null || waiting == Thread.currentThread()) { work.run(); return true; }
-        java.util.concurrent.FutureTask<Void> task = new java.util.concurrent.FutureTask<>(work, null);
+        // Dec 13 (Data's counter cost): the work is run once, by whichever thread claims it. Work that asks a further
+        // question (which kind of counter) stops the game thread waiting while it runs; before, that looked like "it
+        // stopped waiting first" (a running task can still be cancelled) and the answer was given a second time from here.
+        java.util.concurrent.atomic.AtomicBoolean claimed = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.FutureTask<Void> task = new java.util.concurrent.FutureTask<>(() -> { if (claimed.compareAndSet(false, true)) work.run(); }, null);
         h.gameTasks.add(task);
         while (true) {
             try {
                 task.get(50, TimeUnit.MILLISECONDS);
                 return true;
             } catch (java.util.concurrent.TimeoutException notYet) {
-                if (h.waitingGameThread != waiting && task.cancel(false)) return false;   // it stopped waiting first
+                if (h.waitingGameThread != waiting) {
+                    if (!claimed.compareAndSet(false, true)) return true;   // the game thread is doing it (and may be asking you)
+                    task.cancel(false);
+                    return false;   // it stopped waiting first: given from here
+                }
             } catch (java.util.concurrent.CancellationException e) {
                 return false;
             } catch (InterruptedException e) {
-                task.cancel(false);
                 Thread.currentThread().interrupt();
+                if (!claimed.compareAndSet(false, true)) return true;
+                task.cancel(false);
                 return false;
             } catch (java.util.concurrent.ExecutionException e) {
                 Throwable c = e.getCause();
@@ -2013,8 +2024,22 @@ public final class ArcanaForgeHost {
         // InputLockUI is Forge's "waiting for actions" lock while its game thread works: not a decision. Show state only.
         if (inputKind.equals("InputLockUI")) input = null;
         if (input != null && !priority && !combatInput && input != lastPrompted && decisionForInput(input, you, game)) { lastPrompted = input; return; }
+        // Owner, Dec 13 (Data's counter cost: the game stopped): an automatic answer Forge didn't accept left it waiting
+        // on a question nobody would answer again. Still the same question: cancel it (Forge's cancel pays nothing).
+        if (input != null && !priority && !combatInput && input == lastPrompted && input == autoAnswered && pending == null) {
+            if (input != autoCancelled) {
+                autoCancelled = input;
+                defaultedPrompts.add("cancelled unanswerable " + inputKind);
+                error("Forge was still waiting on a question Arcana can't show (" + inputKind + "); it was cancelled.");
+                cancel(you);
+                return;
+            }
+            error("Forge is stuck on a question Arcana can't show (" + inputKind + "). Please send diagnostics.");
+            autoAnswered = null;
+        }
         if (input != null && !priority && !combatInput && input != lastPrompted) {
             notice("input-" + inputKind, "Forge asked something Arcana can't show yet (" + inputKind + "); it was answered automatically.");
+            autoAnswered = input;
             // Milestone 1 stand-in until combat/targets reach Arcana's screens: Forge's default (no attack,
             // no block, its suggested target) so the game never waits on a prompt the UI can't show yet.
             lastPrompted = input;
@@ -3077,6 +3102,44 @@ public final class ArcanaForgeHost {
         return r;
     }
 
+    /**
+     * Owner, Dec 13 (Lieutenant Commander Data: "{1}, Remove three counters from among creatures you control: Draw a
+     * card" stopped the game): Forge has you tap creatures one counter at a time until enough are chosen. Arcana can't
+     * show that yet, so it was answered automatically, fell short, and Forge waited for ever. Now it's asked one counter
+     * at a time ("2 more"): each pick removes one counter from that creature (Forge asks which kind if it has several);
+     * Cancel stops paying.
+     */
+    private void askRemoveCounter(forge.player.HumanCostDecision.InputSelectCardToRemoveCounter in, PlayerControllerHuman you) throws Exception {
+        int need = field(in, "max") instanceof Integer n ? n : 1;
+        forge.game.GameEntityCounterTable table = in.getCounterTable();
+        int left = need - table.totalValues();
+        if (left <= 0) { in.selectButtonOK(); return; }
+        forge.game.card.CounterType type = field(in, "counterType") instanceof forge.game.card.CounterType t ? t : null;
+        Map<String, Object> objects = new LinkedHashMap<>();
+        JSONArray options = new JSONArray(); JSONObject info = new JSONObject();
+        if (field(in, "validChoices") instanceof Iterable<?> it) for (Object o : it) {
+            if (!(o instanceof Card c)) continue;
+            int spare = 0;
+            for (com.google.common.collect.Multiset.Entry<forge.game.card.CounterType> e : c.getCounters().entrySet())
+                if ((type == null || e.getElement().equals(type)) && c.canRemoveCounters(e.getElement())) spare += Math.max(0, e.getCount() - table.get(null, c, e.getElement()));
+            if (spare <= 0) continue;
+            String id = cardId(c); objects.put(id, c); options.put(id); info.put(id, cardInfo(c));
+        }
+        if (options.length() == 0) { cancel(you); return; }   // not enough counters left: Forge's cancel (nothing is paid)
+        String what = type == null ? "counter" : type.getName().toLowerCase(java.util.Locale.ROOT) + " counter";
+        JSONObject d = decisionBase("SelectCardsDecision", "Remove a " + what + ": choose a creature (" + left + " more to remove)")
+                .put("options", options).put("minSelections", 1).put("maxSelections", 1).put("cardInfo", info).put("canCancel", true);
+        openForInput(d, objects, r -> {
+            if (r.optString("type").equals("CancelDecisionResponse")) { cancel(you); return; }
+            JSONArray ids = r.optJSONArray("selectedCards");
+            if (ids != null && ids.length() > 0 && objects.get(ids.optString(0)) instanceof Card c) in.selectCard(c, null, null);
+            try {
+                if (need - table.totalValues() <= 0) in.selectButtonOK();
+                else askRemoveCounter(in, you);
+            } catch (Exception e) { error("Forge host problem: " + describe(e)); }
+        });
+    }
+
     private void openForInput(JSONObject json, Map<String, Object> objects, java.util.function.Consumer<JSONObject> onAnswer) throws Exception {
         synchronized (sendLock) { pending = new Decision(json.getString("id"), json, objects, onAnswer); }
         emitDecision();
@@ -3574,6 +3637,7 @@ public final class ArcanaForgeHost {
             });
             return true;
         }
+        if (input instanceof forge.player.HumanCostDecision.InputSelectCardToRemoveCounter rc) { askRemoveCounter(rc, you); return true; }
         if (kind.equals("InputSelectEntitiesFromList") || kind.equals("InputSelectCardsFromList")) {
             Object choices = field(input, "validChoices");
             int min = field(input, "min") instanceof Integer n ? n : 0, max = field(input, "max") instanceof Integer n ? n : 1;

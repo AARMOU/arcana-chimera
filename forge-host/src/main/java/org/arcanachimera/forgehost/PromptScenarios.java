@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -44,6 +44,7 @@ public final class PromptScenarios {
                     : name.startsWith("P") ? alwaysNo() : name.startsWith("Q") ? logSpeed()
                     : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
                     : name.equals("S-card-marks") ? cardMarks()
+                    : name.equals("T-data-counters") ? dataCounters(false) : name.equals("T-data-cancel") ? dataCounters(true)
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -118,6 +119,7 @@ public final class PromptScenarios {
                     continue;
                 }
                 if (m.optString("type").equals("stateUpdate")) last = m;
+                if (Boolean.getBoolean("ps.trace") && m.optJSONObject("pendingDecision") != null) System.out.println("  TRACE v" + m.optInt("stateVersion") + " pending " + m.getJSONObject("pendingDecision").optString("id") + " " + m.getJSONObject("pendingDecision").optString("type"));
                 return m;
             }
         }
@@ -131,7 +133,7 @@ public final class PromptScenarios {
 
         void answer(JSONObject decision, JSONObject response) throws Exception {
             answered.add(decision.getString("id"));
-            System.out.println("  decision " + decision.optString("type") + ": " + decision.optString("prompt") + " -> " + response);
+            System.out.println("  decision " + decision.optString("id") + " " + decision.optString("type") + ": " + decision.optString("prompt") + " -> " + response);
             send(new JSONObject().put("type", "SubmitDecision").put("playerId", ArcanaForgeHost.HUMAN_ID)
                     .put("response", response.put("decisionId", decision.getString("id"))));
         }
@@ -907,6 +909,90 @@ public final class PromptScenarios {
                 return "FAIL: stuck (cast " + cast + ") notices " + s.notices;
             }
             return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    private static int counters(JSONObject state, String id) {
+        JSONObject c = state.getJSONObject("cards").optJSONObject(id);
+        if (c == null || c.optJSONObject("counters") == null) return 0;
+        int n = 0;
+        for (String k : c.getJSONObject("counters").keySet()) n += c.getJSONObject("counters").optInt(k);
+        return n;
+    }
+
+    private static int handSize(JSONObject state) {
+        for (Object o : state.getJSONArray("players")) {
+            JSONObject p = (JSONObject) o;
+            if (p.optString("playerId").equals(ArcanaForgeHost.HUMAN_ID)) return p.optInt("handSize");
+        }
+        return -1;
+    }
+
+    /**
+     * Owner, Dec 13 (the game stopped when Lieutenant Commander Data's "{1}, Remove three counters from among creatures
+     * you control: Draw a card" was activated): Data with a +1/+1 counter, Grizzly Bears with a +1/+1 and a shield
+     * counter. Asked one counter at a time (and which kind, for the Bears): three picks draw a card and remove all three;
+     * cancelling after the first pick pays nothing, and the game goes on either way.
+     */
+    private static String dataCounters(boolean cancel) throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Lieutenant Commander Data|Counters:P1P1=1;Grizzly Bears|Counters:P1P1=1,SHIELD=1;Island;Island",
+                "aibattlefield=", "aihand="), "Lieutenant Commander Data");
+        try {
+            boolean activated = false;
+            int picks = 0, kinds = 0, handBefore = -1;
+            String data = null, bears = null;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    if (d.optString("type").equals("SelectCardsDecision") && d.optString("prompt").startsWith("Remove a")) {
+                        if (cancel && picks == 1) { s.answer(d, new JSONObject().put("type", "CancelDecisionResponse")); picks++; continue; }
+                        JSONArray opts = d.getJSONArray("options");
+                        // Data's one counter first, then the Bears' two
+                        String pick = picks == 0 && opts.toList().contains(data) ? data : bears;
+                        if (!opts.toList().contains(pick)) return "FAIL: pick " + picks + " offered " + opts + " (Data " + data + ", Bears " + bears + ")";
+                        picks++;
+                        s.answer(d, new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", new JSONArray().put(pick)));
+                        continue;
+                    }
+                    // which kind of counter (the Bears have two)
+                    kinds++;
+                    JSONObject r = d.optString("type").equals("ChooseOptionDecision") ? new JSONObject().put("type", "OptionChosenResponse").put("optionIndex", 0)
+                            : d.optString("type").equals("SelectCardsDecision") && d.optJSONArray("options") != null && d.getJSONArray("options").length() > 0
+                            ? new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", new JSONArray().put(d.getJSONArray("options").get(0))) : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (data == null) {
+                    data = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Lieutenant Commander Data").get(0);
+                    bears = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").get(0);
+                    handBefore = handSize(state);
+                }
+                if (!activated) {
+                    JSONArray legal = m.getJSONArray("legalActions");
+                    for (int i = 0; i < legal.length(); i++) {
+                        JSONObject a = legal.getJSONObject(i).getJSONObject("action");
+                        if (legal.getJSONObject(i).optString("actionType").equals("ActivateAbility") && data.equals(a.optString("sourceId"))
+                                && !legal.getJSONObject(i).optString("description").contains("{T}")) { activated = true; s.send(a); break; }
+                    }
+                    if (!activated) return "FAIL: Data's ability wasn't offered";
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                int left = counters(state, data) + counters(state, bears), drawn = handSize(state) - handBefore;
+                if (cancel) return picks == 2 && left == 3 && drawn == 0 ? "PASS: cancelled after one pick; nothing paid, no card drawn, the game went on"
+                        : "FAIL: after cancelling: " + left + " counters left (want 3), " + drawn + " drawn (want 0), picks " + picks;
+                return picks == 3 && left == 0 && drawn == 1 ? "PASS: three counters removed one at a time (" + kinds + " counter-kind question(s)), a card drawn, the game went on"
+                        : "FAIL: " + left + " counters left (want 0), " + drawn + " drawn (want 1), picks " + picks + ", kind questions " + kinds;
+            }
+            return "FAIL: timed out (activated " + activated + ", picks " + picks + ")";
         } finally { s.close(); }
     }
 
