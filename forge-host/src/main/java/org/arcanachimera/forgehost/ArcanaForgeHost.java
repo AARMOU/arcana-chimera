@@ -571,6 +571,28 @@ public final class ArcanaForgeHost {
     /** Test-only: the running Forge game, for rules checks in the soak test (read-only). */
     public Game gameForTest() { return match == null ? null : match.getGame(); }
 
+    /** Test only (SoakTest seat0=ai): Forge's AI plays the host's seat too, so a whole game runs on the real decks. */
+    public void aiPlaysHostSeatForTest() {
+        PlayerControllerHuman pch = humanController();
+        Game game = gameForTest();
+        if (pch == null || game == null || game.isGameOver()) return;
+        Player p = pch.getPlayer();
+        forge.ai.LobbyPlayerAi ai = new forge.ai.LobbyPlayerAi(p.getName(), null);
+        p.dangerouslySetController(new forge.ai.PlayerControllerAi(game, p, ai));
+        p.getRegisteredPlayer().setPlayer(ai);
+        pch.getInputQueue().clearInputs();
+        // nothing prompts this seat any more, so look at the table once a second (as a person watching would)
+        Thread t = new Thread(() -> {
+            while (!game.isGameOver() && !left) {
+                scheduleEmit();
+                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+            }
+            scheduleEmit();
+        }, "test-watch");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private static PaperCard card(String name) {
         PaperCard pc = FModel.getMagicDb().getCommonCards().getCard(name);
         if (pc == null) throw new IllegalArgumentException("Forge has no card named " + name);

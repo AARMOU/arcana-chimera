@@ -123,7 +123,11 @@ public final class SoakTest {
         String[] hr = opt.get("humans").split("-");
         int minH = Integer.parseInt(hr[0]), maxH = Integer.parseInt(hr[hr.length - 1]);
 
-        List<Deck> decks = loadDecks(assets);
+        // Owner's games, Dec 12: decks=a.txt,b.txt,... plays exactly these decks in this seat order (file format: a
+        // "COMMANDER <name>" line, then "N Card" lines); seat0=ai lets Forge's AI play the first deck too.
+        List<Deck> fixed = opt.containsKey("decks") ? loadDeckFiles(opt.get("decks")) : null;
+        boolean aiSeat0 = "ai".equals(opt.get("seat0"));
+        List<Deck> decks = fixed != null ? fixed : loadDecks(assets);
         System.out.println("SOAK decks loaded: " + decks.size() + "; games " + games + ", seeds " + seed0 + "–" + (seed0 + games - 1)
                 + ", turn limit " + turns + ", players " + minP + "–" + maxP + ", people " + minH + "–" + maxH + ", AI " + opt.get("ai"));
         ArcanaForgeHost.lazyCards = false;
@@ -135,12 +139,14 @@ public final class SoakTest {
             long seed = seed0 + g;
             Random rng = new Random(seed);
             MyRandom.setRandom(new Random(seed)); // Forge's shuffles and AI choices
-            int players = minP + (int) (seed % (maxP - minP + 1));
+            int players = fixed != null ? fixed.size() : minP + (int) (seed % (maxP - minP + 1));
             List<Deck> pick = new ArrayList<>();
-            for (int i = 0; i < players; i++) pick.add(decks.get(rng.nextInt(decks.size())));
+            for (int i = 0; i < players; i++) pick.add(fixed != null ? fixed.get(i) : decks.get(rng.nextInt(decks.size())));
             int humans = Math.min(players, minH + (int) ((seed / 3) % (maxH - minH + 1)));
             Game game = new Game(seed, rng, pick, turns, ArcanaForgeHost.AiStrength.valueOf(opt.get("ai")), forgeDir);
             game.humans = humans;
+            game.aiSeat0 = aiSeat0;
+            if (opt.containsKey("boost")) { String[] b = opt.get("boost").split(":"); game.boostTurn = Integer.parseInt(b[0]); game.boostCount = Integer.parseInt(b[1]); }
             String outcome;
             try { outcome = game.play(); }
             catch (Throwable t) { outcome = "FAIL HOST_ERROR " + t; t.printStackTrace(); }
@@ -185,6 +191,9 @@ public final class SoakTest {
         boolean youLost;
         /** Multiplayer: how many seats are people (seat 0 is the host; the rest are Wi-Fi/internet guests). */
         int humans = 1;
+        boolean aiSeat0, aiSeat0Done;
+        /** boost=T:N (seat0=ai): on turn T each player's next N permanent cards from their library enter the battlefield. */
+        int boostTurn = -1, boostCount;
         /** This bot's seat, and the bots for the guests' seats (host bot only). */
         String me = ArcanaForgeHost.HUMAN_ID;
         final List<Game> guests = new ArrayList<>();
@@ -239,6 +248,7 @@ public final class SoakTest {
                             System.out.println("SOAK seed=" + seed + " " + bot.me + " left on turn " + bot.turn);
                         }
                     }
+                    if (aiSeat0Done) return watchAiGame(host);
                     if (!any && System.currentTimeMillis() - lastMessage > 45_000) {
                         for (Game bot : people) if (bot.youLost && !bot.gameOverSeen && !bot.gone)
                             return "FAIL NO_GAMEOVER " + bot.me + " lost at turn " + bot.turn + " but Arcana was never told";
@@ -249,9 +259,66 @@ public final class SoakTest {
             } finally { liveMbAtEnd = liveMb(); host.shutdown(); } // owner, Nov 21: memory a whole game keeps
         }
 
+        /**
+         * seat0=ai: every seat is Forge's AI, so nobody is prompted and the table isn't sent; watch the game itself.
+         * Prints each turn's time and board size, any step over 5 s, and fails on a Forge error or a step stuck 3 minutes.
+         */
+        String watchAiGame(ArcanaForgeHost host) throws Exception {
+            forge.game.Game g = host.gameForTest();
+            if (boostTurn > 0) g.subscribeToEvents(new Object() { // on Forge's own thread, as the turn begins
+                @com.google.common.eventbus.Subscribe
+                public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
+            });
+            String lastStep = ""; long stepStart = System.nanoTime(), turnStart = System.nanoTime(); int lastTurn = -1;
+            long deadline = System.currentTimeMillis() + 40 * 60_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = inbox.poll(100, TimeUnit.MILLISECONDS);
+                if (m != null && "error".equals(m.optString("type")) && m.optString("message").startsWith("Forge hit an error"))
+                    return "FAIL FORGE_CRASH turn " + lastTurn + " " + lastStep + ": " + m.optString("message");
+                if (g.isGameOver()) return "GAME OVER on turn " + g.getPhaseHandler().getTurn() + " winner "
+                        + (g.getOutcome() == null || g.getOutcome().getWinningPlayer() == null ? "none" : g.getOutcome().getWinningPlayer().getPlayer().getName());
+                var ph = g.getPhaseHandler();
+                int t = ph.getTurn();
+                String step = t + " " + ph.getPlayerTurn() + " " + ph.getPhase();
+                int perms = g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size();
+                long now = System.nanoTime();
+                if (!step.equals(lastStep)) {
+                    double ss = (now - stepStart) / 1e9;
+                    if (ss > 5 && !lastStep.isEmpty()) System.out.printf("SOAK slow step %s: %.1f s (%d permanents)%n", lastStep, ss, perms);
+                    if (t != lastTurn) {
+                        if (lastTurn >= 0) System.out.printf("SOAK turn %d took %.1f s; now %d permanents, life %s%n", lastTurn, (now - turnStart) / 1e9, perms,
+                                g.getPlayers().stream().map(p -> p.getName() + " " + p.getLife()).toList());
+                        lastTurn = t; turn = t; turnStart = now;
+                        if (t > turnLimit) return "TURN LIMIT " + turnLimit;
+                    }
+                    lastStep = step; stepKey = step; stepStart = now;
+                } else if ((now - stepStart) / 1e9 > Integer.getInteger("soak.stepLimit", 180)) return "FAIL STALL step " + step + " over 3 minutes (" + perms + " permanents)\n" + stacks();
+            }
+            return "FAIL STALL game over 40 minutes";
+        }
+
+        /** Big boards sooner: the real decks' own permanents, from each library, onto the battlefield (on Forge's thread). */
+        void boost(forge.game.Game g) {
+            for (forge.game.player.Player p : g.getPlayers()) {
+                int n = 0;
+                for (forge.game.card.Card c : new ArrayList<>(p.getCardsIn(forge.game.zone.ZoneType.Library))) {
+                    if (n >= boostCount) break;
+                    if (!c.isPermanent() || c.isLand() || c.isAura() || c.isPlaneswalker() || c.isBattle()) continue;
+                    g.getAction().moveTo(forge.game.zone.ZoneType.Battlefield, c, null, forge.game.ability.AbilityKey.newMap());
+                    c.setSickness(false);
+                    n++;
+                }
+            }
+            System.out.println("SOAK boost on turn " + g.getPhaseHandler().getTurn() + ": " + g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size() + " permanents");
+        }
+
         /** One message to this bot's seat. A non-null result ends the game. */
         String onMessage(ArcanaForgeHost host, JSONObject m, List<ArcanaForgeHost.Seat> seats) throws Exception {
             String type = m.optString("type");
+            if (aiSeat0 && !aiSeat0Done && host.gameForTest() != null && host.gameForTest().getPhaseHandler().getTurn() >= 1) {
+                aiSeat0Done = true;
+                host.aiPlaysHostSeatForTest();
+            }
             switch (type) {
                 case "error" -> {
                     String text = m.optString("message");
@@ -260,6 +327,7 @@ public final class SoakTest {
                         return "FAIL LOCKED blockers refused with code " + m.optString("code") + " (Arcana's block screen stays locked): " + text;
                     if (text.contains("can't show yet")) return "FAIL UNBRIDGED " + text;
                     if (text.startsWith("Forge host problem")) return "FAIL HOST_ERROR " + text;
+                    if (text.startsWith("Forge hit an error")) return "FAIL FORGE_CRASH " + text;
                 }
                 case "gameStarted" -> { // each person is "you" in exactly their own seat
                     int mine = 0; boolean right = false;
@@ -520,6 +588,23 @@ public final class SoakTest {
     }
 
     /** Arcana's bundled decks: precons/*.txt ([COMMANDER] section) and argentum/commander-decks.json. */
+    static List<Deck> loadDeckFiles(String paths) throws Exception {
+        List<Deck> out = new ArrayList<>();
+        for (String path : paths.split(",")) {
+            String commander = null;
+            List<String> cards = new ArrayList<>();
+            for (String line : Files.readAllLines(Path.of(path.trim()))) {
+                line = line.trim();
+                if (line.startsWith("COMMANDER ")) { commander = line.substring(10).trim(); continue; }
+                var m = java.util.regex.Pattern.compile("(\\d+)x?\\s+(.+)").matcher(line);
+                if (m.matches()) for (int i = 0; i < Integer.parseInt(m.group(1)); i++) cards.add(m.group(2));
+            }
+            if (commander == null) throw new IllegalArgumentException(path + " has no COMMANDER line");
+            out.add(new Deck(Path.of(path.trim()).getFileName().toString().replace(".txt", ""), commander, cards));
+        }
+        return out;
+    }
+
     static List<Deck> loadDecks(Path assets) throws Exception {
         List<Deck> out = new ArrayList<>();
         try (var files = Files.list(assets.resolve("precons"))) {
