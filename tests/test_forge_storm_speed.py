@@ -208,3 +208,17 @@ def test_a_timed_out_ai_evaluation_never_runs_next_to_the_game_and_the_owners_de
         assert 1 + sum(int(l.split(" ", 1)[0]) for l in lines[1:] if l.strip()) == 100, deck
     soak = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java").read_text()
     assert 'return "FAIL FORGE_CRASH' in soak
+
+
+def test_spells_stack_options_skip_the_whole_board_passes_only_when_no_stack_static_could_apply():
+    # Owner, Dec 12: the Sliver AI's turns (Hatchery Sliver made every spell's options cost two whole-board passes)
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_ai_eval_wait.py") < s.index("patch_forge_stack_statics_speed.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_stack_statics_speed.py").read_text()
+    assert "chimeraStackStaticsReach" in patch and "chimeraCheckStackSkip" in patch
+    assert "layer.compareTo(StaticAbilityLayer.ABILITIES) < 0" in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dchimera.checkStatics=true" in proof.split("StackStaticsAudit")[0].rsplit("timeout", 1)[1]
+    audit = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StackStaticsAudit.java").read_text()
+    assert "n[0] >= 50" in audit and "run with -Dchimera.checkStatics=true" in audit

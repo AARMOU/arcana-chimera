@@ -17,6 +17,7 @@ python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: c
 python3 "$(dirname "$0")/patch_forge_ai_combat_speed.py" "$FORGE"   # Dec 11: AI combat decisions on huge boards
 python3 "$(dirname "$0")/patch_forge_ai_board_speed.py" "$FORGE"   # Dec 12: AI turns on big boards (4 players, 250 Cats)
 python3 "$(dirname "$0")/patch_forge_ai_eval_wait.py" "$FORGE"   # Dec 12: a timed-out AI evaluation never runs next to the game (turn-31 crash)
+python3 "$(dirname "$0")/patch_forge_stack_statics_speed.py" "$FORGE"   # Dec 12: spells' stack options without two whole-board passes (Sliver turns)
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token-stacks TEST branch only (owner, Dec 11)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
@@ -63,6 +64,11 @@ timeout 1500s java -Xmx512m -Djava.awt.headless=true -Dstorm.ais=3 -Dstorm.fullR
 # an error on Forge's game thread must end the game at once and say what failed
 timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.expectEnd='Error: IllegalStateException: StormProbe test crash' \
   -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 3
+# Owner, Dec 12 (the Sliver AI's slow turns): patch_forge_stack_statics_speed.py skips two whole-board passes per
+# spell unless a static that reaches the stack could apply; every card in Forge with such a static, on both sides,
+# against 30 spells in both hands, each skip also worked out the slow way (-Dchimera.checkStatics) and compared
+timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StackStaticsAudit "$FORGE/forge-gui/"
 # Owner, Dec 12 (turn 31 of a four-player game, Rocco vs Pantlaza, Sliver Overlord and The Wandering Minstrel: the game
 # loop died during an AI's turn): the same decks, every seat played by Forge's AI with a 1 s thinking limit so its
 # evaluations time out often (patch_forge_ai_eval_wait.py); fails on any Forge error, or a step stuck for 5 minutes
