@@ -19,6 +19,7 @@ python3 "$(dirname "$0")/patch_forge_ai_board_speed.py" "$FORGE"   # Dec 12: AI 
 python3 "$(dirname "$0")/patch_forge_ai_eval_wait.py" "$FORGE"   # Dec 12: a timed-out AI evaluation never runs next to the game (turn-31 crash)
 python3 "$(dirname "$0")/patch_forge_stack_statics_speed.py" "$FORGE"   # Dec 12: spells' stack options without two whole-board passes (Sliver turns)
 python3 "$(dirname "$0")/patch_forge_token_entry_speed.py" "$FORGE"   # Dec 12: each token entering costs less (Rocco end step)
+python3 "$(dirname "$0")/patch_forge_waiting_triggers_safe.py" "$FORGE"   # Dec 13: a trigger event queued while waiting ones are collected can't end the game
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -74,6 +75,12 @@ timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -c
 # cards entering, each reuse also worked out the old way (-Dchimera.checkStatics) and compared
 timeout 1200s java -Xmx3g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.EnterReplacementAudit "$FORGE/forge-gui/"
+# Owner, Dec 13 (turn 21: a pass from the app arrived while an update was being worked out, and the game crashed): you
+# (Rocco, played by the soak bot) against Baylen, Bello and Hazel's squirrels, with passes also sent every 20-120 ms
+# from another thread; fails on any Forge error
+D="$ROOT/forge-host/decks"
+timeout 1200s java -Xmx1g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.SoakTest "$FORGE/forge-gui/" "$D" \
+  decks="$D/rocco.txt,$D/baylen.txt,$D/bello.txt,$D/hazel_squirrels.txt" ai=LITE games=1 seed=3 turns=20 spamPass=true
 # Owner, Dec 12 (turn 31 of a four-player game, Rocco vs Pantlaza, Sliver Overlord and The Wandering Minstrel: the game
 # loop died during an AI's turn): the same decks, every seat played by Forge's AI with a 1 s thinking limit so its
 # evaluations time out often (patch_forge_ai_eval_wait.py); fails on any Forge error, or a step stuck for 5 minutes

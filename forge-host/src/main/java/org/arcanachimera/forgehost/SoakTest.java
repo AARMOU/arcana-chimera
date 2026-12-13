@@ -146,6 +146,7 @@ public final class SoakTest {
             Game game = new Game(seed, rng, pick, turns, ArcanaForgeHost.AiStrength.valueOf(opt.get("ai")), forgeDir);
             game.humans = humans;
             game.aiSeat0 = aiSeat0;
+            game.spamPass = Boolean.parseBoolean(opt.getOrDefault("spamPass", "false"));
             if (opt.containsKey("boost")) { String[] b = opt.get("boost").split(":"); game.boostTurn = Integer.parseInt(b[0]); game.boostCount = Integer.parseInt(b[1]); }
             String outcome;
             try { outcome = game.play(); }
@@ -191,7 +192,7 @@ public final class SoakTest {
         boolean youLost;
         /** Multiplayer: how many seats are people (seat 0 is the host; the rest are Wi-Fi/internet guests). */
         int humans = 1;
-        boolean aiSeat0, aiSeat0Done;
+        boolean aiSeat0, aiSeat0Done, spamPass;
         /** boost=T:N (seat0=ai): on turn T each player's next N permanent cards from their library enter the battlefield. */
         int boostTurn = -1, boostCount;
         /** This bot's seat, and the bots for the guests' seats (host bot only). */
@@ -230,6 +231,20 @@ public final class SoakTest {
             // Even seeds with 3+ people: the last friend drops on turn 4 and the AI must take over their seat.
             Game leaver = guests.size() >= 2 && seed % 2 == 0 ? guests.get(guests.size() - 1) : null;
             host.handle(new JSONObject().put("type", "createQuickGameLobby"));
+            // Owner, Dec 13 (turn 21: a pass from the app arrived while an update was being worked out, and the game
+            // crashed): spamPass=true also passes priority every 20-120 ms from another thread, as a held "Pass to my turn" would
+            final boolean[] spamming = { spamPass };
+            if (spamPass) {
+                Thread spam = new Thread(() -> {
+                    while (spamming[0]) {
+                        try { Thread.sleep(20 + (long) (Math.random() * 100)); host.handle(new JSONObject().put("type", "submitAction").put("action",
+                                new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID))); }
+                        catch (Exception e) { return; }
+                    }
+                }, "soak-spam-pass");
+                spam.setDaemon(true);
+                spam.start();
+            }
             try {
                 long deadline = System.currentTimeMillis() + 15 * 60_000;
                 long lastMessage = System.currentTimeMillis();
@@ -256,7 +271,7 @@ public final class SoakTest {
                     }
                 }
                 return "FAIL STALL game took over 15 minutes";
-            } finally { liveMbAtEnd = liveMb(); host.shutdown(); } // owner, Nov 21: memory a whole game keeps
+            } finally { spamming[0] = false; liveMbAtEnd = liveMb(); host.shutdown(); } // owner, Nov 21: memory a whole game keeps
         }
 
         /**
@@ -428,6 +443,7 @@ public final class SoakTest {
 
         /** Checks that apply at the end of any game. Null if clean. */
         String verdict(ArcanaForgeHost host) {
+            if (spamPass) return null;   // spamPass checks only that the game never crashes (passes during questions are refused)
             List<String> defaulted = new ArrayList<>();
             for (String d : host.defaultedPrompts) if (!d.startsWith("play or draw") && !d.startsWith("coin toss")) defaulted.add(d); // both decided on purpose (owner, Nov 9)
             if (!defaulted.isEmpty()) return "FAIL DEFAULTED " + defaulted;

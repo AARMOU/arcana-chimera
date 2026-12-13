@@ -684,7 +684,10 @@ public final class ArcanaForgeHost {
     // ---------------------------------------------------------------- messages from the UI
 
     public void handle(JSONObject message) {
-        try { handleUnsafe(message); } catch (Exception e) { error("Forge host problem: " + describe(e)); }
+        Runnable work = () -> { try { handleUnsafe(message); } catch (Exception e) { error("Forge host problem: " + describe(e)); } };
+        // see gameTasks: an answer is given by the game thread while it waits for you; if the game moved on before it
+        // could, it is given from here, as before
+        if (!onGameThread(work)) work.run();
     }
 
     private void handleUnsafe(JSONObject message) throws Exception {
@@ -1722,7 +1725,82 @@ public final class ArcanaForgeHost {
         return false;
     }
 
+    /*
+     * Owner, Dec 13 (turn 21, on "Pass to my turn": ConcurrentModificationException in
+     * TriggerHandler.collectTriggerForWaiting, and the game could not go on). Working out what you can do (every way to
+     * cast or activate each card, what you can afford, whether to stop for you) runs Forge's own checks, and they change
+     * the game as they work (static abilities are applied again, which queues trigger events), just as Forge's own
+     * screens do while its game thread waits for you. They ran on the app's threads: an update was still doing that
+     * when your pass arrived from the app on another thread, the game thread went on, and both changed the same lists
+     * at once. Now, while Forge's game thread waits for you, it is the one that does all of it (updates and your
+     * answers, one at a time); nothing changes the game from another thread while the game runs.
+     */
+    private final java.util.concurrent.LinkedBlockingQueue<java.util.concurrent.FutureTask<?>> gameTasks = new java.util.concurrent.LinkedBlockingQueue<>();   // the host's (primary's), for its game
+    /** This game's thread, while it waits for a player (null otherwise, and while it waits for a decision's answer); on the host (primary). */
+    private volatile Thread waitingGameThread;
+
+    /** Forge's "wait for the player": wait, and meanwhile do the work handed to the game thread. */
+    private void awaitOnGameThread(CountDownLatch latch) throws InterruptedException {
+        ArcanaForgeHost h = primary;
+        Thread before = h.waitingGameThread;
+        h.waitingGameThread = Thread.currentThread();
+        try {
+            while (latch.getCount() > 0) {
+                java.util.concurrent.FutureTask<?> task = h.gameTasks.poll(20, TimeUnit.MILLISECONDS);
+                if (task != null) task.run();
+                if (stopping || h.stopping) return;
+            }
+        } finally {
+            h.waitingGameThread = before;
+        }
+    }
+
+    /**
+     * Runs work that may change the game: on the game thread if it is waiting for a player (handed over and waited
+     * for), else right here (no one is waiting, or this is the game thread). False if it was handed over but the game
+     * moved on before it could run: the caller tries again later.
+     */
+    boolean onGameThread(Runnable work) {
+        ArcanaForgeHost h = primary;
+        Thread waiting = h.waitingGameThread;
+        if (waiting == null || waiting == Thread.currentThread()) { work.run(); return true; }
+        java.util.concurrent.FutureTask<Void> task = new java.util.concurrent.FutureTask<>(work, null);
+        h.gameTasks.add(task);
+        while (true) {
+            try {
+                task.get(50, TimeUnit.MILLISECONDS);
+                return true;
+            } catch (java.util.concurrent.TimeoutException notYet) {
+                if (h.waitingGameThread != waiting && task.cancel(false)) return false;   // it stopped waiting first
+            } catch (java.util.concurrent.CancellationException e) {
+                return false;
+            } catch (InterruptedException e) {
+                task.cancel(false);
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (java.util.concurrent.ExecutionException e) {
+                Throwable c = e.getCause();
+                if (c instanceof RuntimeException r) throw r;
+                if (c instanceof Error err) throw err;
+                throw new RuntimeException(c);
+            }
+        }
+    }
+
     private void emitSafely() {
+        // Forge has just asked you something but its game thread isn't waiting yet: look again in a moment, so that the
+        // work is done by the waiting game thread (after 1 s, as before: from here)
+        if (primary.waitingGameThread == null && pending == null && waitingOnPlayer()) {
+            long now = System.nanoTime();
+            if (notYetWaitingSince == 0) notYetWaitingSince = now;
+            if (now - notYetWaitingSince < 1_000_000_000L) { scheduleIn(20); return; }
+        }
+        notYetWaitingSince = 0;
+        if (!onGameThread(this::emitSafelyHere)) scheduleSelf();
+    }
+    private long notYetWaitingSince;
+
+    private void emitSafelyHere() {
         try { emit(); }
         catch (java.util.ConcurrentModificationException | IndexOutOfBoundsException race) { // the game moved while being read
             if (++raceRetries <= 5) { scheduleSelf(); return; }
@@ -2864,6 +2942,8 @@ public final class ArcanaForgeHost {
         answers.clear();
         synchronized (sendLock) { pending = new Decision(json.getString("id"), json, objects, null); } // see emit(): never overtaken by an older table
         emitDecision();
+        Thread waitingBefore = primary.waitingGameThread;
+        primary.waitingGameThread = null;   // see gameTasks: the answer comes from the app's thread; nothing is handed here meanwhile
         try {
             JSONObject r = answers.take();
             if (r.optBoolean("skipRest") && json.has("chimeraSkipRest")) { // owner, Dec 5: this card's choices take the default this turn
@@ -2873,7 +2953,7 @@ public final class ArcanaForgeHost {
                 return leftAnswer(json);
             }
             return r.optBoolean("left") ? leftAnswer(json) : r;
-        } finally { pending = null; }
+        } finally { pending = null; primary.waitingGameThread = waitingBefore; }
     }
 
     /** The answer for a person who left mid-question: the minimum, the default split, "no". */
@@ -3573,7 +3653,7 @@ public final class ArcanaForgeHost {
                 case "awaitInput":
                     if (PRICING.get()) throw new AskedWhilePricing(); // a question during a cost check: see affordable()
                     if (current != null && current.stopping) return null; // shut down: nothing to wait for (owner, Nov 21)
-                    ((CountDownLatch) args[0]).await(); return null; // Forge's "wait for the player
+                    awaitOnGameThread((CountDownLatch) args[0]); return null; // Forge's "wait for the player
                 case "isNetGame": case "isGamePaused": case "isSelecting": case "isLibgdxPort": return false;
                 case "equals": return proxy == args[0];
                 case "hashCode": return System.identityHashCode(proxy);
