@@ -45,6 +45,7 @@ python3 "$(dirname "$0")/patch_forge_token_entry_speed.py" "$FORGE"   # Dec 12: 
 python3 "$(dirname "$0")/patch_forge_waiting_triggers_safe.py" "$FORGE"   # Dec 13: a trigger event queued while waiting ones are collected can't end the game
 python3 "$(dirname "$0")/patch_forge_storm_guard_memory.py" "$FORGE"   # Dec 13: the too-large warning also watches memory
 python3 "$(dirname "$0")/patch_forge_stack_statics_named.py" "$FORGE"   # Dec 13: equipment and "this card gets" no longer force the AI's whole-board passes
+python3 "$(dirname "$0")/patch_forge_trigger_reset_speed.py" "$FORGE"   # Dec 13: huge end steps: less work per trigger resolving (Haliya at 262,422 permanents)
 
 echo "== Forge libraries"
 LIBS="$WORK/forge-libs"; rm -rf "$LIBS"; mkdir -p "$LIBS"
