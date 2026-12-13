@@ -251,3 +251,14 @@ def test_the_too_large_warning_also_watches_memory():
     assert "memoryTight" in patch and "System.gc();" in patch
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "Ocelot Pride*12" in proof
+
+
+def test_named_statics_no_longer_force_the_ai_passes():
+    # Owner, Dec 13 (AI turns of 10-27 s at ~80 permanents): equipment and "this card gets ..." counted as reaching the stack
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_storm_guard_memory.py") < s.index("patch_forge_stack_statics_named.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_stack_statics_named.py").read_text()
+    assert "chimeraDefinedReaches" in patch and '"Self", "Enchanted", "Equipped", "AttachedBy Self"' in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "StackStaticsAudit" in proof and "TokenPictureAudit" in proof

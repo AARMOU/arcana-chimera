@@ -21,6 +21,7 @@ python3 "$(dirname "$0")/patch_forge_stack_statics_speed.py" "$FORGE"   # Dec 12
 python3 "$(dirname "$0")/patch_forge_token_entry_speed.py" "$FORGE"   # Dec 12: each token entering costs less (Rocco end step)
 python3 "$(dirname "$0")/patch_forge_waiting_triggers_safe.py" "$FORGE"   # Dec 13: a trigger event queued while waiting ones are collected can't end the game
 python3 "$(dirname "$0")/patch_forge_storm_guard_memory.py" "$FORGE"   # Dec 13: the too-large warning also watches memory
+python3 "$(dirname "$0")/patch_forge_stack_statics_named.py" "$FORGE"   # Dec 13: equipment and "this card gets" no longer force the AI's whole-board passes
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -69,8 +70,12 @@ timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.e
 # Owner, Dec 12 (the Sliver AI's slow turns): patch_forge_stack_statics_speed.py skips two whole-board passes per
 # spell unless a static that reaches the stack could apply; every card in Forge with such a static, on both sides,
 # against 30 spells in both hands, each skip also worked out the slow way (-Dchimera.checkStatics) and compared
-timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
+# Dec 13: also every card whose static names what it affects (equipment attached to a creature, "this card gets ...",
+# the card itself cast from your hand): patch_forge_stack_statics_named.py
+timeout 2400s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StackStaticsAudit "$FORGE/forge-gui/"
+# Owner, Dec 13 (Treasures showed as Dinosaurs): every token printing Forge knows gets a link to that printing
+timeout 600s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.TokenPictureAudit "$FORGE/forge-gui/"
 # Owner, Dec 12 ("Cheaper": each token entering costs less): patch_forge_token_entry_speed.py lets a card entering use
 # the replacement survey's findings; every Forge card with a replacement effect for moving, on both sides, with varied
 # cards entering, each reuse also worked out the old way (-Dchimera.checkStatics) and compared
