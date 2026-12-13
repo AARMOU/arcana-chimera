@@ -18,6 +18,7 @@ python3 "$(dirname "$0")/patch_forge_ai_combat_speed.py" "$FORGE"   # Dec 11: AI
 python3 "$(dirname "$0")/patch_forge_ai_board_speed.py" "$FORGE"   # Dec 12: AI turns on big boards (4 players, 250 Cats)
 python3 "$(dirname "$0")/patch_forge_ai_eval_wait.py" "$FORGE"   # Dec 12: a timed-out AI evaluation never runs next to the game (turn-31 crash)
 python3 "$(dirname "$0")/patch_forge_stack_statics_speed.py" "$FORGE"   # Dec 12: spells' stack options without two whole-board passes (Sliver turns)
+python3 "$(dirname "$0")/patch_forge_token_entry_speed.py" "$FORGE"   # Dec 12: each token entering costs less (Rocco end step)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -68,6 +69,11 @@ timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.e
 # against 30 spells in both hands, each skip also worked out the slow way (-Dchimera.checkStatics) and compared
 timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StackStaticsAudit "$FORGE/forge-gui/"
+# Owner, Dec 12 ("Cheaper": each token entering costs less): patch_forge_token_entry_speed.py lets a card entering use
+# the replacement survey's findings; every Forge card with a replacement effect for moving, on both sides, with varied
+# cards entering, each reuse also worked out the old way (-Dchimera.checkStatics) and compared
+timeout 1200s java -Xmx3g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.EnterReplacementAudit "$FORGE/forge-gui/"
 # Owner, Dec 12 (turn 31 of a four-player game, Rocco vs Pantlaza, Sliver Overlord and The Wandering Minstrel: the game
 # loop died during an AI's turn): the same decks, every seat played by Forge's AI with a 1 s thinking limit so its
 # evaluations time out often (patch_forge_ai_eval_wait.py); fails on any Forge error, or a step stuck for 5 minutes
