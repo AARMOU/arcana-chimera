@@ -42,6 +42,7 @@ python3 "$(dirname "$0")/patch_forge_ai_board_speed.py" "$FORGE"   # Dec 12: AI 
 python3 "$(dirname "$0")/patch_forge_ai_eval_wait.py" "$FORGE"   # Dec 12: a timed-out AI evaluation never runs next to the game (turn-31 crash)
 python3 "$(dirname "$0")/patch_forge_stack_statics_speed.py" "$FORGE"   # Dec 12: spells' stack options without two whole-board passes (Sliver turns)
 python3 "$(dirname "$0")/patch_forge_token_entry_speed.py" "$FORGE"   # Dec 12: each token entering costs less (Rocco end step)
+python3 "$(dirname "$0")/patch_forge_waiting_triggers_safe.py" "$FORGE"   # Dec 13: a trigger event queued while waiting ones are collected can't end the game
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token-stacks TEST branch only (owner, Dec 11)
 
 echo "== Forge libraries"

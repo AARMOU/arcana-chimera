@@ -235,3 +235,20 @@ def test_each_token_entering_costs_less_and_every_replacement_card_is_checked_ag
     assert "-Dchimera.checkStatics=true" in proof.split("EnterReplacementAudit")[0].rsplit("timeout", 1)[1]
     audit = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/EnterReplacementAudit.java").read_text()
     assert "n[0] >= 500 && n[2] >= 500" in audit
+
+
+def test_nothing_changes_the_game_from_another_thread_while_it_runs_and_waiting_triggers_cant_end_it():
+    # Owner, Dec 13 (turn 21): ConcurrentModificationException in TriggerHandler.collectTriggerForWaiting
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_token_entry_speed.py") < s.index("patch_forge_waiting_triggers_safe.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_waiting_triggers_safe.py").read_text()
+    assert "for (int i = 0; i < waitingTriggers.size(); i++)" in patch
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert "awaitOnGameThread((CountDownLatch) args[0])" in host and "((CountDownLatch) args[0]).await()" not in host
+    assert "if (!onGameThread(this::emitSafelyHere)) scheduleSelf();" in host
+    assert "if (!onGameThread(work)) work.run();" in host
+    ask = host.split("private JSONObject ask(")[1].split("\n    }\n")[0]
+    assert "primary.waitingGameThread = null;" in ask and "primary.waitingGameThread = waitingBefore;" in ask
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "spamPass=true" in proof
