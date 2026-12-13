@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -285,6 +286,17 @@ public final class SoakTest {
                 public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
             });
             String lastStep = ""; long stepStart = System.nanoTime(), turnStart = System.nanoTime(); int lastTurn = -1;
+            Sampler sampler = new Sampler(); sampler.start();
+            try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
+            finally {
+                sampler.on = false;
+                tokenReport(g);
+                System.out.print("SOAK hot paths over the whole game (" + sampler.allSamples + " samples):\n" + sampler.report("SOAK   ", true));
+            }
+        }
+
+        String watchAiGame(forge.game.Game g, Sampler sampler, String lastStep, long stepStart, long turnStart, int lastTurn) throws Exception {
+            double slowReport = Double.parseDouble(System.getProperty("soak.slowReport", "8"));
             long deadline = System.currentTimeMillis() + 40 * 60_000;
             while (System.currentTimeMillis() < deadline) {
                 JSONObject m = inbox.poll(100, TimeUnit.MILLISECONDS);
@@ -300,6 +312,8 @@ public final class SoakTest {
                 if (!step.equals(lastStep)) {
                     double ss = (now - stepStart) / 1e9;
                     if (ss > 5 && !lastStep.isEmpty()) System.out.printf("SOAK slow step %s: %.1f s (%d permanents)%n", lastStep, ss, perms);
+                    if (ss > slowReport && !lastStep.isEmpty()) System.out.print(sampler.report("SOAK   ", false));
+                    sampler.reset();
                     if (t != lastTurn) {
                         if (lastTurn >= 0) System.out.printf("SOAK turn %d took %.1f s; now %d permanents, life %s%n", lastTurn, (now - turnStart) / 1e9, perms,
                                 g.getPlayers().stream().map(p -> p.getName() + " " + p.getLife()).toList());
@@ -588,6 +602,68 @@ public final class SoakTest {
             Collections.shuffle(all, rng);
             return new JSONArray(all.subList(0, Math.max(0, Math.min(n, all.size()))));
         }
+    }
+
+    /**
+     * Owner, Dec 13 (AI turns of 10–27 s at ~80 permanents): what Forge was busy with during a slow step. Every 200 ms it
+     * looks at the running Forge threads and counts the innermost Forge methods (the hot path) and the AI decision that
+     * led there. A step over -Dsoak.slowReport seconds (default 8) prints its top entries; the run ends with the totals.
+     */
+    static final class Sampler extends Thread {
+        final Map<String, Integer> paths = new HashMap<>(), ai = new HashMap<>();
+        final Map<String, Integer> allPaths = new HashMap<>(), allAi = new HashMap<>();
+        int samples, allSamples;
+        volatile boolean on = true;
+        Sampler() { super("soak-sampler"); setDaemon(true); }
+        @Override public void run() {
+            while (on) {
+                try { Thread.sleep(200); } catch (InterruptedException e) { return; }
+                for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                    if (e.getKey() == this || e.getKey().getState() != Thread.State.RUNNABLE) continue;
+                    List<String> forgeFrames = new ArrayList<>();
+                    String aiFrame = null;
+                    for (StackTraceElement f : e.getValue()) {
+                        String c = f.getClassName();
+                        if (!c.startsWith("forge.")) continue;
+                        String m = c.substring(c.lastIndexOf('.') + 1) + "." + f.getMethodName();
+                        if (forgeFrames.size() < 3 && (forgeFrames.isEmpty() || !forgeFrames.get(forgeFrames.size() - 1).equals(m))) forgeFrames.add(m);
+                        if (aiFrame == null && c.startsWith("forge.ai.") && !c.startsWith("forge.ai.ComputerUtil")) aiFrame = m;
+                    }
+                    if (forgeFrames.isEmpty()) continue;
+                    synchronized (this) {
+                        String path = String.join(" < ", forgeFrames);
+                        paths.merge(path, 1, Integer::sum); allPaths.merge(path, 1, Integer::sum);
+                        String a = aiFrame == null ? "(not the AI: rules engine)" : aiFrame;
+                        ai.merge(a, 1, Integer::sum); allAi.merge(a, 1, Integer::sum);
+                        samples++; allSamples++;
+                    }
+                }
+            }
+        }
+        synchronized void reset() { paths.clear(); ai.clear(); samples = 0; }
+        synchronized String report(String indent, boolean all) {
+            Map<String, Integer> p = all ? allPaths : paths, a = all ? allAi : ai;
+            int n = all ? allSamples : samples;
+            if (n == 0) return indent + "(no samples)\n";
+            StringBuilder b = new StringBuilder();
+            b.append(indent).append("AI decision:\n");
+            a.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(5)
+                    .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
+            b.append(indent).append("busy in:\n");
+            p.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(all ? 12 : 6)
+                    .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
+            return b.toString();
+        }
+    }
+
+    /** Owner, Dec 13 (Treasures showed as Dinosaurs): each kind of token on the battlefield and its picture. */
+    static void tokenReport(forge.game.Game g) {
+        Map<String, String> seen = new java.util.TreeMap<>();
+        try {
+            for (forge.game.card.Card c : g.getCardsIn(forge.game.zone.ZoneType.Battlefield))
+                if (c.isToken()) seen.putIfAbsent(c.getName(), String.valueOf(ArcanaForgeHost.tokenPicture(c)).replace("null", "by name"));
+        } catch (RuntimeException ignored) { }
+        seen.forEach((k, v) -> System.out.println("SOAK token picture " + k + ": " + v));
     }
 
     /** Stacks of the threads that matter, for a stall report. */

@@ -2501,7 +2501,8 @@ public final class ArcanaForgeHost {
         // on Scryfall one at a time (owner, Nov 8 23:06: blank cards, no art on the mulligan screen).
         // Forge's internal effect objects ("Commander Effect") have no picture (owner, Nov 9 diagnostics).
         if ((!card.optBoolean("isFaceDown") || c.getController() == youPlayer()) && !internalEffect(c)) {
-            String img = picture(c.getName(), c.getOwner() == null ? null : playerId(c.getOwner()));
+            String img = c.isToken() ? tokenPicture(c) : null;
+            if (img == null) img = picture(c.getName(), c.getOwner() == null ? null : playerId(c.getOwner()));
             if (img != null) card.put("imageUri", img);
         }
         return fill(card, "card");
@@ -2527,6 +2528,46 @@ public final class ArcanaForgeHost {
     /** Forge's rule-keeping objects (commander effect and the like): not cards a player has; emblems are kept. */
     private static boolean internalEffect(Card c) {
         return c.isImmutable() && !c.isEmblem();
+    }
+
+    private static final java.util.Map<String, String> tokenPictures = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Owner, Dec 13: Treasures showed as Dinosaurs. A search by the token's name finds Scryfall's double-sided "Dinosaur //
+     * Treasure" first. Forge knows the token's own printing (its picture key: "t:script|SET|number|n", "$alt" for the
+     * back face), the way it downloads token pictures itself: that exact printing on Scryfall. Null when Forge has no
+     * printing for it (custom sets, a token copy of a card): the lookup by name then.
+     */
+    static String tokenPicture(Card c) {
+        String key = c.getCurrentState() == null ? null : c.getCurrentState().getImageKey();
+        if (key == null || !key.startsWith(forge.ImageKeys.TOKEN_PREFIX)) return null;
+        return tokenPictures.computeIfAbsent(key, k -> { String u = tokenPictureFor(k); return u == null ? "" : u; }).isEmpty() ? null : tokenPictures.get(key);
+    }
+
+    static String tokenPictureFor(String key) {
+        try {
+            String k = key.substring(forge.ImageKeys.TOKEN_PREFIX.length());
+            String face = "";
+            if (k.endsWith(forge.ImageKeys.BACKFACE_POSTFIX)) { face = "back"; k = k.substring(0, k.length() - forge.ImageKeys.BACKFACE_POSTFIX.length()); }
+            String[] parts = k.split("\\|");
+            if (parts.length < 2) return null;
+            forge.card.CardEdition ed = forge.StaticData.instance().getEditions().get(parts[1]);
+            if (ed == null || ed.getType() == forge.card.CardEdition.Type.CUSTOM_SET) return null;
+            String number = parts.length > 2 ? parts[2] : null;
+            if (number == null || number.isEmpty()) {
+                for (forge.card.CardEdition.EditionEntry e : ed.getTokens().get(parts[0])) {
+                    if (e.collectorNumber() != null && !e.collectorNumber().isEmpty()) { number = e.collectorNumber(); break; }
+                }
+            }
+            if (number == null || number.isEmpty()) return null;
+            if (number.endsWith("☇")) { face = "back"; number = number.substring(0, number.length() - 1); }
+            String code = ed.getTokensCode();
+            if (code == null || code.isEmpty()) return null;
+            return "https://api.scryfall.com/cards/" + code + "/" + java.net.URLEncoder.encode(number, "UTF-8")
+                    + "?format=image&version=normal" + (face.isEmpty() ? "" : "&face=" + face);
+        } catch (Exception | LinkageError e) {
+            return null;
+        }
     }
 
     private static String picture(String name, String ownerSeat) {
@@ -2619,7 +2660,8 @@ public final class ArcanaForgeHost {
                     .put("zone", new JSONObject().put("zoneType", "Stack").put("ownerId", JSONObject.NULL));
         // Owner, Nov 9 (blank cards on the stack): an ability shows the picture of the card it comes from.
         if (!si.isSpell() && src != null && !item.has("imageUri")) {
-            String img = picture(src.getName(), src.getOwner() == null ? null : playerId(src.getOwner()));
+            String img = src.isToken() ? tokenPicture(src) : null;
+            if (img == null) img = picture(src.getName(), src.getOwner() == null ? null : playerId(src.getOwner()));
             if (img != null) item.put("imageUri", img);
         }
         String controller = playerId(si.getActivatingPlayer());
