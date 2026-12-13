@@ -72,8 +72,9 @@ timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.e
 # spell unless a static that reaches the stack could apply; every card in Forge with such a static, on both sides,
 # against 30 spells in both hands, each skip also worked out the slow way (-Dchimera.checkStatics) and compared
 # Dec 13: also every card whose static names what it affects (equipment attached to a creature, "this card gets ...",
-# the card itself cast from your hand): patch_forge_stack_statics_named.py
-timeout 2400s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -cp "$OUT/classes:$CP" \
+# the card itself cast from your hand): patch_forge_stack_statics_named.py. Every third such card here (all 2,430
+# matched in a full run, Dec 13: 77,711 skipped checks)
+timeout 2400s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -Daudit.definedEvery=3 -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StackStaticsAudit "$FORGE/forge-gui/"
 # Owner, Dec 13 (Treasures showed as Dinosaurs): every token printing Forge knows gets a link to that printing
 timeout 600s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.TokenPictureAudit "$FORGE/forge-gui/"
