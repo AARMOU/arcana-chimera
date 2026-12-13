@@ -222,3 +222,16 @@ def test_spells_stack_options_skip_the_whole_board_passes_only_when_no_stack_sta
     assert "-Dchimera.checkStatics=true" in proof.split("StackStaticsAudit")[0].rsplit("timeout", 1)[1]
     audit = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StackStaticsAudit.java").read_text()
     assert "n[0] >= 50" in audit and "run with -Dchimera.checkStatics=true" in audit
+
+
+def test_each_token_entering_costs_less_and_every_replacement_card_is_checked_against_the_old_way():
+    # Owner, Dec 12 ("Cheaper" rather than stacking Treasures, Food and Clues)
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_stack_statics_speed.py") < s.index("patch_forge_token_entry_speed.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_token_entry_speed.py").read_text()
+    assert "chimeraSameReplacers" in patch and "chimeraTextFrom" in patch and "c.updateKeywordsCache(c.getCurrentState())" in patch
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dchimera.checkStatics=true" in proof.split("EnterReplacementAudit")[0].rsplit("timeout", 1)[1]
+    audit = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/EnterReplacementAudit.java").read_text()
+    assert "n[0] >= 500 && n[2] >= 500" in audit
