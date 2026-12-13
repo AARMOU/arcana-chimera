@@ -697,8 +697,14 @@ public final class SoakTest {
     static final class Sampler extends Thread {
         final Map<String, Integer> paths = new HashMap<>(), ai = new HashMap<>();
         final Map<String, Integer> allPaths = new HashMap<>(), allAi = new HashMap<>();
+        final Map<String, Integer> asker = new HashMap<>(), allAsker = new HashMap<>();
+        /** Plumbing between a caller and the work: skipped when naming who asked. */
+        static final Set<String> GENERIC = Set.of("CardProperty", "CardStateProperty", "Card", "CardState", "GameObject", "CardPredicates",
+                "FCollection", "CardCollection", "CardLists", "Iterables", "Visitor", "CardTraitBase", "PlayerCollection", "Zone", "PlayerZone",
+                "Game", "ForgeScript", "StaticAbilityContinuous", "CardFactoryUtil", "CardUtil", "TrackableObject", "Expressions", "AbilityUtils");
         int samples, allSamples;
         volatile boolean on = true;
+        static final int FRAMES = Integer.getInteger("soak.frames", 3);
         Sampler() { super("soak-sampler"); setDaemon(true); }
         @Override public void run() {
             while (on) {
@@ -706,12 +712,14 @@ public final class SoakTest {
                 for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
                     if (e.getKey() == this || e.getKey().getState() != Thread.State.RUNNABLE) continue;
                     List<String> forgeFrames = new ArrayList<>();
-                    String aiFrame = null;
+                    String aiFrame = null, ask = null;
                     for (StackTraceElement f : e.getValue()) {
                         String c = f.getClassName();
                         if (!c.startsWith("forge.")) continue;
                         String m = c.substring(c.lastIndexOf('.') + 1) + "." + f.getMethodName();
-                        if (forgeFrames.size() < 3 && (forgeFrames.isEmpty() || !forgeFrames.get(forgeFrames.size() - 1).equals(m))) forgeFrames.add(m);
+                        if (forgeFrames.size() < FRAMES && (forgeFrames.isEmpty() || !forgeFrames.get(forgeFrames.size() - 1).equals(m))) forgeFrames.add(m);
+                        String simple = c.substring(c.lastIndexOf('.') + 1);
+                        if (ask == null && !forgeFrames.isEmpty() && !GENERIC.contains(simple) && !simple.contains("$") && !f.getMethodName().startsWith("lambda$")) ask = m;
                         if (aiFrame == null && c.startsWith("forge.ai.") && !c.startsWith("forge.ai.ComputerUtil")) aiFrame = m;
                     }
                     if (forgeFrames.isEmpty()) continue;
@@ -720,19 +728,24 @@ public final class SoakTest {
                         paths.merge(path, 1, Integer::sum); allPaths.merge(path, 1, Integer::sum);
                         String a = aiFrame == null ? "(not the AI: rules engine)" : aiFrame;
                         ai.merge(a, 1, Integer::sum); allAi.merge(a, 1, Integer::sum);
+                        String k = (ask == null ? "(none)" : ask) + "  [" + forgeFrames.get(0) + "]";
+                        asker.merge(k, 1, Integer::sum); allAsker.merge(k, 1, Integer::sum);
                         samples++; allSamples++;
                     }
                 }
             }
         }
-        synchronized void reset() { paths.clear(); ai.clear(); samples = 0; }
+        synchronized void reset() { paths.clear(); ai.clear(); asker.clear(); samples = 0; }
         synchronized String report(String indent, boolean all) {
-            Map<String, Integer> p = all ? allPaths : paths, a = all ? allAi : ai;
+            Map<String, Integer> p = all ? allPaths : paths, a = all ? allAi : ai, q = all ? allAsker : asker;
             int n = all ? allSamples : samples;
             if (n == 0) return indent + "(no samples)\n";
             StringBuilder b = new StringBuilder();
             b.append(indent).append("AI decision:\n");
             a.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(5)
+                    .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
+            b.append(indent).append("asked by  [busy in]:\n");
+            q.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(all ? 12 : 6)
                     .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
             b.append(indent).append("busy in:\n");
             p.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(all ? 12 : 6)

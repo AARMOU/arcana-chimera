@@ -55,7 +55,7 @@ public final class StackStaticsAudit {
         Game game = host.gameForTest();
         if (bench) { bench(game, args.length > 2 ? args[2] : null); System.exit(0); }
         List<String> failures = new ArrayList<>();
-        int[] n = new int[3];   // cards with statics reaching the stack, spells checked, of them skipped
+        int[] n = new int[5];   // cards with statics reaching the stack, spells checked, of them skipped, named cards, their skips
         CountDownLatch done = new CountDownLatch(1);
         game.getAction().invoke(() -> { try {
             Player you = null, opp = null;
@@ -86,12 +86,42 @@ public final class StackStaticsAudit {
                     game.getAction().checkStaticAbilities(false);
                 }
             }
+            // Dec 13: statics that name what they affect (Self, Enchanted, Equipped, AttachedBy Self) on your battlefield,
+            // attached to a creature when they attach; the same card in your hand is cast too (its own "Self").
+            int step = Integer.getInteger("audit.definedEvery", 1);
+            int k = 0;
+            for (PaperCard pc : forge.model.FModel.getMagicDb().getCommonCards().getUniqueCards()) {
+                if (!definedText(pc) || (k++ % step) != 0) continue;
+                Card bears = null, r = null, inHand = null;
+                try {
+                    bears = put(game, you, "Grizzly Bears", ZoneType.Battlefield);
+                    r = put(game, you, pc.getName(), ZoneType.Battlefield);
+                    if (r.isEquipment() || r.isAura()) r.attachToEntity(bears, null, true);
+                    inHand = put(game, you, pc.getName(), ZoneType.Hand);
+                } catch (RuntimeException e) { failures.add(pc.getName() + " (named): " + e); }
+                n[3]++;
+                try { game.getAction().checkStaticAbilities(false); } catch (RuntimeException e) { failures.add(pc.getName() + " statics: " + e); }
+                for (Card c : new ArrayList<>(you.getCardsIn(ZoneType.Hand))) {
+                    for (SpellAbility sa : new ArrayList<>(c.getSpells())) {
+                        sa.setActivatingPlayer(you);
+                        n[1]++;
+                        long skippedBefore = forge.game.GameActionUtil.chimeraStackSkips();
+                        try { GameActionUtil.getAlternativeCosts(sa, you, false); }
+                        catch (RuntimeException e) { failures.add(pc.getName() + " (named) vs " + c.getName() + ": " + e.getMessage()); }
+                        if (GameActionUtil.chimeraStackSkips() > skippedBefore) { n[2]++; n[4]++; }
+                    }
+                }
+                for (Card c : new Card[] { r, bears }) if (c != null && c.getZone() != null) c.getZone().remove(c);
+                if (inHand != null) you.getZone(ZoneType.Hand).remove(inHand);
+                try { game.getAction().checkStaticAbilities(false); } catch (RuntimeException ignored) { }
+            }
         } catch (Throwable t) { failures.add("audit error: " + t); t.printStackTrace(); } finally { done.countDown(); } });
-        done.await(30, TimeUnit.MINUTES);
+        done.await(90, TimeUnit.MINUTES);
+        System.out.println("STACK STATICS AUDIT named: " + n[3] + " cards whose statics name what they affect; " + n[4] + " spell checks skipped and matched");
         System.out.println("STACK STATICS AUDIT: " + n[0] + " cards with statics that reach the stack, " + n[1] + " spell checks, "
                 + n[2] + " of them skipped the passes and matched the slow way");
         failures.forEach(f -> System.out.println("STACK STATICS FAIL " + f));
-        boolean pass = failures.isEmpty() && n[0] >= 50 && n[2] > n[1] / 4;
+        boolean pass = failures.isEmpty() && n[0] >= 50 && n[2] > n[1] / 4 && n[3] >= 100 && n[4] > 0;
         System.out.println("STACK STATICS RESULT " + (pass ? "PASS" : "FAIL"));
         System.exit(pass ? 0 : 1);
     }
@@ -138,6 +168,16 @@ public final class StackStaticsAudit {
         for (forge.card.ICardFace face : new forge.card.ICardFace[] { pc.getRules().getMainPart(), pc.getRules().getOtherPart() }) {
             if (face == null) continue;
             for (String st : face.getStaticAbilities()) if (st.matches(".*AffectedZone\\$ [^|]*Stack.*")) return true;
+        }
+        return false;
+    }
+
+    static final java.util.regex.Pattern NAMED = java.util.regex.Pattern.compile(".*Mode\\$ Continuous.*AffectedDefined\\$ (Self|Enchanted|Equipped|AttachedBy Self) *(\\|.*)?");
+
+    static boolean definedText(PaperCard pc) {
+        for (forge.card.ICardFace face : new forge.card.ICardFace[] { pc.getRules().getMainPart(), pc.getRules().getOtherPart() }) {
+            if (face == null) continue;
+            for (String st : face.getStaticAbilities()) if (NAMED.matcher(st).matches()) return true;
         }
         return false;
     }
