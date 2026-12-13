@@ -52,7 +52,23 @@ object ChimeraPictures {
         seatId?.let { chosen[it]?.get(key)?.let { url -> return url } }
         if (seatId == HOST_SEAT) com.arcanatable.ChimeraArt.get(name)?.let { return it } // your Change art choice
         val m = map
-        return m?.get(key) ?: m?.get(key.substringBefore(" // ")) ?: token(name) ?: com.arcanatable.artByName(name, false)
+        return m?.get(key) ?: m?.get(key.substringBefore(" // ")) ?: emblem(name) ?: token(name) ?: com.arcanatable.artByName(name, false)
+    }
+
+    /**
+     * Owner, Dec 13 diagnostics (no picture for "Emblem — Tezzeret, Cruel Captain"): Forge names every emblem
+     * "Emblem — <planeswalker>", Scryfall names it "<planeswalker> Emblem", so emblems use a search by Scryfall's name.
+     * Forge's variants ("Emblem — Davriel, Soul Broker (Offer 5)") drop the part in brackets.
+     */
+    internal fun emblem(name: String): String? {
+        val base = emblemBase(name) ?: return null
+        val q = java.net.URLEncoder.encode("!\"$base Emblem\" t:emblem include:extras", "UTF-8")
+        return "https://api.scryfall.com/cards/search?q=$q&unique=art&format=image&version=normal"
+    }
+
+    internal fun emblemBase(name: String): String? {
+        val m = Regex("^Emblem\\s*[—–:-]\\s*(.+)$").find(name.trim()) ?: return null
+        return m.groupValues[1].replace(Regex("\\s*\\([^)]*\\)\\s*$"), "").trim().takeIf { it.isNotEmpty() }
     }
 
     /**
