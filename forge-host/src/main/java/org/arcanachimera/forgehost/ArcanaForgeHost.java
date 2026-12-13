@@ -2501,7 +2501,8 @@ public final class ArcanaForgeHost {
         // on Scryfall one at a time (owner, Nov 8 23:06: blank cards, no art on the mulligan screen).
         // Forge's internal effect objects ("Commander Effect") have no picture (owner, Nov 9 diagnostics).
         if ((!card.optBoolean("isFaceDown") || c.getController() == youPlayer()) && !internalEffect(c)) {
-            String img = c.isToken() ? tokenPicture(c) : null;
+            String img = c.isToken() ? chosenPicture(c.getName(), c.getOwner() == null ? null : playerId(c.getOwner())) : null;
+            if (img == null && c.isToken()) img = tokenPicture(c);
             if (img == null) img = picture(c.getName(), c.getOwner() == null ? null : playerId(c.getOwner()));
             if (img != null) card.put("imageUri", img);
         }
@@ -2513,6 +2514,15 @@ public final class ArcanaForgeHost {
      * too). Null: no pictures from the bridge.
      */
     public static volatile java.util.function.BiFunction<String, String, String> pictures;
+
+    /** Owner, Dec 13 (Token art): a picture someone chose for this name and seat, else null. Asked first for tokens. */
+    public static volatile java.util.function.BiFunction<String, String, String> chosenPictures;
+
+    private static String chosenPicture(String name, String ownerSeat) {
+        java.util.function.BiFunction<String, String, String> f = chosenPictures;
+        if (f == null || name == null || name.trim().isEmpty()) return null;
+        try { String url = f.apply(name, ownerSeat); return url == null || url.trim().isEmpty() ? null : url; } catch (RuntimeException e) { return null; }
+    }
 
     /** {@code ownerSeat}: whose deck the card is from, for the art chosen in that deck (Change art). */
     private static boolean onAndroid() {
@@ -2660,7 +2670,8 @@ public final class ArcanaForgeHost {
                     .put("zone", new JSONObject().put("zoneType", "Stack").put("ownerId", JSONObject.NULL));
         // Owner, Nov 9 (blank cards on the stack): an ability shows the picture of the card it comes from.
         if (!si.isSpell() && src != null && !item.has("imageUri")) {
-            String img = src.isToken() ? tokenPicture(src) : null;
+            String img = src.isToken() ? chosenPicture(src.getName(), src.getOwner() == null ? null : playerId(src.getOwner())) : null;
+            if (img == null && src.isToken()) img = tokenPicture(src);
             if (img == null) img = picture(src.getName(), src.getOwner() == null ? null : playerId(src.getOwner()));
             if (img != null) item.put("imageUri", img);
         }

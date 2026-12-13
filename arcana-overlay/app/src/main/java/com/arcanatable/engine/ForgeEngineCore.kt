@@ -37,6 +37,7 @@ internal class ForgeEngineCore(
         ArcanaForgeHost.phaseStops = java.util.function.Supplier { phaseStops() }
         ArcanaForgeHost.progress = java.util.function.BiConsumer { f, what -> progress(f, what) }
         ArcanaForgeHost.pictures = java.util.function.BiFunction { name, seat -> ChimeraPictures.picture(name, seat) }
+        ArcanaForgeHost.chosenPictures = java.util.function.BiFunction { name, seat -> ChimeraPictures.chosen(name, seat) }
         practiceBoard?.takeIf { it.isNotBlank() }?.let { forge.setPracticeBoard(it) }
         forge.prepare(seats) { LocalArgentumHost.forgeAssetsDir() } // unpacked on Forge's start thread
     }

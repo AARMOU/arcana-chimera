@@ -56,6 +56,17 @@ object ChimeraPictures {
     }
 
     /**
+     * Owner, Dec 13 (Token art): only a picture someone chose (the seat's deck art, or your own choice when [seatId] is
+     * this phone's player), else null. The host asks this first for tokens, before Forge's own printing.
+     */
+    fun chosen(rawName: String, seatId: String?): String? {
+        val name = rawName.trim()
+        val key = name.lowercase(Locale.ROOT)
+        seatId?.let { chosen[it]?.get(key)?.let { url -> return url } }
+        return if (seatId == HOST_SEAT) com.arcanatable.ChimeraArt.get(name) else null
+    }
+
+    /**
      * Owner, Dec 13 diagnostics (no picture for "Emblem — Tezzeret, Cruel Captain"): Forge names every emblem
      * "Emblem — <planeswalker>", Scryfall names it "<planeswalker> Emblem", so emblems use a search by Scryfall's name.
      * Forge's variants ("Emblem — Davriel, Soul Broker (Offer 5)") drop the part in brackets.
