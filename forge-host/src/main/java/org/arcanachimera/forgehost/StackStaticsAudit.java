@@ -104,7 +104,8 @@ public final class StackStaticsAudit {
                     r = forge.game.card.CardFactory.getCard(forge.model.FModel.getMagicDb().getCommonCards().getCard(pc.getName()), you, game);
                     you.getZone(ZoneType.Battlefield).add(r);
                     r.setSickness(false);
-                    if (r.isEquipment() || r.isAura()) r.attachToEntity(bears, null, true);
+                    // not when the card has its own replacement effects ("as this becomes attached, name a card" would wait)
+                    if ((r.isEquipment() || r.isAura()) && r.getReplacementEffects().isEmpty()) r.attachToEntity(bears, null, true);
                     inHand = put(game, you, pc.getName(), ZoneType.Hand);
                 } catch (RuntimeException e) { failures.add(pc.getName() + " (named): " + e); }
                 n[3]++;
