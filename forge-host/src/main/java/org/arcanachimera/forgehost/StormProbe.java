@@ -234,7 +234,7 @@ public final class StormProbe {
             put(game, p, "Anointed Procession");
             put(game, p, "Panharmonicon");
             if (Integer.getInteger("storm.aiLife") != null) for (Player o : game.getPlayers()) if (o != p) o.setLife(Integer.getInteger("storm.aiLife"), null);   // dev
-            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) put(game, p, extra.trim());   // dev
+            for (String extra : System.getProperty("storm.extra", "").split(";")) if (!extra.isBlank()) { String[] nm = extra.trim().split("\\*"); for (int k = 0; k < (nm.length > 1 ? Integer.parseInt(nm[1]) : 1); k++) put(game, p, nm[0]); }   // dev: "Name" or "Name*N"
             for (int i = 0; i < 8; i++) put(game, p, "Plains");
             for (Player o : game.getPlayers()) if (o != p)   // cards for the other side, "Name*N;..." (an AI army that might attack)
                 for (String x : System.getProperty("storm.aiExtra", "").split(";")) if (!x.isBlank()) {
