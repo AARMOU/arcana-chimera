@@ -40,6 +40,7 @@ python3 "$(dirname "$0")/patch_forge_trigger_batching.py" "$FORGE"   # Dec 10: c
 python3 "$(dirname "$0")/patch_forge_ai_combat_speed.py" "$FORGE"   # Dec 11: AI combat decisions on huge boards
 python3 "$(dirname "$0")/patch_forge_ai_board_speed.py" "$FORGE"   # Dec 12: AI turns on big boards (4 players, 250 Cats)
 python3 "$(dirname "$0")/patch_forge_ai_eval_wait.py" "$FORGE"   # Dec 12: a timed-out AI evaluation never runs next to the game (turn-31 crash)
+python3 "$(dirname "$0")/patch_forge_stack_statics_speed.py" "$FORGE"   # Dec 12: spells' stack options without two whole-board passes (Sliver turns)
 
 echo "== Forge libraries"
 LIBS="$WORK/forge-libs"; rm -rf "$LIBS"; mkdir -p "$LIBS"
