@@ -73,7 +73,6 @@ timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.e
 # against 30 spells in both hands, each skip also worked out the slow way (-Dchimera.checkStatics) and compared
 # Dec 13: also every card whose static names what it affects (equipment attached to a creature, "this card gets ...",
 # the card itself cast from your hand): patch_forge_stack_statics_named.py. Every third such card here (all 2,430
-python3 "$(dirname "$0")/patch_forge_trigger_reset_speed.py" "$FORGE"   # Dec 13: huge end steps: less work per trigger resolving (Haliya at 262,422 permanents)
 # matched in a full run, Dec 13: 77,711 skipped checks)
 timeout 2400s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -Daudit.definedEvery=3 -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StackStaticsAudit "$FORGE/forge-gui/"
