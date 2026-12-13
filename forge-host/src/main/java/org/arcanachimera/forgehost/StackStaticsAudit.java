@@ -57,7 +57,7 @@ public final class StackStaticsAudit {
         for (Player q : game.getPlayers()) if (q.getController().isAI()) sides[1] = q; else sides[0] = q;
         if (bench) { bench(game, args.length > 2 ? args[2] : null); System.exit(0); }
         List<String> failures = new ArrayList<>();
-        int[] n = new int[5];   // cards with statics reaching the stack, spells checked, of them skipped, named cards, their skips
+        int[] n = new int[6];   // cards with statics reaching the stack, spells checked, of them skipped, named cards, their skips
         CountDownLatch done = new CountDownLatch(1);
         game.getAction().invoke(() -> { try {
             Player you = sides[0], opp = sides[1];
@@ -105,7 +105,10 @@ public final class StackStaticsAudit {
                     you.getZone(ZoneType.Battlefield).add(r);
                     r.setSickness(false);
                     // not when the card has its own replacement effects ("as this becomes attached, name a card" would wait)
-                    if ((r.isEquipment() || r.isAura()) && r.getReplacementEffects().isEmpty()) r.attachToEntity(bears, null, true);
+                    // (reconfigure creatures can't be attached without their ability: they stay unattached)
+                    if ((r.isEquipment() || r.isAura()) && r.getReplacementEffects().isEmpty()) {
+                        try { r.attachToEntity(bears, null, true); } catch (RuntimeException e) { n[5]++; }
+                    }
                     inHand = put(game, you, pc.getName(), ZoneType.Hand);
                 } catch (RuntimeException e) { failures.add(pc.getName() + " (named): " + e); }
                 n[3]++;
@@ -133,7 +136,7 @@ public final class StackStaticsAudit {
             }
         } catch (Throwable t) { failures.add("audit error: " + t); t.printStackTrace(); } finally { done.countDown(); } });
         done.await(90, TimeUnit.MINUTES);
-        System.out.println("STACK STATICS AUDIT named: " + n[3] + " cards whose statics name what they affect; " + n[4] + " spell checks skipped and matched");
+        System.out.println("STACK STATICS AUDIT named: " + n[3] + " cards whose statics name what they affect (" + n[5] + " not attachable directly); " + n[4] + " spell checks skipped and matched");
         System.out.println("STACK STATICS AUDIT: " + n[0] + " cards with statics that reach the stack, " + n[1] + " spell checks, "
                 + n[2] + " of them skipped the passes and matched the slow way");
         failures.forEach(f -> System.out.println("STACK STATICS FAIL " + f));
