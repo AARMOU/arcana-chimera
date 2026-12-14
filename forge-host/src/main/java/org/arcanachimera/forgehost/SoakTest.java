@@ -296,7 +296,7 @@ public final class SoakTest {
                 @com.google.common.eventbus.Subscribe
                 public void step(forge.game.event.GameEventTurnPhase e) {
                     int t = g.getPhaseHandler().getTurn();
-                    fps.add(fingerprint(g, t) .replaceFirst("^turn " + t, "turn " + t + " " + e.phase()));
+                    fps.add(stepPrint(g, t) .replaceFirst("^turn " + t, "turn " + t + " " + e.phase()));
                     MyRandom.setRandom(new Random(seed * 1_000_003L + t * 1000L + e.phase().ordinal()));
                 }
             });
@@ -305,7 +305,7 @@ public final class SoakTest {
             if (fpFile != null) try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
             finally {
                 sampler.on = false;
-                if (g.isGameOver()) fps.add(fingerprint(g, -1));
+                if (g.isGameOver()) fps.add(stepPrint(g, -1));
                 Files.write(Path.of(fpFile), fps);
                 // Forge's own game log, oldest first: where two runs part
                 List<String> log = new ArrayList<>();
@@ -699,7 +699,7 @@ public final class SoakTest {
      * zone sizes, and every permanent (name, controller, tapped, power/toughness, counters, token) counted, a stack's
      * copies included without making them (its face stands for them). -1: the end (winner).
      */
-    static String fingerprint(forge.game.Game g, int turn) {
+    static String stepPrint(forge.game.Game g, int turn) {
         StringBuilder b = new StringBuilder("turn ").append(turn);
         if (turn < 0) b.append(" winner ").append(g.getOutcome() == null || g.getOutcome().getWinningPlayer() == null ? "none" : g.getOutcome().getWinningPlayer().getPlayer().getName());
         List<forge.game.player.Player> ps = new ArrayList<>(g.getRegisteredPlayers());
