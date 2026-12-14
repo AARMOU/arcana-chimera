@@ -79,7 +79,7 @@ def test_warning_offers_the_owners_choices_in_plain_words():
 
 def test_token_stacks_only_on_the_stacks_test_branch():
     # Owner, Dec 10: the token-stacks engine work stays out of future builds. Dec 11 ("A"): one separate test APK
-    # with stacks, from its own branch (claude/token-stacks-test-*); the normal branch keeps the guard that forbids it.
+    # with stacks, from its own branch. Dec 14: merged into main ("Merge the stacks into main"), on by default.
     for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
         s = (ROOT / script).read_text()
         assert s.index("patch_forge_ai_board_speed.py") < s.index("patch_forge_token_stacks.py") < s.index("mvn -B -q"), script
