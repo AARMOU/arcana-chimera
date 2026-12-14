@@ -152,6 +152,7 @@ public final class SoakTest {
             String outcome;
             try { outcome = game.play(); }
             catch (Throwable t) { outcome = "FAIL HOST_ERROR " + t; t.printStackTrace(); }
+            finally { game.writeSteps(); }
             totalDecisions += game.decisions; totalActions += game.actions;
             String decksLine = String.join(" vs ", pick.stream().map(Deck::name).toList());
             System.out.println("SOAK game seed=" + seed + " " + players + "p" + (humans > 1 ? " (" + humans + " people)" : "") + " [" + decksLine + "] -> " + outcome
@@ -248,7 +249,7 @@ public final class SoakTest {
                 spam.start();
             }
             try {
-                long deadline = System.currentTimeMillis() + 15 * 60_000;
+                long deadline = System.currentTimeMillis() + Integer.getInteger("soak.gameMinutes", 15) * 60_000L;
                 long lastMessage = System.currentTimeMillis();
                 while (System.currentTimeMillis() < deadline) {
                     boolean any = false;
@@ -277,35 +278,39 @@ public final class SoakTest {
         }
 
         /**
-         * seat0=ai: every seat is Forge's AI, so nobody is prompted and the table isn't sent; watch the game itself.
-         * Prints each turn's time and board size, any step over 5 s, and fails on a Forge error or a step stuck 3 minutes.
+         * Dec 13 (owner: "How stable are the stacks?"): -Dsoak.fp=file writes the board at each step (stepPrint) and
+         * Forge's game log (file.log), so the same seeded game with token stacks on and off can be compared
+         * (scripts/stack_side_by_side.sh). Hooked as soon as the game exists, in both modes (bot or AI in seat 0).
+         * The AI and the shuffles share one random sequence, so one extra trigger (stacks combine some) shifts every
+         * later random choice: each step starts the sequence from its own seed.
          */
-        String watchAiGame(ArcanaForgeHost host) throws Exception {
+        final List<String> fps = java.util.Collections.synchronizedList(new ArrayList<>());
+        volatile forge.game.Game fpGame;
+
+        void hookSteps(ArcanaForgeHost host) {
+            if (fpGame != null || host.gameForTest() == null) return;
             forge.game.Game g = host.gameForTest();
-            if (boostTurn > 0) g.subscribeToEvents(new Object() { // on Forge's own thread, as the turn begins
+            fpGame = g;
+            if (boostTurn > 0 && !aiSeat0) g.subscribeToEvents(new Object() { // the bot's games (seat0=ai boosts in watchAiGame)
                 @com.google.common.eventbus.Subscribe
                 public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
             });
-            // Dec 13 (owner: "How stable are the stacks?"): -Dsoak.fp=file writes the board at each turn's start, so the
-            // same seeded game with token stacks on and off can be compared (StackDiff).
-            String fpFile = System.getProperty("soak.fp");
-            List<String> fps = java.util.Collections.synchronizedList(new ArrayList<>());
-            // The AI and the shuffles share one random sequence, so one extra trigger (stacks combine some) shifts every
-            // later random choice. With the fingerprints, each step starts from its own seed and is written down, so
-            // two runs can only part within a step.
-            if (fpFile != null) g.subscribeToEvents(new Object() { // on Forge's own thread, as each step begins
+            if (System.getProperty("soak.fp") == null) return;
+            g.subscribeToEvents(new Object() { // on Forge's own thread, as each step begins
                 @com.google.common.eventbus.Subscribe
                 public void step(forge.game.event.GameEventTurnPhase e) {
                     int t = g.getPhaseHandler().getTurn();
-                    fps.add(stepPrint(g, t) .replaceFirst("^turn " + t, "turn " + t + " " + e.phase()));
+                    fps.add(stepPrint(g, t).replaceFirst("^turn " + t, "turn " + t + " " + e.phase()));
                     MyRandom.setRandom(new Random(seed * 1_000_003L + t * 1000L + e.phase().ordinal()));
                 }
             });
-            String lastStep = ""; long stepStart = System.nanoTime(), turnStart = System.nanoTime(); int lastTurn = -1;
-            Sampler sampler = new Sampler(); sampler.start();
-            if (fpFile != null) try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
-            finally {
-                sampler.on = false;
+        }
+
+        void writeSteps() {
+            String fpFile = System.getProperty("soak.fp");
+            forge.game.Game g = fpGame;
+            if (fpFile == null || g == null) return;
+            try {
                 if (g.isGameOver()) fps.add(stepPrint(g, -1));
                 List<String> written;
                 synchronized (fps) { written = new ArrayList<>(fps); }   // at the turn limit Forge's thread is still adding
@@ -315,7 +320,21 @@ public final class SoakTest {
                 try { for (forge.game.GameLogEntry e : g.getGameLog().getLogEntries(null)) log.add(0, e.type() + " " + e.message()); }
                 catch (RuntimeException stillRunning) { log.add("(log unreadable: the game was still running)"); }
                 Files.write(Path.of(fpFile + ".log"), log);
-            }
+            } catch (Exception e) { System.out.println("SOAK fp not written: " + e); }
+        }
+
+        /**
+         * seat0=ai: every seat is Forge's AI, so nobody is prompted and the table isn't sent; watch the game itself.
+         * Prints each turn's time and board size, any step over 5 s, and fails on a Forge error or a step stuck 3 minutes.
+         */
+        String watchAiGame(ArcanaForgeHost host) throws Exception {
+            forge.game.Game g = host.gameForTest();
+            if (boostTurn > 0) g.subscribeToEvents(new Object() { // on Forge's own thread, as the turn begins
+                @com.google.common.eventbus.Subscribe
+                public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
+            });
+            String lastStep = ""; long stepStart = System.nanoTime(), turnStart = System.nanoTime(); int lastTurn = -1;
+            Sampler sampler = new Sampler(); sampler.start();
             try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
             finally {
                 sampler.on = false;
@@ -374,6 +393,7 @@ public final class SoakTest {
         /** One message to this bot's seat. A non-null result ends the game. */
         String onMessage(ArcanaForgeHost host, JSONObject m, List<ArcanaForgeHost.Seat> seats) throws Exception {
             String type = m.optString("type");
+            hookSteps(host);
             // Dec 13 (side-by-side runs: 2 of 16 games waited for ever on turn 1): handing the seat over from here raced
             // Forge asking it for its first move, which nobody then answered. It's handed over on Forge's own thread as
             // turn 1 begins, before anything is asked; from here only if that was missed.
