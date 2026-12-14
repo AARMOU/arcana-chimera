@@ -203,7 +203,8 @@ public final class SoakTest {
         boolean youLost;
         /** Multiplayer: how many seats are people (seat 0 is the host; the rest are Wi-Fi/internet guests). */
         int humans = 1;
-        boolean aiSeat0, aiSeat0Done, spamPass;
+        boolean aiSeat0, spamPass, aiSeat0Hooked;
+        volatile boolean aiSeat0Done;
         /** boost=T:N (seat0=ai): on turn T each player's next N permanent cards from their library enter the battlefield. */
         int boostTurn = -1, boostCount;
         /** This bot's seat, and the bots for the guests' seats (host bot only). */
@@ -316,10 +317,13 @@ public final class SoakTest {
             finally {
                 sampler.on = false;
                 if (g.isGameOver()) fps.add(stepPrint(g, -1));
-                Files.write(Path.of(fpFile), fps);
+                List<String> written;
+                synchronized (fps) { written = new ArrayList<>(fps); }   // at the turn limit Forge's thread is still adding
+                Files.write(Path.of(fpFile), written);
                 // Forge's own game log, oldest first: where two runs part
                 List<String> log = new ArrayList<>();
-                for (forge.game.GameLogEntry e : g.getGameLog().getLogEntries(null)) log.add(0, e.type() + " " + e.message());
+                try { for (forge.game.GameLogEntry e : g.getGameLog().getLogEntries(null)) log.add(0, e.type() + " " + e.message()); }
+                catch (RuntimeException stillRunning) { log.add("(log unreadable: the game was still running)"); }
                 Files.write(Path.of(fpFile + ".log"), log);
             }
             try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
@@ -379,6 +383,19 @@ public final class SoakTest {
         /** One message to this bot's seat. A non-null result ends the game. */
         String onMessage(ArcanaForgeHost host, JSONObject m, List<ArcanaForgeHost.Seat> seats) throws Exception {
             String type = m.optString("type");
+            // Dec 13 (side-by-side runs: 2 of 16 games waited for ever on turn 1): handing the seat over from here raced
+            // Forge asking it for its first move, which nobody then answered. It's handed over on Forge's own thread as
+            // turn 1 begins, before anything is asked; from here only if that was missed.
+            if (aiSeat0 && !aiSeat0Hooked && host.gameForTest() != null) {
+                aiSeat0Hooked = true;
+                forge.game.Game g0 = host.gameForTest();
+                g0.subscribeToEvents(new Object() {
+                    @com.google.common.eventbus.Subscribe
+                    public void turn(forge.game.event.GameEventTurnBegan e) {
+                        if (!aiSeat0Done) { aiSeat0Done = true; host.aiPlaysHostSeatForTest(); }
+                    }
+                });
+            }
             if (aiSeat0 && !aiSeat0Done && host.gameForTest() != null && host.gameForTest().getPhaseHandler().getTurn() >= 1) {
                 aiSeat0Done = true;
                 host.aiPlaysHostSeatForTest();
