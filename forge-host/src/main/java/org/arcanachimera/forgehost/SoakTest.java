@@ -610,7 +610,7 @@ public final class SoakTest {
             String key = st.optInt("turnNumber") + "/" + st.optString("currentStep");
             if (!key.equals(stepKey)) { stepKey = key; actionsThisStep = 0; movesThisStep = 0; blockSent = false; }
             // the game isn't moving: every move is refused or changes nothing (a stuck input, not a slow AI)
-            if (++movesThisStep > (Boolean.getBoolean("soak.twin") ? 20000 : 100)) throw new IllegalStateException("LOOP");   // twin: one pass per trigger
+            if (++movesThisStep > (Boolean.getBoolean("soak.twin") ? 20000 : Integer.getInteger("soak.maxMoves", 100))) throw new IllegalStateException("LOOP");   // twin: one pass per trigger; soak.maxMoves: big boards with many triggers (side-by-side)
             JSONObject chosen = null;
             // dev, side-by-side runs (-Dsoak.twin=true): act only with nothing on the stack (a game with combined
             // triggers has fewer priority stops mid-resolution), and choose from the board itself, not from how many

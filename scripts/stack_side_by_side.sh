@@ -18,7 +18,7 @@ if [ "$SEAT0" = ai ]; then SEATARG="seat0=ai"; else SEATARG="humans=1"; fi
 for seed in $SEEDS; do
   for mode in ${MODES:-false true}; do
     timeout 3000 java -Xmx1g -Djava.awt.headless=true -Dchimera.stacks=$mode -Dchimera.aiTimeout=100000 -Dchimera.noMonteCarlo=true \
-      -Dsoak.stepLimit=900 -Dsoak.gameMinutes=60 -Dsoak.fp="$OUT/fp_${seed}_$mode.txt" -cp "$CP" org.arcanachimera.forgehost.SoakTest "$PWD/" "$PWD" \
+      -Dsoak.stepLimit=900 -Dsoak.gameMinutes=60 -Dsoak.maxMoves=${MAXMOVES:-100} -Dsoak.fp="$OUT/fp_${seed}_$mode.txt" -cp "$CP" org.arcanachimera.forgehost.SoakTest "$PWD/" "$PWD" \
       games=1 seed=$seed turns=$TURNS boost=$BOOST $SEATARG ai=OFF decks="$DECKS" > "$OUT/log_${seed}_$mode.txt" 2>&1 &
   done
   wait
