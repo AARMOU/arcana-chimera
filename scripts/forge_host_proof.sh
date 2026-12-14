@@ -24,6 +24,7 @@ python3 "$(dirname "$0")/patch_forge_storm_guard_memory.py" "$FORGE"   # Dec 13:
 python3 "$(dirname "$0")/patch_forge_stack_statics_named.py" "$FORGE"   # Dec 13: equipment and "this card gets" no longer force the AI's whole-board passes
 python3 "$(dirname "$0")/patch_forge_trigger_reset_speed.py" "$FORGE"   # Dec 13: huge end steps: less work per trigger resolving (Haliya at 262,422 permanents)
 python3 "$(dirname "$0")/patch_forge_ai_regen_loop.py" "$FORGE"   # Dec 13: the AI no longer loops for ever deciding whether a blocker can regenerate
+python3 "$(dirname "$0")/patch_forge_static_passes.py" "$FORGE"   # Dec 14: fewer and cheaper static effect recalculations (same game)
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token-stacks TEST branch only (owner, Dec 11)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
@@ -91,6 +92,13 @@ timeout 1200s java -Xmx3g -Djava.awt.headless=true -Dchimera.checkStatics=true -
 timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=call -Dstorm.expectWarnings=1 -Dstorm.expectEnd='"winnerId":"offline-you"' \
   -Dstorm.ais=3 "-Dstorm.extra=$(cat "$ROOT/scripts/rocco_turn41_extra.txt");Exalted Sunborn;Ocelot Pride*12" "-Dstorm.aiExtra=Grizzly Bears*4;Forest*6" \
   "-Dstorm.tokens=c_a_treasure_sac*15;c_a_food_sac*8;c_a_clue_draw*8" -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 1 0 15
+# Owner, Dec 14 ("Static effect recalculation"): patch_forge_static_passes.py on the owner's Haliya board (Rocco turn 41
+# with Haliya, Avacyn, Lightning Greaves and Displaced Dinosaurs; Ocelot Prides copying Cats in the end step); every
+# skipped recomputation also done the old way (-Dchimera.checkStatics) and compared
+timeout 1500s java -Xmx1g -Djava.awt.headless=true -Dchimera.checkStatics=true -Dchimera.aiTimeout=100000 -Dchimera.noMonteCarlo=true \
+  -Dstorm.ais=3 "-Dstorm.extra=$(cat "$ROOT/scripts/rocco_turn41_extra.txt");Haliya, Guided by Light" \
+  "-Dstorm.aiExtra=Grizzly Bears*4;Forest*6;Bog Serpent*20;Island*2" \
+  "-Dstorm.tokens=c_a_treasure_sac*15;c_a_food_sac*8;c_a_clue_draw*8" -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 1 60 20
 # Owner, Dec 13 (turn 21: a pass from the app arrived while an update was being worked out, and the game crashed): you
 # (Rocco, played by the soak bot) against Baylen, Bello and Hazel's squirrels, with passes also sent every 20-120 ms
 # from another thread; fails on any Forge error
