@@ -285,8 +285,33 @@ public final class SoakTest {
                 @com.google.common.eventbus.Subscribe
                 public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
             });
+            // Dec 13 (owner: "How stable are the stacks?"): -Dsoak.fp=file writes the board at each turn's start, so the
+            // same seeded game with token stacks on and off can be compared (StackDiff).
+            String fpFile = System.getProperty("soak.fp");
+            List<String> fps = java.util.Collections.synchronizedList(new ArrayList<>());
+            // The AI and the shuffles share one random sequence, so one extra trigger (stacks combine some) shifts every
+            // later random choice. With the fingerprints, each step starts from its own seed and is written down, so
+            // two runs can only part within a step.
+            if (fpFile != null) g.subscribeToEvents(new Object() { // on Forge's own thread, as each step begins
+                @com.google.common.eventbus.Subscribe
+                public void step(forge.game.event.GameEventTurnPhase e) {
+                    int t = g.getPhaseHandler().getTurn();
+                    fps.add(fingerprint(g, t) .replaceFirst("^turn " + t, "turn " + t + " " + e.phase()));
+                    MyRandom.setRandom(new Random(seed * 1_000_003L + t * 1000L + e.phase().ordinal()));
+                }
+            });
             String lastStep = ""; long stepStart = System.nanoTime(), turnStart = System.nanoTime(); int lastTurn = -1;
             Sampler sampler = new Sampler(); sampler.start();
+            if (fpFile != null) try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
+            finally {
+                sampler.on = false;
+                if (g.isGameOver()) fps.add(fingerprint(g, -1));
+                Files.write(Path.of(fpFile), fps);
+                // Forge's own game log, oldest first: where two runs part
+                List<String> log = new ArrayList<>();
+                for (forge.game.GameLogEntry e : g.getGameLog().getLogEntries(null)) log.add(0, e.type() + " " + e.message());
+                Files.write(Path.of(fpFile + ".log"), log);
+            }
             try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
             finally {
                 sampler.on = false;
@@ -667,6 +692,45 @@ public final class SoakTest {
                     .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
             return b.toString();
         }
+    }
+
+    /**
+     * A game's state, for comparing the same seeded game with token stacks on and off: each player's life, poison and
+     * zone sizes, and every permanent (name, controller, tapped, power/toughness, counters, token) counted, a stack's
+     * copies included without making them (its face stands for them). -1: the end (winner).
+     */
+    static String fingerprint(forge.game.Game g, int turn) {
+        StringBuilder b = new StringBuilder("turn ").append(turn);
+        if (turn < 0) b.append(" winner ").append(g.getOutcome() == null || g.getOutcome().getWinningPlayer() == null ? "none" : g.getOutcome().getWinningPlayer().getPlayer().getName());
+        List<forge.game.player.Player> ps = new ArrayList<>(g.getRegisteredPlayers());
+        for (forge.game.player.Player p : ps)
+            b.append(" | ").append(p.getName()).append(" life ").append(p.getLife()).append(" poison ").append(p.getPoisonCounters())
+                    .append(" hand ").append(p.getZone(forge.game.zone.ZoneType.Hand).size()).append(" library ").append(p.getZone(forge.game.zone.ZoneType.Library).size())
+                    .append(" graveyard ").append(p.getZone(forge.game.zone.ZoneType.Graveyard).size()).append(" exile ").append(p.getZone(forge.game.zone.ZoneType.Exile).size());
+        java.util.TreeMap<String, Integer> board = new java.util.TreeMap<>();
+        int stacked = 0;
+        for (forge.game.card.Card c : leaders(g)) {
+            stacked += stackCount(c) - 1;
+            java.util.TreeMap<String, Integer> counters = new java.util.TreeMap<>();
+            for (com.google.common.collect.Multiset.Entry<forge.game.card.CounterType> e : c.getCounters().entrySet()) counters.put(e.getElement().getName(), e.getCount());
+            String key = c.getName() + (c.isToken() ? "*" : "") + " @" + ps.indexOf(c.getController()) + (c.isTapped() ? " T" : "")
+                    + (c.isCreature() ? " " + c.getNetPower() + "/" + c.getNetToughness() : "") + (counters.isEmpty() ? "" : " " + counters);
+            board.merge(key, stackCount(c), Integer::sum);
+        }
+        return b.append(" || stacked copies ").append(stacked).append(" || ").append(board).toString();
+    }
+
+    /** The battlefield as it is, a stack as its face (no copies made). Without token stacks: every card. */
+    @SuppressWarnings("unchecked")
+    static List<forge.game.card.Card> leaders(forge.game.Game g) {
+        java.util.function.Supplier<List<forge.game.card.Card>> read = () -> new ArrayList<>(g.getCardsIn(forge.game.zone.ZoneType.Battlefield));
+        try {
+            return (List<forge.game.card.Card>) Class.forName("forge.game.ChimeraStacks").getMethod("leadersOnly", java.util.function.Supplier.class).invoke(null, read);
+        } catch (ReflectiveOperationException e) { return read.get(); }
+    }
+
+    static int stackCount(forge.game.card.Card c) {
+        try { return (Integer) c.getClass().getMethod("getChimeraStackCount").invoke(c); } catch (ReflectiveOperationException e) { return 1; }
     }
 
     /** Owner, Dec 13 (Treasures showed as Dinosaurs): each kind of token on the battlefield and its picture. */
