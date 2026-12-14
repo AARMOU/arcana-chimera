@@ -23,6 +23,7 @@ python3 "$(dirname "$0")/patch_forge_waiting_triggers_safe.py" "$FORGE"   # Dec 
 python3 "$(dirname "$0")/patch_forge_storm_guard_memory.py" "$FORGE"   # Dec 13: the too-large warning also watches memory
 python3 "$(dirname "$0")/patch_forge_stack_statics_named.py" "$FORGE"   # Dec 13: equipment and "this card gets" no longer force the AI's whole-board passes
 python3 "$(dirname "$0")/patch_forge_trigger_reset_speed.py" "$FORGE"   # Dec 13: huge end steps: less work per trigger resolving (Haliya at 262,422 permanents)
+python3 "$(dirname "$0")/patch_forge_ai_regen_loop.py" "$FORGE"   # Dec 13: the AI no longer loops for ever deciding whether a blocker can regenerate
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -95,6 +96,11 @@ timeout 900s java -Xmx512m -Djava.awt.headless=true -Dstorm.choice=call -Dstorm.
 D="$ROOT/forge-host/decks"
 timeout 1200s java -Xmx1g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.SoakTest "$FORGE/forge-gui/" "$D" \
   decks="$D/rocco.txt,$D/baylen.txt,$D/bello.txt,$D/hazel_squirrels.txt" ai=LITE games=1 seed=3 turns=20 spamPass=true
+# Dec 13 (side-by-side stacks check, seed 21: StackOverflowError, the AI asking about regeneration without end):
+# the same game, which repeats exactly (no AI clock limit or rollouts, each step from its own seed); fails on any Forge error
+timeout 2400s java -Xmx1g -Djava.awt.headless=true -Dchimera.aiTimeout=100000 -Dchimera.noMonteCarlo=true -Dsoak.stepLimit=900 \
+  -Dsoak.gameMinutes=40 -Dsoak.fp="$OUT/regen-loop-steps.txt" -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.SoakTest "$FORGE/forge-gui/" "$D" \
+  decks="$D/rocco.txt,$D/hazel_squirrels.txt,$D/pantlaza.txt,$D/minstrel.txt" ai=OFF games=1 seed=21 turns=25 boost=5:6 humans=1
 # Owner, Dec 12 (turn 31 of a four-player game, Rocco vs Pantlaza, Sliver Overlord and The Wandering Minstrel: the game
 # loop died during an AI's turn): the same decks, every seat played by Forge's AI with a 1 s thinking limit so its
 # evaluations time out often (patch_forge_ai_eval_wait.py); fails on any Forge error, or a step stuck for 5 minutes

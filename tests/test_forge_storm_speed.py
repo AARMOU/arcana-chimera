@@ -271,3 +271,12 @@ def test_trigger_reset_speed():
         assert s.index("patch_forge_stack_statics_named.py") < s.index("patch_forge_trigger_reset_speed.py") < s.index("mvn -B -q"), script
     patch = (ROOT / "scripts/patch_forge_trigger_reset_speed.py").read_text()
     assert "chimeraStateTriggerIds" in patch and "chimeraActiveIds" in patch and 'm.equals("LifeGained")' in patch
+
+
+def test_ai_regeneration_loop():
+    # Dec 13 (side-by-side stacks check, seed 21: StackOverflowError in the AI's combat prediction)
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_trigger_reset_speed.py") < s.index("patch_forge_ai_regen_loop.py") < s.index("mvn -B -q"), script
+    assert "CHIMERA_REGEN_DEPTH" in (ROOT / "scripts/patch_forge_ai_regen_loop.py").read_text()
+    assert "seed=21 turns=25 boost=5:6 humans=1" in (ROOT / "scripts/forge_host_proof.sh").read_text()

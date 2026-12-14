@@ -758,17 +758,14 @@ public final class SoakTest {
         return b.append(" || stacked copies ").append(stacked).append(" || ").append(board).toString();
     }
 
-    /** The battlefield as it is, a stack as its face (no copies made). Without token stacks: every card. */
-    @SuppressWarnings("unchecked")
+    /** The battlefield as it is. (The token-stacks test branch reads a stack as its face, without making its copies.) */
     static List<forge.game.card.Card> leaders(forge.game.Game g) {
-        java.util.function.Supplier<List<forge.game.card.Card>> read = () -> new ArrayList<>(g.getCardsIn(forge.game.zone.ZoneType.Battlefield));
-        try {
-            return (List<forge.game.card.Card>) Class.forName("forge.game.ChimeraStacks").getMethod("leadersOnly", java.util.function.Supplier.class).invoke(null, read);
-        } catch (ReflectiveOperationException e) { return read.get(); }
+        return new ArrayList<>(g.getCardsIn(forge.game.zone.ZoneType.Battlefield));
     }
 
+    /** How many permanents this card stands for: one here (the token-stacks test branch counts a stack's copies). */
     static int stackCount(forge.game.card.Card c) {
-        try { return (Integer) c.getClass().getMethod("getChimeraStackCount").invoke(c); } catch (ReflectiveOperationException e) { return 1; }
+        return 1;
     }
 
     /** Owner, Dec 13 (Treasures showed as Dinosaurs): each kind of token on the battlefield and its picture. */
