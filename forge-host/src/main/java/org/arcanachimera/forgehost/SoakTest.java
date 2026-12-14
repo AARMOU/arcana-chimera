@@ -346,7 +346,8 @@ public final class SoakTest {
                 var ph = g.getPhaseHandler();
                 int t = ph.getTurn();
                 String step = t + " " + ph.getPlayerTurn() + " " + ph.getPhase();
-                int perms = g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size();
+                int perms = 0; // zone sizes: walking the battlefield from this thread raced Forge changing it (side-by-side seed 15, 6,000+ permanents)
+                for (forge.game.player.Player pl : g.getPlayers()) perms += pl.getZone(forge.game.zone.ZoneType.Battlefield).size();
                 long now = System.nanoTime();
                 if (!step.equals(lastStep)) {
                     double ss = (now - stepStart) / 1e9;
