@@ -549,7 +549,7 @@ public final class SoakTest {
             String key = st.optInt("turnNumber") + "/" + st.optString("currentStep");
             if (!key.equals(stepKey)) { stepKey = key; actionsThisStep = 0; movesThisStep = 0; blockSent = false; }
             // the game isn't moving: every move is refused or changes nothing (a stuck input, not a slow AI)
-            if (++movesThisStep > 100) throw new IllegalStateException("LOOP");
+            if (++movesThisStep > Integer.getInteger("soak.maxMoves", 100)) throw new IllegalStateException("LOOP");   // soak.maxMoves: big boards with many triggers (side-by-side)
             JSONObject chosen = null;
             for (int i = 0; i < legal.length(); i++) {
                 JSONObject a = legal.getJSONObject(i);
