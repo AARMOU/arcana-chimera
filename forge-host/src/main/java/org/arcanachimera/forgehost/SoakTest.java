@@ -173,7 +173,7 @@ public final class SoakTest {
         failures.forEach(f -> System.out.println("SOAK FAILED " + f));
         try {   // dev: what the stacks prototype did, when it is on the class path
             Class<?> k = Class.forName("forge.game.ChimeraStacks");
-            System.out.println("SOAK STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " unpacked " + k.getField("MATERIALIZED").get(null) + " diffs " + k.getField("DIFFS").get(null));
+            System.out.println("SOAK STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " restacked " + k.getField("restacked").get(null) + " unpacked " + k.getField("MATERIALIZED").get(null) + " diffs " + k.getField("DIFFS").get(null));
         } catch (Throwable ignored) { }
         System.out.println("SOAK RESULT " + (failures.isEmpty() ? "PASS" : "FAIL"));
         System.exit(failures.isEmpty() ? 0 : 1);
@@ -198,6 +198,13 @@ public final class SoakTest {
         static long liveMb() {
             for (int i = 0; i < 3; i++) { System.gc(); try { Thread.sleep(100); } catch (InterruptedException ignored) { } }
             Runtime rt = Runtime.getRuntime();
+            final String dump = System.getProperty("soak.heapDump");   // dev: what the memory at the end is
+            if (dump != null) {
+                try {
+                    java.lang.management.ManagementFactory.newPlatformMXBeanProxy(java.lang.management.ManagementFactory.getPlatformMBeanServer(),
+                            "com.sun.management:type=HotSpotDiagnostic", com.sun.management.HotSpotDiagnosticMXBean.class).dumpHeap(dump, true);
+                } catch (Exception e) { System.out.println("SOAK heap dump failed: " + e); }
+            }
             return (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
         }
         String stepKey = "";

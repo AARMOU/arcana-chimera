@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -45,7 +45,7 @@ public final class PromptScenarios {
                     : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
                     : name.equals("S-card-marks") ? cardMarks()
                     : name.equals("T-data-counters") ? dataCounters(false) : name.equals("T-data-cancel") ? dataCounters(true)
-                    : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1122,6 +1122,63 @@ public final class PromptScenarios {
                 if (!foods.isEmpty()) return "FAIL: Foods left after sacrificing three: " + foods;
                 if (!stacked.startsWith("Foods shown as 1 ")) return "FAIL: the three Foods didn't stack (" + stacked + ")";
                 return "PASS: three Foods made as a stack (" + stacked + "), the sacrifice-three cost was offered and paid";
+            }
+            return "FAIL: timed out at stage " + stage;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 15 (Treasures stack): Prosperous Pirates makes two Treasures, which must show as one card, and with
+     * every land tapped Grizzly Bears ({1}{G}) must be offered as castable (both Treasures counted) and paid with them.
+     */
+    private static String treasureStack() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=Prosperous Pirates;Grizzly Bears",
+                "humanbattlefield=Island;Island;Island;Island;Island", "aibattlefield=", "aihand="), "Prosperous Pirates");
+        try {
+            int stage = 0;
+            String stacked = "";
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    JSONObject r = d.optString("type").equals("YesNoDecision") ? new JSONObject().put("type", "YesNoResponse").put("choice", true)
+                            : d.optString("type").equals("SelectCardsDecision") ? new JSONObject().put("type", "CardsSelectedResponse")
+                                .put("selectedCards", new JSONArray(d.getJSONArray("options").toList().subList(0, Math.min(Math.max(1, d.optInt("minSelections", 1)), d.getJSONArray("options").length()))))
+                            : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                List<String> treasures = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Treasure");
+                treasures.addAll(battlefield(state, ArcanaForgeHost.HUMAN_ID, "Treasure Token"));
+                if (stage == 0) {
+                    JSONObject a = castAction(m, "Prosperous Pirates");
+                    if (a == null) return "FAIL: Prosperous Pirates wasn't castable";
+                    stage = 1; s.send(a); continue;
+                }
+                if (stage == 1) {
+                    if (treasures.isEmpty() || battlefield(state, ArcanaForgeHost.HUMAN_ID, "Prosperous Pirates").isEmpty()) {
+                        s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                        continue;
+                    }
+                    stacked = "Treasures shown as " + treasures.size() + " card(s); stacks: " + forge.game.ChimeraStacks.NOT_STACKED + " made " + forge.game.ChimeraStacks.made + " joined " + forge.game.ChimeraStacks.joined + " unmade " + forge.game.ChimeraStacks.unmade;
+                    JSONObject a = castAction(m, "Grizzly Bears");
+                    if (a == null) return "FAIL: Grizzly Bears wasn't offered with two Treasures and tapped lands (" + stacked + "): " + m.getJSONArray("legalActions");
+                    stage = 2; s.send(a); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) {
+                    s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                    continue;
+                }
+                if (!treasures.isEmpty()) return "FAIL: Treasures left after paying {1}{G}: " + treasures;
+                if (!stacked.startsWith("Treasures shown as 1 ")) return "FAIL: the two Treasures didn't stack (" + stacked + ")";
+                return "PASS: two Treasures made as a stack (" + stacked + "), Grizzly Bears offered and paid with both";
             }
             return "FAIL: timed out at stage " + stage;
         } finally { s.close(); }

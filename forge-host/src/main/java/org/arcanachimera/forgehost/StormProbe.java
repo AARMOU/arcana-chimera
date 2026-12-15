@@ -129,6 +129,7 @@ public final class StormProbe {
             ((Map<?, ?>) k.getField("MATERIALIZED").get(null)).forEach((x, y) -> System.out.println("STACKS unpacked " + y + "x by " + x));
             System.out.println("STACKS summary " + k.getMethod("summary", Game.class).invoke(null, g));
             ((Map<?, ?>) k.getField("NOT_PLAIN").get(null)).forEach((x, y) -> System.out.println("STACKS not plain " + y + "x: " + x));
+            try { System.out.println("STACKS restack skipped " + k.getField("RESTACK_SKIPPED").get(null) + " restacked " + k.getField("restacked").get(null)); } catch (ReflectiveOperationException e) { }
         } catch (Throwable ignored) { }
         // what the proof expects (forge_host_proof.sh): the board, how many warnings, how the game ended
         List<String> fails = new ArrayList<>();

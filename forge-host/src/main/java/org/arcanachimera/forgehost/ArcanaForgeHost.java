@@ -233,17 +233,37 @@ public final class ArcanaForgeHost {
     private final List<ArcanaForgeHost> views;
 
     public ArcanaForgeHost(Consumer<JSONObject> sink) {
-        this.sink = sink;
+        this.sink = ordered(sink);
         this.me = HUMAN_ID;
         this.primary = this;
         this.views = new java.util.concurrent.CopyOnWriteArrayList<>(new ArrayList<>(java.util.Arrays.asList(this)));
         this.seatIds = new java.util.IdentityHashMap<>();
-        if (edtThread == null) edt.submit(() -> edtThread = Thread.currentThread());
+        if (edtThread == null) edt.submit(() -> { edtThread = Thread.currentThread(); forge.game.ChimeraStacks.setGuiThread(edtThread); });
     }
+
+    /**
+     * Dec 15 (soak 34, stacks on: "nonmonotonic stateVersion 48 after 49"): two threads build tables at once (the game's
+     * and Forge's UI thread, which acts during a choice), each numbering its table when it starts building it; the one
+     * numbered first could be sent second. Every message now goes out one at a time, numbered as it is sent.
+     */
+    private Consumer<JSONObject> ordered(final Consumer<JSONObject> raw) {
+        return m -> {
+            synchronized (sendLock) {
+                if (m != null && m.has("stateVersion")) {
+                    final int v = Math.max(m.optInt("stateVersion"), sentVersion + 1);
+                    sentVersion = v;
+                    m.put("stateVersion", v);
+                    if (m.optString("interactionEpoch").startsWith("forge-")) m.put("interactionEpoch", "forge-" + v);
+                }
+                raw.accept(m);
+            }
+        };
+    }
+    private int sentVersion;
 
     /** A guest's view of the host's game: its own messages, questions and hidden cards. */
     private ArcanaForgeHost(ArcanaForgeHost primary, String seatId, Consumer<JSONObject> sink) {
-        this.sink = sink;
+        this.sink = ordered(sink);
         this.me = seatId;
         this.primary = primary;
         this.views = primary.views;
