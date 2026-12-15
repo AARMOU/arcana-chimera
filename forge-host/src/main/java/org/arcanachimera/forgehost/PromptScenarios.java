@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -45,7 +45,7 @@ public final class PromptScenarios {
                     : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
                     : name.equals("S-card-marks") ? cardMarks()
                     : name.equals("T-data-counters") ? dataCounters(false) : name.equals("T-data-cancel") ? dataCounters(true)
-                    : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -996,6 +996,76 @@ public final class PromptScenarios {
                 return "PASS: Dauthi chose the opponent's exiled Grizzly Bears; it was offered and cast for free onto your battlefield";
             }
             return "FAIL: timed out (activated " + activated + ", cast " + cast + ")";
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 14 (Build 156 log, turn 16): an AI with Ghalta the Immovable attacked with Wall of Shards and Ghalta and
+     * both dealt damage twice (first-strike step and regular step: 15 + 15), with the AI gaining the same amounts. Ghalta
+     * gives no double strike: each must deal toughness damage once (Wall 8, Ghalta 7 = 15), and no life is gained.
+     */
+    private static String ghaltaWalls() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=ai", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=40", "ailife=40", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=", "humanbattlefield=",
+                "aibattlefield=Ghalta the Immovable;Wall of Shards", "aihand="), "Ghalta the Immovable");
+        try {
+            long deadline = System.currentTimeMillis() + 120_000;
+            int lastHuman = 40, lastAi = 40;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) return "FAIL: unexpected decision " + d.optString("type");
+                lastHuman = life(state, ArcanaForgeHost.HUMAN_ID); lastAi = life(state, ArcanaForgeHost.AI_ID);
+                if (state.optString("activePlayerId").equals(ArcanaForgeHost.HUMAN_ID)) break;
+                s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+            }
+            int lost = 40 - lastHuman;
+            return lost == 15 && lastAi == 40 ? "PASS: Wall of Shards 8 + Ghalta 7, dealt once (you 40 -> 25), AI gained nothing"
+                    : lost == 0 ? "FAIL: the AI didn't attack (you " + lastHuman + ")" 
+                    : "FAIL: you lost " + lost + " (want 15), AI life " + lastAi + " (want 40)";
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 14 ("when there is a spell that has two actions it doesn't tell you what action is being taken when
+     * asked for input"): Arc Trail asks for two targets; each question must say which part it is for.
+     */
+    private static String twoPartPrompts() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=Arc Trail",
+                "humanbattlefield=Mountain;Mountain", "aibattlefield=Grizzly Bears", "aihand="), "Arc Trail");
+        try {
+            List<String> prompts = new ArrayList<>();
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    if (!d.optString("type").equals("ChooseTargetsDecision")) return "FAIL: unexpected decision " + d.optString("type");
+                    prompts.add(d.optString("prompt"));
+                    // first the AI player, then its Grizzly Bears
+                    JSONArray legal = d.getJSONObject("legalTargets").getJSONArray("0");
+                    String pick = legal.toList().contains(ArcanaForgeHost.AI_ID) && prompts.size() == 1 ? ArcanaForgeHost.AI_ID
+                            : battlefield(m.getJSONObject("state"), ArcanaForgeHost.AI_ID, "Grizzly Bears").get(0);
+                    s.answer(d, new JSONObject().put("type", "TargetsResponse").put("selectedTargets", new JSONObject().put("0", new JSONArray().put(pick))));
+                    continue;
+                }
+                if (!cast) {
+                    JSONObject a = castAction(m, "Arc Trail");
+                    if (a == null) return "FAIL: Arc Trail wasn't castable";
+                    cast = true; s.send(a); continue;
+                }
+                if (prompts.size() < 2) continue;
+                boolean ok = prompts.get(0).contains("Part 1 of 2") && prompts.get(1).contains("Part 2 of 2");
+                return (ok ? "PASS: " : "FAIL: ") + prompts;
+            }
+            return "FAIL: timed out " + prompts;
         } finally { s.close(); }
     }
 

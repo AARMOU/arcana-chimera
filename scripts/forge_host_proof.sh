@@ -25,7 +25,9 @@ python3 "$(dirname "$0")/patch_forge_stack_statics_named.py" "$FORGE"   # Dec 13
 python3 "$(dirname "$0")/patch_forge_trigger_reset_speed.py" "$FORGE"   # Dec 13: huge end steps: less work per trigger resolving (Haliya at 262,422 permanents)
 python3 "$(dirname "$0")/patch_forge_ai_regen_loop.py" "$FORGE"   # Dec 13: the AI no longer loops for ever deciding whether a blocker can regenerate
 python3 "$(dirname "$0")/patch_forge_static_passes.py" "$FORGE"   # Dec 14: fewer and cheaper static effect recalculations (same game)
-python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token-stacks TEST branch only (owner, Dec 11)
+python3 "$(dirname "$0")/patch_forge_memory_release.py" "$FORGE"   # Dec 14: give back memory the game no longer needs (same game)
+python3 "$(dirname "$0")/patch_forge_part_prompts.py" "$FORGE"   # Dec 14: questions say which part of a spell they are for
+python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks (owner, Dec 14: merged into main)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"

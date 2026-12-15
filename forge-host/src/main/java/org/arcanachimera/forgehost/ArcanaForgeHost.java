@@ -1413,7 +1413,20 @@ public final class ArcanaForgeHost {
                     dealt.computeIfAbsent(ev.target().getId(), k -> new ArrayList<>())
                             .add(new Object[] { ev.source() == null ? "an unknown source" : ev.source().getName(), ev.amount(), ev.combat() });
                 }
+                if (ev.source() != null) lastDamageSource = ev.source().getName();
             } catch (Exception ignored) { }
+        }
+
+        /**
+         * Owner, Dec 14 (Build 156: "gained 8 life (Forge didn't say from what)" in a Ghalta attack): lifelink life
+         * comes right after its creature's damage (Forge deals each source's damage, then gives that source's
+         * controller the life), so the last damage source is the one with lifelink.
+         */
+        private volatile String lastDamageSource;
+
+        @com.google.common.eventbus.Subscribe
+        public void creatureDamaged(forge.game.event.GameEventCardDamaged ev) {
+            try { if (ev.source() != null) lastDamageSource = ev.source().getName(); } catch (Exception ignored) { }
         }
 
         @com.google.common.eventbus.Subscribe
@@ -1429,6 +1442,8 @@ public final class ArcanaForgeHost {
                     cause = damageText(hits);
                 } else if (change < 0 && inCall("payLife")) {
                     cause = "paid " + (-change) + " life"; pending = true; // which card: the mana or spell it paid for, next
+                } else if (change > 0 && lastDamageSource != null && inCall("forge.game.GameAction", "dealDamage")) {
+                    cause = "gained " + change + " life from lifelink (" + lastDamageSource + ")";
                 } else if (inCall("setLife")) {
                     cause = "life total set to " + ev.newLives() + by(" by ");
                 } else {
@@ -1661,9 +1676,11 @@ public final class ArcanaForgeHost {
     }
 
     /** Whether Forge's game thread is inside {@code Player.method} right now (how a life payment is told from a loss). */
-    private static boolean inCall(String method) {
+    private static boolean inCall(String method) { return inCall("forge.game.player.Player", method); }
+
+    private static boolean inCall(String cls, String method) {
         for (StackTraceElement f : Thread.currentThread().getStackTrace())
-            if (f.getMethodName().equals(method) && f.getClassName().equals("forge.game.player.Player")) return true;
+            if (f.getMethodName().equals(method) && f.getClassName().equals(cls)) return true;
         return false;
     }
 
@@ -1699,13 +1716,38 @@ public final class ArcanaForgeHost {
         if (top == null) return false;
         if (top.getActivatingPlayer() == me) return !(respondToOwnStack || practiceBoard); // lessons show your spell on the stack
         if (!quietOpponentTurns || game.getPhaseHandler().getPlayerTurn() == me) return false;
-        forge.game.spellability.TargetChoices tc = top.getTargetChoices();
-        if (tc != null) {
-            for (Player p : tc.getTargetPlayers()) if (p == me) return false;
-            for (Card c : tc.getTargetCards()) if (c.getController() == me) return false;
-        }
+        for (forge.game.spellability.SpellAbilityStackInstance si : game.getStack()) if (targetsYours(si, me)) return false;
         // Owner, Nov 30 (like MTG Arena): never skip a spell you could answer (a counterspell, an instant, an ability).
         return !canRespond(me);
+    }
+
+    /**
+     * Everything a stack item targets, its follow-up parts included. Owner, Dec 14 ("the game really needs an auto stop
+     * during auto pass whenever anything of yours gets targeted"): only the first part's targets were looked at, so
+     * "...then exile target creature" or "deal 3 damage to target creature" in a later part, and a counterspell aimed
+     * at your spell, passed by in silence.
+     */
+    private static void collectTargets(forge.game.spellability.SpellAbilityStackInstance si, List<Player> players, List<Card> cards, List<SpellAbility> spells) {
+        java.util.function.Consumer<forge.game.spellability.TargetChoices> add = tc -> {
+            if (tc == null) return;
+            for (Player p : tc.getTargetPlayers()) if (!players.contains(p)) players.add(p);
+            for (Card c : tc.getTargetCards()) if (!cards.contains(c)) cards.add(c);
+            for (SpellAbility t : tc.getTargetSpells()) if (!spells.contains(t)) spells.add(t);
+        };
+        add.accept(si.getTargetChoices());
+        try {
+            for (SpellAbility part = si.getSpellAbility(); part != null; part = part.getSubAbility()) add.accept(part.getTargets());
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** Does this stack item target you, a card you control or own, or a spell or ability of yours? */
+    private static boolean targetsYours(forge.game.spellability.SpellAbilityStackInstance si, Player me) {
+        List<Player> players = new ArrayList<>(); List<Card> cards = new ArrayList<>(); List<SpellAbility> spells = new ArrayList<>();
+        collectTargets(si, players, cards, spells);
+        for (Player p : players) if (p == me) return true;
+        for (Card c : cards) if (c.getController() == me || c.getOwner() == me) return true;
+        for (SpellAbility t : spells) if (t.getActivatingPlayer() == me) return true;
+        return false;
     }
 
     /**
@@ -2774,10 +2816,15 @@ public final class ArcanaForgeHost {
                 item.put("castProvenanceLabel", altCostLabel(cast.getAlternativeCost()));
         } catch (RuntimeException ignored) { }
         JSONArray targets = new JSONArray();
-        forge.game.spellability.TargetChoices tc = si.getTargetChoices();
-        if (tc != null) {
-            for (Player p : tc.getTargetPlayers()) targets.put(new JSONObject().put("playerId", playerId(p)).put("name", p.getName()));
-            for (Card t : tc.getTargetCards()) targets.put(new JSONObject().put("cardId", cardId(t)).put("name", t.getName()));
+        List<Player> tPlayers = new ArrayList<>(); List<Card> tCards = new ArrayList<>(); List<SpellAbility> tSpells = new ArrayList<>();
+        collectTargets(si, tPlayers, tCards, tSpells);
+        for (Player p : tPlayers) targets.put(new JSONObject().put("playerId", playerId(p)).put("name", p.getName()));
+        for (Card t : tCards) targets.put(new JSONObject().put("cardId", cardId(t)).put("name", t.getName()));
+        // a spell or ability aimed at another one on the stack: named by the card it comes from (whose controller the
+        // app checks), so "Pass to my turn" stops for a counterspell aimed at yours
+        for (SpellAbility t : tSpells) {
+            Card host = t.getHostCard();
+            if (host != null) targets.put(new JSONObject().put("cardId", cardId(host)).put("name", host.getName()));
         }
         item.put("targets", targets);
         return fill(item, "card");
@@ -3074,9 +3121,56 @@ public final class ArcanaForgeHost {
     private final java.util.Set<String> noticed = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private JSONObject decisionBase(String type, String prompt) throws Exception {
+        // a question asked while a spell or ability is carried out: say which of its parts it is for
+        SpellAbility resolving = forge.game.ability.AbilityUtils.CHIMERA_RESOLVING.get();
+        String part = resolving == null ? null : partNote(resolving);
+        String p = prompt == null ? "" : prompt;
+        if (part != null && !p.contains(part)) p = p + (p.isEmpty() ? "" : " · ") + part;
+        return decisionBase(type, p, resolving);
+    }
+
+    private JSONObject decisionBase(String type, String prompt, SpellAbility forPart) throws Exception {
         String id = "forge-d" + decisionSeq.incrementAndGet();
+        JSONObject context = new JSONObject().put("phase", "RESOLUTION");
+        int[] at = forPart == null ? null : partIndex(forPart);
+        if (at != null) context.put("partIndex", at[0] + 1).put("partCount", at[1]).put("partText", plain(partText(forPart)));
         return new JSONObject().put("type", type).put("id", id).put("playerId", me).put("prompt", prompt == null ? "" : plain(prompt))
-                .put("context", new JSONObject().put("phase", "RESOLUTION"));
+                .put("context", context);
+    }
+
+    /**
+     * Owner, Dec 14 ("when there is a spell that has two actions it doesn't tell you what action is being taken when
+     * asked for input"): which part of a spell or ability a question is for, as "Part 2 of 3: Destroy target
+     * creature." Null when it has only one part.
+     */
+    static String partNote(SpellAbility sa) {
+        int[] at = partIndex(sa);
+        if (at == null) return null;
+        String text = partText(sa);
+        return "Part " + (at[0] + 1) + " of " + at[1] + (text.isBlank() ? "" : ": " + text.trim());
+    }
+
+    /** {index, count} of this part among its spell's parts that do something, or null for a single-part one. */
+    static int[] partIndex(SpellAbility sa) {
+        try {
+            SpellAbility root = sa.getRootAbility();
+            List<SpellAbility> parts = new ArrayList<>();
+            for (SpellAbility x = root; x != null; x = x.getSubAbility())
+                if (x.getApi() != null && x.getApi() != forge.game.ability.ApiType.DamageResolve && x.getApi() != forge.game.ability.ApiType.Cleanup) parts.add(x);
+            if (parts.size() < 2) return null;
+            int i = -1;
+            for (int k = 0; k < parts.size(); k++) if (parts.get(k) == sa) i = k;
+            return i < 0 ? null : new int[] { i, parts.size() };
+        } catch (RuntimeException e) { return null; }
+    }
+
+    static String partText(SpellAbility sa) {
+        try {
+            String t = sa.getApi() == null ? sa.getDescription() : sa.getApi().getSpellEffect().chimeraPartText(sa);
+            if (t == null) return "";
+            if (sa.getHostCard() != null) t = t.replace("CARDNAME", sa.getHostCard().getName()).replace("NICKNAME", sa.getHostCard().getName());
+            return t.replaceAll("\\s+", " ").trim();
+        } catch (RuntimeException e) { return ""; }
     }
 
     /** Shows the decision and, for GUI calls, blocks Forge's game thread until the player answers (as desktop Forge does). */
@@ -3639,7 +3733,12 @@ public final class ArcanaForgeHost {
                 if (sa.canTarget(c)) { objects.put(cardId(c), c); legal.put(cardId(c)); }
             }
             int min = tgt == null ? 1 : tgt.getMinTargets(sa.getHostCard(), sa), max = tgt == null ? 1 : tgt.getMaxTargets(sa.getHostCard(), sa);
-            JSONObject d = decisionBase("ChooseTargetsDecision", "Choose targets for " + sa.getHostCard().getName())
+            // which part: its own targeting prompt says best what this target is for ("any target (2 damage)")
+            int[] at = partIndex(sa);
+            Object ui = tgt == null ? null : field(tgt, "uiPrompt");
+            String part = at == null ? null : "Part " + (at[0] + 1) + " of " + at[1] + ": "
+                    + (ui != null && !String.valueOf(ui).isBlank() ? String.valueOf(ui).trim() : partText(sa));
+            JSONObject d = decisionBase("ChooseTargetsDecision", "Choose targets for " + sa.getHostCard().getName() + (part == null ? "" : " · " + part), sa)
                     .put("targetRequirements", new JSONArray().put(new JSONObject().put("index", 0)
                             .put("description", tgt == null || field(tgt, "uiPrompt") == null ? "target" : String.valueOf(field(tgt, "uiPrompt"))).put("minTargets", min).put("maxTargets", max)))
                     .put("legalTargets", new JSONObject().put("0", legal)).put("canCancel", true);
