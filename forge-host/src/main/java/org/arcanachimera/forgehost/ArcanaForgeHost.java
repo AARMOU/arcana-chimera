@@ -252,8 +252,10 @@ public final class ArcanaForgeHost {
                 if (m != null && m.has("stateVersion")) {
                     final int v = Math.max(m.optInt("stateVersion"), sentVersion + 1);
                     sentVersion = v;
-                    m.put("stateVersion", v);
-                    if (m.optString("interactionEpoch").startsWith("forge-")) m.put("interactionEpoch", "forge-" + v);
+                    try {   // Android's org.json declares JSONException
+                        m.put("stateVersion", v);
+                        if (m.optString("interactionEpoch").startsWith("forge-")) m.put("interactionEpoch", "forge-" + v);
+                    } catch (Exception e) { /* a number and a string always fit */ }
                 }
                 raw.accept(m);
             }
