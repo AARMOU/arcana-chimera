@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -45,6 +45,7 @@ public final class PromptScenarios {
                     : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
                     : name.equals("S-card-marks") ? cardMarks()
                     : name.equals("T-data-counters") ? dataCounters(false) : name.equals("T-data-cancel") ? dataCounters(true)
+                    : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -934,6 +935,99 @@ public final class PromptScenarios {
      * counter. Asked one counter at a time (and which kind, for the Bears): three picks draw a card and remove all three;
      * cancelling after the first pick pays nothing, and the game goes on either way.
      */
+    /** The label of a legal action that plays a card by this name (cast or land), or null. */
+    private static JSONObject playOf(JSONObject m, String name) {
+        JSONArray legal = m.getJSONArray("legalActions");
+        for (int i = 0; i < legal.length(); i++) {
+            JSONObject l = legal.getJSONObject(i), a = l.getJSONObject("action");
+            String type = a.optString("type");
+            if ((type.equals("CastSpell") || type.equals("PlayLand")) && l.optString("description").contains(name)) return a;
+        }
+        return null;
+    }
+
+    /**
+     * Owner, Dec 14 ("It doesn't appear that I can use Dauthi Voidwalker's ability"): the card chosen from an opponent's
+     * exile could not be cast, because only your own zones were offered. Sacrifice Dauthi, choose the opponent's exiled
+     * Grizzly Bears (void counter), and it must be offered and cast for free onto your battlefield.
+     */
+    private static String dauthiExile() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Dauthi Voidwalker", "aiexile=Grizzly Bears|Counters:VOID=1", "aibattlefield=", "aihand="), "Dauthi Voidwalker");
+        try {
+            boolean activated = false, cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    JSONObject r = d.optString("type").equals("YesNoDecision") ? new JSONObject().put("type", "YesNoResponse").put("choice", true)
+                            : d.optString("type").equals("SelectCardsDecision") && d.optJSONArray("options") != null && d.getJSONArray("options").length() > 0
+                            ? new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", new JSONArray().put(d.getJSONArray("options").get(0)))
+                            : d.optString("type").equals("OrderObjectsDecision") ? new JSONObject().put("type", "OrderedResponse").put("orderedObjects", d.getJSONArray("objects"))
+                            : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (!activated) {
+                    String dauthi = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Dauthi Voidwalker").get(0);
+                    JSONArray legal = m.getJSONArray("legalActions");
+                    for (int i = 0; i < legal.length(); i++) {
+                        JSONObject a = legal.getJSONObject(i).getJSONObject("action");
+                        if (a.optString("type").equals("ActivateAbility") && dauthi.equals(a.optString("sourceId"))) { activated = true; s.send(a); break; }
+                    }
+                    if (!activated) return "FAIL: Dauthi's ability wasn't offered";
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Dauthi Voidwalker").isEmpty()) continue; // still resolving
+                    JSONObject play = playOf(m, "Grizzly Bears");
+                    if (play == null) return "FAIL: the opponent's exiled Grizzly Bears wasn't offered after Dauthi's ability: " + m.getJSONArray("legalActions");
+                    cast = true; s.send(play);
+                    continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) continue;
+                return "PASS: Dauthi chose the opponent's exiled Grizzly Bears; it was offered and cast for free onto your battlefield";
+            }
+            return "FAIL: timed out (activated " + activated + ", cast " + cast + ")";
+        } finally { s.close(); }
+    }
+
+    /** Future Sight: the top card of your library is offered (a zone that was never looked at before Dec 14). */
+    private static String futureSight() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=Grizzly Bears;" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Future Sight;Forest;Forest", "aibattlefield=", "aihand="), "Future Sight");
+        try {
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    JSONObject play = playOf(m, "Grizzly Bears");
+                    if (play == null) return "FAIL: the top card (Grizzly Bears) wasn't offered with Future Sight: " + m.getJSONArray("legalActions");
+                    cast = true; s.send(play);
+                    continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) continue;
+                return "PASS: Future Sight's top card was offered and cast";
+            }
+            return "FAIL: timed out (cast " + cast + ")";
+        } finally { s.close(); }
+    }
+
     private static String dataCounters(boolean cancel) throws Exception {
         Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
                 "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",

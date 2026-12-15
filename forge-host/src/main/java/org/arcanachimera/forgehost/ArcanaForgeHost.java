@@ -1015,6 +1015,26 @@ public final class ArcanaForgeHost {
      * replacement in play the same questions 400 times. A token twin of one already worked out (same card, same state,
      * same controller) gets the same answer: the same of its own abilities, by position.
      */
+    /**
+     * Every card this player might play or activate something from right now. Owner, Dec 14 ("I can't use Dauthi
+     * Voidwalker's ability"): only the player's own hand, battlefield, command zone, graveyard and exile were looked at,
+     * so a card they may play from somewhere else was never offered: an opponent's exiled card (Dauthi Voidwalker, Gonti,
+     * Hostage Taker, Thief of Sanity...), an opponent's graveyard or hand, the top of a library (Future Sight, Bolas's
+     * Citadel, Courser of Kruphix...), the sideboard or the stack. Those come from Forge's own list of cards a player may
+     * use outside their usual zones (Player.getCardsActivatableInExternalZones, which Forge's desktop game uses).
+     */
+    private static List<Card> playSources(Player me) {
+        java.util.LinkedHashSet<Card> out = new java.util.LinkedHashSet<>();
+        for (ZoneType z : new ZoneType[]{ZoneType.Hand, ZoneType.Battlefield, ZoneType.Command, ZoneType.Graveyard, ZoneType.Exile})
+            for (Card c : me.getCardsIn(z)) out.add(c);
+        try {
+            for (Card c : me.getCardsActivatableInExternalZones(true)) out.add(c);
+        } catch (RuntimeException e) {
+            // a rules edge case in one zone shouldn't hide the player's ordinary plays
+        }
+        return new ArrayList<>(out);
+    }
+
     private List<SpellAbility> possibleAbilities(Card c, ZoneType z, Player me) {
         String kind = z == ZoneType.Battlefield && c.isToken() && !c.isFaceDown() ? twinCard(c) : null;
         int[] known = kind == null ? null : playableKinds.get(kind);
@@ -1696,8 +1716,7 @@ public final class ArcanaForgeHost {
      */
     private boolean canRespond(Player me) {
         try {
-            for (ZoneType z : new ZoneType[]{ZoneType.Hand, ZoneType.Battlefield, ZoneType.Command, ZoneType.Graveyard, ZoneType.Exile})
-                for (Card c : me.getCardsIn(z))
+            for (Card c : playSources(me))
                     for (SpellAbility sa : c.getAllPossibleAbilities(me, true)) {
                         if (sa.isLandAbility() || sa.isManaAbility()) continue;
                         if (!sa.isSpell() && !isAnswer(sa)) continue;
@@ -2062,8 +2081,9 @@ public final class ArcanaForgeHost {
         if (priority) {
             Player me = you.getPlayer();
             legal.put(action("PassPriority", "Pass priority", new JSONObject().put("type", "PassPriority").put("playerId", this.me)));
-            for (ZoneType z : new ZoneType[]{ZoneType.Hand, ZoneType.Battlefield, ZoneType.Command, ZoneType.Graveyard, ZoneType.Exile}) {
-                for (Card c : me.getCardsIn(z)) {
+            {
+                for (Card c : playSources(me)) {
+                    ZoneType z = c.getZone() == null ? ZoneType.None : c.getZone().getZoneType();
                     for (SpellAbility sa : possibleAbilities(c, z, me)) {
                         // Mana abilities are offered too, so you can choose which lands/sources to tap and float mana;
                         // Forge's automatic payment then uses the floating mana first.
@@ -3855,8 +3875,7 @@ public final class ArcanaForgeHost {
     /** Something you could do right now besides mana: an instant, a flash card or an ability you can afford. */
     private boolean canActNow(Player me) {
         try {
-            for (ZoneType z : new ZoneType[]{ZoneType.Hand, ZoneType.Battlefield, ZoneType.Command, ZoneType.Graveyard, ZoneType.Exile})
-                for (Card c : me.getCardsIn(z))
+            for (Card c : playSources(me))
                     for (SpellAbility sa : c.getAllPossibleAbilities(me, true))
                         if (!sa.isManaAbility() && !sa.isLandAbility() && affordable(sa, me)) return true;
         } catch (RuntimeException ignored) { } // a rules edge case shouldn't stop the game: just don't add the stop
