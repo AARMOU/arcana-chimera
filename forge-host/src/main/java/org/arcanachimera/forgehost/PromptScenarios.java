@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -45,7 +45,7 @@ public final class PromptScenarios {
                     : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
                     : name.equals("S-card-marks") ? cardMarks()
                     : name.equals("T-data-counters") ? dataCounters(false) : name.equals("T-data-cancel") ? dataCounters(true)
-                    : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1066,6 +1066,64 @@ public final class PromptScenarios {
                 return (ok ? "PASS: " : "FAIL: ") + prompts;
             }
             return "FAIL: timed out " + prompts;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 15 ("Go": stack Food, Clue and other tokens with activated abilities). Taste of Death makes three
+     * Foods (one stack); Feasting Troll King's "Sacrifice three Foods: return it" must be offered (the stack counts as
+     * three) and work, leaving no Foods.
+     */
+    private static String foodStackCosts() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=Taste of Death",
+                "humangraveyard=Feasting Troll King", "humanbattlefield=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp", "aibattlefield=", "aihand="), "Taste of Death");
+        try {
+            int stage = 0;
+            String stacked = "";
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    JSONObject r = d.optString("type").equals("YesNoDecision") ? new JSONObject().put("type", "YesNoResponse").put("choice", false)
+                            : d.optString("type").equals("SelectCardsDecision") ? new JSONObject().put("type", "CardsSelectedResponse")
+                                .put("selectedCards", new JSONArray(d.getJSONArray("options").toList().subList(0, Math.min(Math.max(1, d.optInt("minSelections", 1)), d.getJSONArray("options").length()))))
+                            : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (stage == 0) {
+                    JSONObject a = castAction(m, "Taste of Death");
+                    if (a == null) return "FAIL: Taste of Death wasn't castable";
+                    stage = 1; s.send(a); continue;
+                }
+                List<String> foods = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Food");
+                foods.addAll(battlefield(state, ArcanaForgeHost.HUMAN_ID, "Food Token"));
+                if (stage == 1) {
+                    if (foods.isEmpty()) continue;
+                    stacked = "Foods shown as " + foods.size() + " card(s); stacks: " + forge.game.ChimeraStacks.NOT_STACKED + " made " + forge.game.ChimeraStacks.made + " joined " + forge.game.ChimeraStacks.joined;
+                    JSONArray legal = m.getJSONArray("legalActions");
+                    JSONObject troll = null;
+                    for (int i = 0; i < legal.length(); i++) {
+                        JSONObject l = legal.getJSONObject(i);
+                        if (l.optString("description").contains("Feasting Troll King") || l.toString().contains("Return CARDNAME") || l.optString("description").contains("Return Feasting"))
+                            troll = l.getJSONObject("action");
+                    }
+                    if (troll == null) return "FAIL: Feasting Troll King's \"sacrifice three Foods\" wasn't offered (" + stacked + "): " + legal;
+                    stage = 2; s.send(troll); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Feasting Troll King").isEmpty()) continue;
+                if (!foods.isEmpty()) return "FAIL: Foods left after sacrificing three: " + foods;
+                if (!stacked.startsWith("Foods shown as 1 ")) return "FAIL: the three Foods didn't stack (" + stacked + ")";
+                return "PASS: three Foods made as a stack (" + stacked + "), the sacrifice-three cost was offered and paid";
+            }
+            return "FAIL: timed out at stage " + stage;
         } finally { s.close(); }
     }
 
