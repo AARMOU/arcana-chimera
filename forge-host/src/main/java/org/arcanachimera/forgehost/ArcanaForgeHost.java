@@ -3147,7 +3147,7 @@ public final class ArcanaForgeHost {
         int[] at = partIndex(sa);
         if (at == null) return null;
         String text = partText(sa);
-        return "Part " + (at[0] + 1) + " of " + at[1] + (text.isBlank() ? "" : ": " + text.trim());
+        return "Part " + (at[0] + 1) + " of " + at[1] + (text.trim().isEmpty() ? "" : ": " + text.trim());
     }
 
     /** {index, count} of this part among its spell's parts that do something, or null for a single-part one. */
@@ -3737,7 +3737,7 @@ public final class ArcanaForgeHost {
             int[] at = partIndex(sa);
             Object ui = tgt == null ? null : field(tgt, "uiPrompt");
             String part = at == null ? null : "Part " + (at[0] + 1) + " of " + at[1] + ": "
-                    + (ui != null && !String.valueOf(ui).isBlank() ? String.valueOf(ui).trim() : partText(sa));
+                    + (ui != null && !String.valueOf(ui).trim().isEmpty() ? String.valueOf(ui).trim() : partText(sa));
             JSONObject d = decisionBase("ChooseTargetsDecision", "Choose targets for " + sa.getHostCard().getName() + (part == null ? "" : " · " + part), sa)
                     .put("targetRequirements", new JSONArray().put(new JSONObject().put("index", 0)
                             .put("description", tgt == null || field(tgt, "uiPrompt") == null ? "target" : String.valueOf(field(tgt, "uiPrompt"))).put("minTargets", min).put("maxTargets", max)))
