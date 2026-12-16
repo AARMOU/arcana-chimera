@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -45,7 +45,11 @@ public final class PromptScenarios {
                     : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
                     : name.equals("S-card-marks") ? cardMarks()
                     : name.equals("T-data-counters") ? dataCounters(false) : name.equals("T-data-cancel") ? dataCounters(true)
-                    : name.equals("Z-phyrexian-commander") ? phyrexianCast(true, 4) : name.equals("Z-phyrexian-hand") ? phyrexianCast(false, 4) : name.equals("Z-phyrexian-mana") ? phyrexianCast(false, 7) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("Z-phyrexian-commander") ? lifePayment(true, "", 4, "K'rrik, Son of Yawgmoth", "Pay 6 life", 34)
+                    : name.equals("Z-phyrexian-hand") ? lifePayment(false, "", 4, "K'rrik, Son of Yawgmoth", "Pay 6 life", 34)
+                    : name.equals("Z-phyrexian-mana") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Mana only", 40)
+                    : name.equals("Z-phyrexian-life") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Always as much life", 34)
+                    : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1129,14 +1133,15 @@ public final class PromptScenarios {
 
     /**
      * Owner, Dec 16: K'rrik, Son of Yawgmoth ({4}{B/P}{B/P}{B/P}) with four Swamps and 40 life wasn't castable from the
-     * command zone. Four mana plus 6 life pays it: it must be offered, and casting it must leave 34 life.
+     * command zone; then "pay Phyrexian with life: some or all". Casts {@code spell}, answers the one "how much with life?"
+     * question with the option starting {@code pick}, and expects {@code life} afterwards. {@code permanents}: already
+     * on the battlefield (K'rrik for its "{B} may be paid with 2 life").
      */
-    private static String phyrexianCast(boolean fromCommand, int swamps) throws Exception {
-        String krrik = "K'rrik, Son of Yawgmoth";
+    private static String lifePayment(boolean fromCommand, String permanents, int swamps, String spell, String pick, int life) throws Exception {
         Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
                 "humanlife=40", "ailife=40", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
-                fromCommand ? "humancommand=" + krrik + "|IsCommander" : "humanhand=" + krrik, fromCommand ? "humanhand=" : "humancommand=",
-                "humanbattlefield=" + String.join(";", java.util.Collections.nCopies(swamps, "Swamp")), "aibattlefield=", "aihand="), krrik, 0, fromCommand);
+                fromCommand ? "humancommand=" + spell + "|IsCommander" : "humanhand=" + spell, fromCommand ? "humanhand=" : "humancommand=",
+                "humanbattlefield=" + permanents + String.join(";", java.util.Collections.nCopies(swamps, "Swamp")), "aibattlefield=", "aihand="), spell, 0, fromCommand);
         try {
             boolean cast = false;
             List<String> asked = new ArrayList<>();
@@ -1148,27 +1153,29 @@ public final class PromptScenarios {
                 JSONObject d = m.optJSONObject("pendingDecision");
                 if (d != null && !s.fresh(d)) continue;
                 if (d != null) {
-                    asked.add(d.optString("type") + ": " + d.optString("prompt"));
-                    JSONObject r = d.optString("type").equals("YesNoDecision") ? new JSONObject().put("type", "YesNoResponse").put("choice", true) : null;
-                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
-                    s.answer(d, r);
+                    JSONArray options = d.optJSONArray("options");
+                    asked.add(d.optString("prompt") + " " + options);
+                    int index = -1;
+                    if (d.optString("type").equals("ChooseOptionDecision"))
+                        for (int i = 0; i < options.length(); i++) if (options.getString(i).startsWith(pick)) { index = i; break; }
+                    if (index < 0) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + " " + options + ")";
+                    s.answer(d, new JSONObject().put("type", "OptionChosenResponse").put("optionIndex", index));
                     continue;
                 }
                 if (m.getJSONArray("legalActions").length() == 0) continue;
                 if (!cast) {
-                    JSONObject a = castAction(m, krrik);
-                    if (a == null) return "FAIL: K'rrik wasn't offered with four Swamps and 40 life: " + m.getJSONArray("legalActions");
+                    JSONObject a = castAction(m, spell);
+                    if (a == null) return "FAIL: " + spell + " wasn't offered: " + m.getJSONArray("legalActions");
                     cast = true; s.send(a); continue;
                 }
-                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, krrik).isEmpty()) {
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, spell).isEmpty()) {
+                    if (!s.errorCodes.isEmpty()) return "FAIL: " + s.errorCodes + "; asked " + asked;
                     s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
                     continue;
                 }
-                int life = life(state, ArcanaForgeHost.HUMAN_ID);
-                if (swamps >= 7) return life == 40 && asked.isEmpty() ? "PASS: with seven Swamps K'rrik was paid with mana, no life, no question" : "FAIL: seven Swamps: life " + life + ", asked " + asked;
-                if (life != 34) return "FAIL: K'rrik resolved but life is " + life + " (expected 34); asked " + asked;
-                if (asked.size() != 1 || !asked.get(0).contains("Pay 6 life for 3 Phyrexian symbols")) return "FAIL: expected one question about paying 6 life; asked " + asked;
-                return "PASS: K'rrik offered, asked once, cast with four Swamps and 6 life";
+                int now = life(state, ArcanaForgeHost.HUMAN_ID);
+                if (now != life || asked.size() != 1) return "FAIL: " + spell + " resolved with life " + now + " (expected " + life + "); asked " + asked;
+                return "PASS: " + spell + " cast, picked '" + pick + "', life " + now + "; asked " + asked;
             }
             return "FAIL: timed out (cast=" + cast + ")";
         } finally { s.close(); }
