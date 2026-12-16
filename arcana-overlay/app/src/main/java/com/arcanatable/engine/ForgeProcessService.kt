@@ -107,7 +107,15 @@ class ForgeProcessService : Service() {
         val c = client ?: return
         if (sid != session) return
         synchronized(sendLock) {
+            val before = ForgeIpc.retried.get() + ForgeIpc.lost.get()
             runCatching { ForgeIpc.send(c, ForgeIpc.EMIT, sid, message.toString(), Bundle().apply { putString("to", to) }) }
+                .onFailure { android.util.Log.w("ForgeProcess", "a message to the app was lost: $it") }
+            if (ForgeIpc.retried.get() + ForgeIpc.lost.get() != before) {
+                // for the diagnostic report (Arcana logs WIFI_NOTE without showing it)
+                val note = JSONObject().put("type", "error").put("code", "WIFI_NOTE").put("message",
+                    "Forge to app: ${ForgeIpc.retried.get()} piece(s) so far waited for room, ${ForgeIpc.lost.get()} message(s) lost")
+                runCatching { ForgeIpc.send(c, ForgeIpc.EMIT, sid, note.toString(), Bundle().apply { putString("to", to) }) }
+            }
         }
     }
 

@@ -139,6 +139,8 @@ mkdir -p "$APP/src/main/assets/chimera_xp" && cp "$ROOT"/arcana-overlay/app/src/
 mkdir -p "$APP/src/test/java/com/arcanatable"
 cp "$ROOT"/arcana-overlay/app/src/test/java/com/arcanatable/GooseClippy*Test.kt "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT"/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraLegal*Test.kt "$APP/src/test/java/com/arcanatable/"
+mkdir -p "$APP/src/test/java/com/arcanatable/engine"
+cp "$ROOT"/arcana-overlay/app/src/test/java/com/arcanatable/engine/ForgeIpc*Test.kt "$APP/src/test/java/com/arcanatable/engine/"
 for gif in gooseclippy_idle.gif gooseclippy_react.gif; do
   cp "$ROOT/arcana-overlay/app/src/main/assets/$gif" "$APP/src/main/assets/"
 done

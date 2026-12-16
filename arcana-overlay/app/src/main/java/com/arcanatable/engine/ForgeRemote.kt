@@ -165,8 +165,12 @@ internal class ForgeRemote(
         val target = service ?: return
         try {
             ForgeIpc.send(target, what, session, payload, extras, reply)
-        } catch (e: android.os.RemoteException) {
+        } catch (e: android.os.DeadObjectException) {
             handler.post { gone("the game process ended") }
+        } catch (e: android.os.RemoteException) {
+            // still full after 5 s of waiting (ForgeIpc.sendPiece): this message is lost, the game process is not;
+            // the app's own watchdog asks for a refresh
+            android.util.Log.w("ForgeRemote", "a message to Forge was lost: $e")
         }
     }
 

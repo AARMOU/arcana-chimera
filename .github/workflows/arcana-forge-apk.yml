@@ -108,7 +108,7 @@ jobs:
           echo "Full legacy Arcana test certification remains UNPASSED."
       - name: Verify in-app exact-version source access logic (real Android donor)
         run: |
-          (cd third_party/arcana/android && ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.arcanatable.ChimeraLegalSourceTest')
+          (cd third_party/arcana/android && ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.arcanatable.ChimeraLegalSourceTest' --tests 'com.arcanatable.engine.ForgeIpcPackTest')
       - name: Enforce release hold
         run: |
           python3 - <<'PY'
