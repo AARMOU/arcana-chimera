@@ -3191,8 +3191,29 @@ public final class ArcanaForgeHost {
             String t = sa.getApi() == null ? sa.getDescription() : sa.getApi().getSpellEffect().chimeraPartText(sa);
             if (t == null) return "";
             if (sa.getHostCard() != null) t = t.replace("CARDNAME", sa.getHostCard().getName()).replace("NICKNAME", sa.getHostCard().getName());
-            return t.replaceAll("\\s+", " ").trim();
+            return compactList(t.replaceAll("\\s+", " ").trim(), 220);
         } catch (RuntimeException e) { return ""; }
+    }
+
+    /**
+     * Owner, Dec 15 (screenshot: "Part 2 of 2: Rocco creates a token that's a copy of Gilded Goose, Food Token, Food
+     * Token, ..." filling the whole screen): a long list of names is told as counts ("Food Token ×40, Clue Token ×31")
+     * in the order they first come, and the text stops at max characters.
+     */
+    static String compactList(String t, int max) {
+        String[] items = t.split(", ");
+        if (items.length > 4) {
+            String last = items[items.length - 1];
+            String end = "";
+            if (last.endsWith(".")) { end = "."; items[items.length - 1] = last.substring(0, last.length() - 1); }
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (int i = 1; i < items.length; i++) counts.merge(items[i], 1, Integer::sum);
+            StringBuilder b = new StringBuilder(items[0]);
+            for (Map.Entry<String, Integer> e : counts.entrySet())
+                b.append(", ").append(e.getKey()).append(e.getValue() > 1 ? " \u00d7" + e.getValue() : "");
+            t = b.append(end).toString();
+        }
+        return t.length() <= max ? t : t.substring(0, max - 1).trim() + "\u2026";
     }
 
     /** Shows the decision and, for GUI calls, blocks Forge's game thread until the player answers (as desktop Forge does). */
