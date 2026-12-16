@@ -2132,7 +2132,7 @@ public final class ArcanaForgeHost {
             // Spells and abilities you chose: auto-pay (Argentum's default); if that can't pay, cancel instead of looping
             if (input != lastAutoPaid) {
                 // Owner, Dec 16 (K'rrik): Phyrexian symbols, and {B} under K'rrik, may be paid with 2 life each: you pick how many
-                List<Integer> lifeChoices = paidFor == null ? List.of() : lifeChoices(input, paidFor, you.getPlayer(), lifeMana);
+                List<Integer> lifeChoices = paidFor == null ? new ArrayList<Integer>() : lifeChoices(input, paidFor, you.getPlayer(), lifeMana);
                 if (lifeChoices.stream().anyMatch(k -> k > 0)) { chooseLifeSymbols(input, paidFor, you, lifeChoices, lifeMana); return; }
                 boolean manaPays = paidFor == null || canPayNow(input, paidFor, you.getPlayer(), lifeMana);
                 if (manaPays && !lifeMana.isEmpty()) { lastAutoPaid = input; payWithoutLife(you, lifeMana); return; }
