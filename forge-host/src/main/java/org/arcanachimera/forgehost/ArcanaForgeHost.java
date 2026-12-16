@@ -1133,12 +1133,31 @@ public final class ArcanaForgeHost {
         PlayerControllerHuman you = humanController();
         Input before = you == null ? null : you.getInputQueue().getInput();
         PRICING.set(true);
-        try { return forge.ai.ComputerUtilMana.canPayManaCost(sa, me, 0, false); }
+        try { return forge.ai.ComputerUtilMana.canPayManaCost(sa, me, 0, false) || payableWithPhyrexianLife(sa, me); }
         catch (AskedWhilePricing asked) {
             if (you != null) { Input stale = you.getInputQueue().getInput(); if (stale != null && stale != before) you.getInputQueue().removeInput(stale); }
             return true;
         }
         finally { PRICING.set(false); }
+    }
+
+    /**
+     * Owner, Dec 16 (K'rrik, Son of Yawgmoth from the command zone, four Swamps, 40 life: "Not castable right now"):
+     * Forge's automatic payment pays each Phyrexian symbol with mana before the generic part ("pay phyrexian, keep mana
+     * for colorless") and never goes back to pay life instead, so {4}{B/P}{B/P}{B/P} with four Swamps spends three on
+     * {B/P} and fails on {4}. Any cost mixing Phyrexian and other mana (Dismember, Birthing Pod...) was priced too high.
+     * When the normal check fails, try again with 1, 2... of the Phyrexian symbols paid with 2 life each, as long as
+     * you have the life (paying it is the player's choice when they actually pay).
+     */
+    private static boolean payableWithPhyrexianLife(SpellAbility sa, Player me) {
+        if (sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost()) return false;
+        forge.game.mana.ManaCostBeingPaid cost = forge.ai.ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, me, true, 0, false);
+        if (cost == null || !cost.containsPhyrexianMana()) return false;
+        for (int paid = 1; cost.payPhyrexian(); paid++) {
+            if (!me.canPayLife(2 * paid, false, sa)) return false;
+            if (forge.ai.ComputerUtilMana.canPayManaCost(cost, sa, me, false)) return true;
+        }
+        return false;
     }
 
     // ---- Mana that costs life (owner, Nov 17: Treasonous Ogre paid 3 life a time, silently, down to 1 life) ----
@@ -1217,11 +1236,16 @@ public final class ArcanaForgeHost {
 
     /** Can the open payment be made now, leaving out {@code avoided} mana abilities? Never stops to ask you while checking. */
     private boolean canPayNow(Input input, SpellAbility paidFor, Player payer, List<SpellAbility> avoided) {
+        return canPayNow(input, field(input, "manaCost") instanceof forge.game.mana.ManaCostBeingPaid mc ? mc : null, paidFor, payer, avoided);
+    }
+
+    /** As above, for this cost (a copy is priced: the cost itself isn't changed). */
+    private boolean canPayNow(Input input, forge.game.mana.ManaCostBeingPaid cost, SpellAbility paidFor, Player payer, List<SpellAbility> avoided) {
         Map<SpellAbility, String> before = withoutLifeMana(avoided);
         PRICING.set(true);
         try {
-            return field(input, "manaCost") instanceof forge.game.mana.ManaCostBeingPaid mc
-                    ? forge.ai.ComputerUtilMana.canPayManaCost(new forge.game.mana.ManaCostBeingPaid(mc), paidFor, payer, Boolean.TRUE.equals(field(input, "effect")))
+            return cost != null
+                    ? forge.ai.ComputerUtilMana.canPayManaCost(new forge.game.mana.ManaCostBeingPaid(cost), paidFor, payer, Boolean.TRUE.equals(field(input, "effect")))
                     : forge.ai.ComputerUtilMana.canPayManaCost(paidFor, payer, 0, false);
         } catch (AskedWhilePricing asked) {
             return true; // Forge will ask while paying
@@ -1243,6 +1267,41 @@ public final class ArcanaForgeHost {
         game.getAction().invoke(() -> {
             Map<SpellAbility, String> before = withoutLifeMana(lifeMana);
             try { ok(you); } finally { restoreLifeMana(before); }
+        });
+    }
+
+    /**
+     * The fewest Phyrexian symbols of this payment to pay with 2 life each so mana pays the rest (with the life-costing
+     * mana abilities held back), or 0 when no number works or there are none. Owner, Dec 16: Forge's automatic payment
+     * spends mana on the Phyrexian symbols first and then can't pay the generic part ({4}{B/P}{B/P}{B/P}, four Swamps).
+     */
+    private int phyrexianLifeNeeded(Input input, SpellAbility paidFor, Player payer, List<SpellAbility> avoided) {
+        if (!(field(input, "manaCost") instanceof forge.game.mana.ManaCostBeingPaid mc) || !mc.containsPhyrexianMana()) return 0;
+        int already = field(input, "phyLifeToLose") instanceof Integer n ? n : 0;
+        boolean effect = Boolean.TRUE.equals(field(input, "effect"));
+        forge.game.mana.ManaCostBeingPaid rest = new forge.game.mana.ManaCostBeingPaid(mc);
+        for (int k = 1; rest.payPhyrexian(); k++) {
+            if (!payer.canPayLife(already + 2 * k, effect, paidFor)) return 0;
+            if (rest.isPaid() || canPayNow(input, rest, paidFor, payer, avoided)) return k;
+        }
+        return 0;
+    }
+
+    /** "Pay 6 life for 3 Phyrexian symbols, and mana for the rest?" Yes pays them in Forge's own way (your life total). */
+    private void askPhyrexianLife(Input input, SpellAbility paidFor, PlayerControllerHuman you, int symbols, List<SpellAbility> lifeMana) throws Exception {
+        final Input payInput = input;
+        lifeAsked = input;
+        String what = paidFor.getHostCard() == null ? "this" : paidFor.getHostCard().getName();
+        String cost = String.valueOf(field(input, "manaCost")).trim();
+        int life = 2 * symbols;
+        JSONObject d = decisionBase("YesNoDecision", "Your mana can't pay all of " + cost + " for " + what + ". Pay " + life + " life for "
+                + (symbols == 1 ? "one Phyrexian symbol" : symbols + " Phyrexian symbols") + " and mana for the rest? You have " + you.getPlayer().getLife() + " life.")
+                .put("yesText", "Pay " + life + " life").put("noText", "Cancel");
+        openForInput(d, new java.util.HashMap<>(), r -> {
+            lastAutoPaid = payInput;
+            if (!r.optBoolean("choice")) { cancel(you); note(what + " was cancelled."); return; }
+            for (int i = 0; i < symbols; i++) payInput.selectPlayer(you.getPlayer(), null); // one Phyrexian symbol each, as clicking your life does
+            if (lifeMana.isEmpty()) ok(you); else payWithoutLife(you, lifeMana);
         });
     }
 
@@ -2031,10 +2090,12 @@ public final class ArcanaForgeHost {
             if (input == lifeAsked && input != lastAutoPaid) return; // waiting for "pay with life?"
             // Spells and abilities you chose: auto-pay (Argentum's default); if that can't pay, cancel instead of looping
             if (input != lastAutoPaid) {
-                if (!lifeMana.isEmpty()) {
-                    if (canPayNow(input, paidFor, you.getPlayer(), lifeMana)) { lastAutoPaid = input; payWithoutLife(you, lifeMana); return; }
-                    if (canPayNow(input, paidFor, you.getPlayer(), new ArrayList<SpellAbility>())) { askToPayWithLife(input, paidFor, you, lifeMana); return; }
-                }
+                boolean manaPays = paidFor == null || canPayNow(input, paidFor, you.getPlayer(), lifeMana);
+                if (manaPays && !lifeMana.isEmpty()) { lastAutoPaid = input; payWithoutLife(you, lifeMana); return; }
+                // Owner, Dec 16 (K'rrik): not enough mana on its own, but enough once some Phyrexian symbols are paid with life
+                int phyrexian = manaPays ? 0 : phyrexianLifeNeeded(input, paidFor, you.getPlayer(), lifeMana);
+                if (phyrexian > 0) { askPhyrexianLife(input, paidFor, you, phyrexian, lifeMana); return; }
+                if (!manaPays && !lifeMana.isEmpty() && canPayNow(input, paidFor, you.getPlayer(), new ArrayList<SpellAbility>())) { askToPayWithLife(input, paidFor, you, lifeMana); return; }
                 lastAutoPaid = input; ok(you);
             } else {
                 if (paidFor != null) failedPayments.put(payKey(paidFor), manaNow(you.getPlayer())); // don't offer it again until your mana changes
