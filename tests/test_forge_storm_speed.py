@@ -292,3 +292,15 @@ def test_ai_regeneration_loop():
         assert s.index("patch_forge_trigger_reset_speed.py") < s.index("patch_forge_ai_regen_loop.py") < s.index("mvn -B -q"), script
     assert "CHIMERA_REGEN_DEPTH" in (ROOT / "scripts/patch_forge_ai_regen_loop.py").read_text()
     assert "seed=21 turns=25 boost=5:6 humans=1" in (ROOT / "scripts/forge_host_proof.sh").read_text()
+
+
+def test_waiting_notes_are_short_and_a_lost_question_is_sent_again():
+    # Owner, Dec 15: "the waiting messages are too verbose and often"; three 90 s waits in one turn on a phone
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    body = host.split("private void watchBusy(")[1].split("\n    }\n")[0]
+    assert "busy >= 30_000 && now - busyShown >= 60_000" in body       # on screen: after 30 s, then once a minute
+    assert 'diag("Forge is still working' in body                         # the details: diagnostic report only
+    assert "checkShown(you, now)" in body and "private void checkShown(" in host
+    assert '"WIFI_NOTE"' in host.split("private void diag(")[1].split("\n    }\n")[0]
+    proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
+    assert "-Dchimera.test.dropQuestion=2" in proof

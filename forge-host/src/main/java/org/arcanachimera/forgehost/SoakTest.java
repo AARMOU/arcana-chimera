@@ -430,6 +430,8 @@ public final class SoakTest {
             }
             switch (type) {
                 case "error" -> {
+                    if (m.optString("message").startsWith("Sent again")) System.out.println("SOAK RESENT " + m.optString("message"));
+                    if (m.optString("code").equals("WIFI_NOTE")) break;   // a line for the diagnostic report only
                     errorSinceAct = true;
                     String text = m.optString("message");
                     lastError = text;

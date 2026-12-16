@@ -168,6 +168,10 @@ timeout 300s java -Xmx1g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.UndoProof "$FORGE/forge-gui/"
 timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.PromptScenarios "$FORGE/forge-gui/"
+# Owner, Dec 15 (90 s waits on the phone): a question lost on its way is sent again within seconds (checkShown)
+echo "Lost-question check:"
+timeout 300s java -Xmx2g -Dchimera.test.dropQuestion=2 -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.PromptScenarios "$FORGE/forge-gui/" W
 # 4-player Commander start, AI rotation and return to you, through the real host (Goose, PR #17)
 timeout 300s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.FourSeatProof "$FORGE/forge-gui/"

@@ -130,7 +130,9 @@ public final class ArcanaForgeHost {
         Input open = you.getInputQueue().getActualInput(you);
         // Forge shows its "lockUI" input while its own thread works: that is not a question for this person
         boolean asking = pending != null || inMulligan || (open != null && !(open instanceof forge.gamemodes.match.input.InputLockUI));
-        if (asking || stopReported) { busySince = 0; busyNoted = 0; memoryFullSince = 0; return; }
+        if (asking) checkShown(you, now);
+        else { unshownSince = 0; }
+        if (asking || stopReported) { busySince = 0; busyNoted = 0; busyShown = 0; busyFullShown = false; memoryFullSince = 0; return; }
         if (busySince == 0) { busySince = now; return; }
         long busy = now - busySince;
         if (busy < 10_000) return;
@@ -166,12 +168,22 @@ public final class ArcanaForgeHost {
             } catch (Exception ignored) { }
             return;
         }
-        if (now - busyNoted >= 15_000) {
+        if (now - busyNoted >= 15_000) {   // the details, for the diagnostic report only
             busyNoted = now;
-            note("Forge is still working (" + busy / 1000 + " s) · " + board + (full ? " · memory nearly full" : ""),
+            diag("Forge is still working (" + busy / 1000 + " s) · " + board + (full ? " · memory nearly full" : ""),
                     busy >= 25_000 ? busyIn(gameStack) : "");
         }
+        // Owner, Dec 15 ("the waiting messages are too verbose and often"): on screen, a short line after 30 s, then
+        // once a minute; memory running out is said at once
+        boolean fullNews = full && !busyFullShown;
+        if (fullNews || busy >= 30_000 && now - busyShown >= 60_000) {
+            busyShown = now;
+            busyFullShown |= full;
+            note("Forge is still working (" + busy / 1000 + " s)" + (full ? " · memory nearly full" : ""));
+        }
     }
+    private long busyShown;
+    private boolean busyFullShown;
     /**
      * Owner, Dec 12 ("make slow waits explain themselves"): from 25 s on, each "still working" note also says where Forge's
      * game thread is right now: the innermost Forge steps (one per class, newest first), e.g. "busy in: Card.getAbilityText
@@ -257,11 +269,26 @@ public final class ArcanaForgeHost {
                         if (m.optString("interactionEpoch").startsWith("forge-")) m.put("interactionEpoch", "forge-" + v);
                     } catch (Exception e) { /* a number and a string always fit */ }
                 }
+                if (DROP_QUESTION > 0 && m != null && m.optJSONObject("pendingDecision") != null && ++questionsSent == DROP_QUESTION) return;   // test only
                 raw.accept(m);
+                if (m != null && "stateUpdate".equals(m.optString("type"))) {
+                    JSONObject q = m.optJSONObject("pendingDecision");
+                    if (q != null) sentDecisionId = q.optString("id");
+                    lastSentAt = System.currentTimeMillis();
+                    if (m.optBoolean("interactive") && q == null) lastMoveSentAt = lastSentAt;
+                    lastSentWhat = (q != null ? "question " + q.optString("type") + " " + q.optString("id")
+                            : m.optBoolean("interactive") ? "your move (" + m.optString("forgeInput") + ")" : "table")
+                            + " v" + m.optInt("stateVersion");
+                }
             }
         };
     }
-    private int sentVersion;
+    private int sentVersion, questionsSent;
+    /** Test only (-Dchimera.test.dropQuestion=N): the Nth question is lost on its way, as on the phone (see checkShown). */
+    private static final int DROP_QUESTION = Integer.getInteger("chimera.test.dropQuestion", 0);
+    private volatile String sentDecisionId, lastSentWhat = "nothing yet";
+    private volatile Object sentForInput;
+    private volatile long lastSentAt, lastMoveSentAt;
 
     /** A guest's view of the host's game: its own messages, questions and hidden cards. */
     private ArcanaForgeHost(ArcanaForgeHost primary, String seatId, Consumer<JSONObject> sink) {
@@ -769,6 +796,9 @@ public final class ArcanaForgeHost {
                 }
                 Input now = you.getInputQueue().getActualInput(you);
                 String kind = inputClassName(now);
+                // Owner, Dec 15: for the report, whether this host had sent what Forge is asking (see checkShown)
+                diag("The app asked for a refresh; last sent: " + lastSentWhat + ", " + (System.currentTimeMillis() - lastSentAt) / 1000
+                        + " s ago; Forge is asking: " + (pending != null ? pending.json().optString("type") + " " + pending.id() : kind), "");
                 if (kind.equals("InputConfirmMulligan") || kind.equals("InputLondonMulligan")) lastPrompted = null;
                 if (pending != null) emitDecision(); else scheduleSelf();
             }
@@ -2239,6 +2269,7 @@ public final class ArcanaForgeHost {
         boolean sent;
         synchronized (sendLock) { sent = pending == null; if (sent) sink.accept(update); }
         if (!sent) { unsendLife(life); unsendPlays(plays); }
+        if (sent && (priority || combatInput)) sentForInput = input;   // see checkShown
         if (sent && !blockStep && !inputKind.equals("InputBlock")) showAfterBlocks = false; // the app has now seen another step
         if (!sent) emitDecision();
     }
@@ -3027,6 +3058,39 @@ public final class ArcanaForgeHost {
 
     private void note(String text) {
         note(text, "");
+    }
+    /** For the diagnostic report only (Arcana logs WIFI_NOTE without showing it). */
+    private void diag(String text, String asIs) {
+        try { sink.accept(new JSONObject().put("type", "error").put("code", "WIFI_NOTE").put("message", plain(text) + asIs)); }
+        catch (Exception ignored) { }
+    }
+
+    /**
+     * Owner, Dec 15 (OnePlus, Android 11): three times in one turn the table sat still for 90 s until the app asked for
+     * a refresh, which brought the open question (or your priority) at once. Forge was waiting on this person the
+     * whole time. Once a second, while it waits on you: if no message for what it is asking has gone out for 2 s,
+     * send it, and write down in the report that it was missing (so the next report tells whether this host never sent
+     * it or the app didn't show it).
+     */
+    private long unshownSince, seenAskAt;
+    private Object resentFor, seenAsk;
+    private void checkShown(PlayerControllerHuman you, long now) {
+        Decision d = pending;
+        Input open = you.getInputQueue().getActualInput(you);
+        Object asked = d != null ? d.id() : open;
+        if (asked != seenAsk) { seenAsk = asked; seenAskAt = now; }
+        // your move: the message for this input, or one sent about when it opened (Forge can swap an input for an
+        // equal one, e.g. priority given back after an AI's action, without a new question)
+        boolean shown = d != null ? d.id().equals(sentDecisionId)
+                : inMulligan || open == null || open == sentForInput || open == lastPrompted || lastMoveSentAt >= seenAskAt - 1_500;
+        if (shown || asked == resentFor) { unshownSince = 0; return; }
+        if (unshownSince == 0) { unshownSince = now; return; }
+        if (now - unshownSince < 2_000) return;
+        unshownSince = 0;
+        resentFor = asked;
+        diag("Sent again what Forge is asking (" + (d != null ? d.json().optString("type") + " " + d.id() : inputClassName(open))
+                + "): no message for it had gone out; last sent: " + lastSentWhat + ", " + (now - lastSentAt) / 1000 + " s ago", "");
+        try { if (d != null) emitDecision(); else scheduleIn(0); } catch (Exception e) { scheduleIn(0); }
     }
     /** A note with a tail that is sent as it is (code names, e.g. busyIn), not through plain()'s card-text rewording. */
     private void note(String text, String asIs) {
