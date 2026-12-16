@@ -31,7 +31,8 @@ class ForgeIpcPackTest {
     }
 
     @Test fun manyPiecesComeBackInOrder() {
-        val payload = (0 until 200_000).joinToString("") { ((it * 7919) % 94 + 33).toChar().toString() }   // compresses poorly
+        val r = java.util.Random(1)
+        val payload = String(CharArray(200_000) { (r.nextInt(94) + 33).toChar() })   // random text: compresses poorly
         val (zipped, pieces) = ForgeIpc.pack(payload)
         assertTrue(pieces.size > 3)
         assertEquals(payload, ForgeIpc.unpack(zipped, pieces))
