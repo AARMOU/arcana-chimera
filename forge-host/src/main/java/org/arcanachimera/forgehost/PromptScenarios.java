@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -49,7 +49,7 @@ public final class PromptScenarios {
                     : name.equals("Z-phyrexian-hand") ? lifePayment(false, "", 4, "K'rrik, Son of Yawgmoth", "Pay 6 life", 34)
                     : name.equals("Z-phyrexian-mana") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Mana only", 40)
                     : name.equals("Z-phyrexian-life") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Always as much life", 34)
-                    : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("Z-top-of-library") ? topOfLibrary() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1128,6 +1128,51 @@ public final class PromptScenarios {
                 return "PASS: three Foods made as a stack (" + stacked + "), the sacrifice-three cost was offered and paid";
             }
             return "FAIL: timed out at stage " + stage;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 16: "Top of library effects do not work." Future Sight (play with the top card revealed; play it):
+     * the top card must be in the state the app gets, shown in your library, and castable from there.
+     */
+    private static String topOfLibrary() throws Exception {
+        String top = "Grizzly Bears";
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + top + ";" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Future Sight;Forest;Forest", "aibattlefield=", "aihand="), top, 0, false);
+        try {
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                if (m.optJSONObject("pendingDecision") != null) return "FAIL: unexpected decision " + m.getJSONObject("pendingDecision").optString("prompt");
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    JSONObject library = null;
+                    JSONArray zones = state.getJSONArray("zones");
+                    for (int i = 0; i < zones.length(); i++) {
+                        JSONObject z = zones.getJSONObject(i), id = z.getJSONObject("zoneId");
+                        if (id.optString("zoneType").equals("Library") && id.optString("ownerId").equals(ArcanaForgeHost.HUMAN_ID)) library = z;
+                    }
+                    JSONArray ids = library == null ? new JSONArray() : library.getJSONArray("cardIds");
+                    JSONObject shown = ids.length() == 0 ? null : state.getJSONObject("cards").optJSONObject(ids.getString(0));
+                    JSONArray at = library == null ? null : library.optJSONArray("positions");
+                    if (ids.length() != 1 || shown == null || !shown.optString("name").equals(top) || at == null || at.optInt(0, -1) != 0)
+                        return "FAIL: the revealed top card isn't in the state: library " + library;
+                    JSONObject a = castAction(m, top);
+                    if (a == null) return "FAIL: " + top + " on top of the library wasn't offered: " + m.getJSONArray("legalActions");
+                    cast = true; s.send(a); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, top).isEmpty()) {
+                    if (!s.errorCodes.isEmpty()) return "FAIL: " + s.errorCodes;
+                    s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                    continue;
+                }
+                return "PASS: Future Sight showed " + top + " on top of the library and it was cast from there";
+            }
+            return "FAIL: timed out (cast=" + cast + ")";
         } finally { s.close(); }
     }
 

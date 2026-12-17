@@ -2528,9 +2528,23 @@ public final class ArcanaForgeHost {
                     if (z == ZoneType.Command && internalEffect(c)) continue;
                     ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); shown++;
                 }
+                // Owner, Dec 16 ("Top of library effects do not work"): library cards this viewer may look at (Future Sight,
+                // Courser of Kruphix, Bolas's Citadel, a revealed top card...) go out one by one with their positions, which
+                // Arcana's Library button shows ("Top of your library") with the play/cast actions Forge offers for them.
+                JSONArray positions = null;
+                if (z == ZoneType.Library && viewer != null) {
+                    int at = 0;
+                    for (Card c : in) {
+                        if (c.getView().canBeShownTo(viewer.getView())) {
+                            if (positions == null) positions = new JSONArray();
+                            ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); positions.put(at);
+                        }
+                        at++;
+                    }
+                }
                 int size = z == ZoneType.Command && visible ? shown : z == ZoneType.Battlefield ? p.getZone(z).size() : in.size();
                 zones.put(new JSONObject().put("zoneId", new JSONObject().put("zoneType", zoneName(z)).put("ownerId", pid))
-                        .put("cardIds", ids).put("size", size).put("isVisible", visible).put("positions", JSONObject.NULL));
+                        .put("cardIds", ids).put("size", size).put("isVisible", visible).put("positions", positions == null ? JSONObject.NULL : positions));
             }
             players.put(fillPlayer(new JSONObject().put("playerId", pid).put("name", p.getName()).put("life", p.getLife())
                     .put("handSize", p.getCardsIn(ZoneType.Hand).size()).put("librarySize", p.getCardsIn(ZoneType.Library).size())
