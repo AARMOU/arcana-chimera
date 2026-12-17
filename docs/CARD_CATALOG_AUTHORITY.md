@@ -1,0 +1,7 @@
+# Chimera card catalog authority
+
+The staged donor loads the complete Forge common-card export plus explicit Arcana custom definitions. Argentum's ordinary cards no longer determine membership; legacy art and keywords can supplement matching Forge records. Forge still runs all gameplay; custom definitions are not proof that Forge can run them.
+
+A single Scryfall Oracle bulk download supplies display Oracle text, keywords and Commander legality at build time. Missing data retains the pinned Forge legality (build warning); it never adds a card absent from Forge. The engine pin is unchanged. No runtime update is implemented in this change. Normal searches show all indexed cards by default; the Commander-legal-only toggle remains optional and persists. Banned/nonlegal cards are labeled in list and preview, and existing deck validation reports warnings without blocking addition. Existing Rulebreaker card-specific rules are unchanged.
+
+Acceptance: test Griselbrand in a fresh search with no color filter and as commander; confirm latest Scryfall legality in the generated asset; test a currently banned Forge card (shown and flagged; excluded only with legal-only enabled); verify custom overrides, precons, and a card present in Forge but absent from Argentum. Full APK/device/gameplay verification is required before merge.
