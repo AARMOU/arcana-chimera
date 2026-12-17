@@ -17,6 +17,7 @@ import urllib.request
 
 UA = {"User-Agent": "ArcanaChimera-build/1.0", "Accept": "application/json"}
 out = sys.argv[1]
+metadata_out = sys.argv[2] if len(sys.argv) > 2 else None
 
 
 def get(url):
@@ -24,6 +25,8 @@ def get(url):
 
 
 rows = {}
+metadata = {}
+complete = False
 try:
     def file_link(entry):
         """The bulk file's link, whatever Scryfall calls the field (download_uri, or a data.scryfall.io link)."""
@@ -59,6 +62,11 @@ try:
         if c.get("layout") in ("art_series",):
             continue
         faces = c.get("card_faces") or []
+        if isinstance(c.get("name"), str):
+            metadata[c["name"].lower()] = {k: c[k] for k in ("name", "oracle_text", "keywords", "legalities", "card_faces", "layout") if k in c}
+            # Keep only the face names and rules text, not full printing/image metadata.
+            if faces:
+                metadata[c["name"].lower()]["card_faces"] = [{k: f[k] for k in ("name", "oracle_text") if k in f} for f in faces]
         front = (c.get("image_uris") or {}).get("normal")
         if not front and faces and (faces[0].get("image_uris") or {}).get("normal"):
             front = faces[0]["image_uris"]["normal"]
@@ -70,6 +78,7 @@ try:
             img = (f.get("image_uris") or {}).get("normal")
             if img and f.get("name"):
                 rows.setdefault(f["name"].lower(), (f["name"], img))
+    complete = True
 except urllib.error.HTTPError as e:  # say what Scryfall answered, then keep building
     print(f"scryfall_images: skipped (HTTP {e.code}: {e.read()[:300]!r})", file=sys.stderr)
 except Exception as e:  # no network or Scryfall changed: keep building
@@ -80,3 +89,11 @@ with open(out, "w", encoding="utf-8") as fh:
         if key and img.startswith("https://"):
             fh.write(f"{name}\t{img}\n")
 print(f"scryfall_images: {len(rows)} names with pictures")
+
+if metadata_out:
+    # An incomplete download must never masquerade as current legality information.
+    with open(metadata_out, "w", encoding="utf-8") as fh:
+        if complete:
+            for row in metadata.values():
+                fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"scryfall_images: {len(metadata) if complete else 0} complete Oracle metadata records")
