@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -123,7 +124,11 @@ public final class SoakTest {
         String[] hr = opt.get("humans").split("-");
         int minH = Integer.parseInt(hr[0]), maxH = Integer.parseInt(hr[hr.length - 1]);
 
-        List<Deck> decks = loadDecks(assets);
+        // Owner's games, Dec 12: decks=a.txt,b.txt,... plays exactly these decks in this seat order (file format: a
+        // "COMMANDER <name>" line, then "N Card" lines); seat0=ai lets Forge's AI play the first deck too.
+        List<Deck> fixed = opt.getOrDefault("decks", "").contains(".txt") ? loadDeckFiles(opt.get("decks")) : null;
+        boolean aiSeat0 = "ai".equals(opt.get("seat0"));
+        List<Deck> decks = fixed != null ? fixed : loadDecks(assets);
         System.out.println("SOAK decks loaded: " + decks.size() + "; games " + games + ", seeds " + seed0 + "–" + (seed0 + games - 1)
                 + ", turn limit " + turns + ", players " + minP + "–" + maxP + ", people " + minH + "–" + maxH + ", AI " + opt.get("ai"));
         ArcanaForgeHost.lazyCards = false;
@@ -135,19 +140,30 @@ public final class SoakTest {
             long seed = seed0 + g;
             Random rng = new Random(seed);
             MyRandom.setRandom(new Random(seed)); // Forge's shuffles and AI choices
-            int players = minP + (int) (seed % (maxP - minP + 1));
+            int players = fixed != null ? fixed.size() : minP + (int) (seed % (maxP - minP + 1));
             List<Deck> pick = new ArrayList<>();
-            for (int i = 0; i < players; i++) pick.add(decks.get(rng.nextInt(decks.size())));
+            List<Deck> pool = decks;   // dev: decks=<name part>|<name part> plays only those decks
+            if (fixed == null && opt.containsKey("decks")) {
+                pool = new ArrayList<>();
+                for (Deck d : decks) for (String part : opt.get("decks").split("\\|")) if (d.name().contains(part)) { pool.add(d); break; }
+            }
+            for (int i = 0; i < players; i++) pick.add(fixed != null ? fixed.get(i) : pool.get(rng.nextInt(pool.size())));
             int humans = Math.min(players, minH + (int) ((seed / 3) % (maxH - minH + 1)));
+            Game.engineSeeded = false;
             Game game = new Game(seed, rng, pick, turns, ArcanaForgeHost.AiStrength.valueOf(opt.get("ai")), forgeDir);
             game.humans = humans;
+            game.aiSeat0 = aiSeat0;
+            game.spamPass = Boolean.parseBoolean(opt.getOrDefault("spamPass", "false"));
+            if (opt.containsKey("boost")) { String[] b = opt.get("boost").split(":"); game.boostTurn = Integer.parseInt(b[0]); game.boostCount = Integer.parseInt(b[1]); }
             String outcome;
             try { outcome = game.play(); }
             catch (Throwable t) { outcome = "FAIL HOST_ERROR " + t; t.printStackTrace(); }
+            finally { game.writeSteps(); }
             totalDecisions += game.decisions; totalActions += game.actions;
             String decksLine = String.join(" vs ", pick.stream().map(Deck::name).toList());
             System.out.println("SOAK game seed=" + seed + " " + players + "p" + (humans > 1 ? " (" + humans + " people)" : "") + " [" + decksLine + "] -> " + outcome
-                    + " (turn " + game.turn + ", " + game.actions + " actions, " + game.decisions + " answers, decisions " + game.decisionTypes + ")");
+                    + " (turn " + game.turn + ", " + game.actions + " actions, " + game.decisions + " answers, decisions " + game.decisionTypes
+                    + ", live memory at the end " + game.liveMbAtEnd + " MB; plays seen: " + game.opponentCasts + " opponent spells, " + game.ownCasts + " yours, " + game.landsPlayed + " lands)");
             if (outcome.startsWith("FAIL")) failures.add("seed=" + seed + " " + outcome);
             else if (outcome.startsWith("GAME OVER")) finished++;
             else limited++;
@@ -155,23 +171,50 @@ public final class SoakTest {
         System.out.println("SOAK summary: " + games + " games, " + finished + " finished, " + limited + " stopped at the turn limit, "
                 + failures.size() + " failed; " + totalActions + " actions, " + totalDecisions + " answers");
         failures.forEach(f -> System.out.println("SOAK FAILED " + f));
+        try {   // dev: what the stacks prototype did, when it is on the class path
+            Class<?> k = Class.forName("forge.game.ChimeraStacks");
+            System.out.println("SOAK STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " restacked " + k.getField("restacked").get(null) + " unpacked " + k.getField("MATERIALIZED").get(null) + " diffs " + k.getField("DIFFS").get(null));
+        } catch (Throwable ignored) { }
         System.out.println("SOAK RESULT " + (failures.isEmpty() ? "PASS" : "FAIL"));
         System.exit(failures.isEmpty() ? 0 : 1);
     }
 
     /** One game: the bot plays seat 0; Forge AIs play the rest. */
     static final class Game {
-        final long seed; final Random rng; final List<Deck> decks; final int turnLimit; final String forgeDir;
+        final long seed; Random rng; final List<Deck> decks; final int turnLimit; final String forgeDir;
         final ArcanaForgeHost.AiStrength ai;
         final LinkedBlockingQueue<JSONObject> inbox = new LinkedBlockingQueue<>();
         final ProtocolGuard guard = new ProtocolGuard();
+        { guard.trackQuestions(); } // owner, Nov 12: a table that wipes an unanswered question is a failure
         final Set<String> answered = new HashSet<>();
         final Map<String, Integer> decisionTypes = new LinkedHashMap<>();
         int turn, actions, decisions, actionsThisStep, unboundedNumbers;
+        /** Owner, Nov 29: plays reported in the updates' events (the played-card popup reads these). */
+        int opponentCasts, ownCasts, landsPlayed;
+        String badPlay;
+        long liveMbAtEnd = -1;
+
+        /** Memory still in use after a full garbage collection, in MB (the game is still running). */
+        static long liveMb() {
+            for (int i = 0; i < 3; i++) { System.gc(); try { Thread.sleep(100); } catch (InterruptedException ignored) { } }
+            Runtime rt = Runtime.getRuntime();
+            final String dump = System.getProperty("soak.heapDump");   // dev: what the memory at the end is
+            if (dump != null) {
+                try {
+                    java.lang.management.ManagementFactory.newPlatformMXBeanProxy(java.lang.management.ManagementFactory.getPlatformMBeanServer(),
+                            "com.sun.management:type=HotSpotDiagnostic", com.sun.management.HotSpotDiagnosticMXBean.class).dumpHeap(dump, true);
+                } catch (Exception e) { System.out.println("SOAK heap dump failed: " + e); }
+            }
+            return (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
+        }
         String stepKey = "";
         boolean youLost;
         /** Multiplayer: how many seats are people (seat 0 is the host; the rest are Wi-Fi/internet guests). */
         int humans = 1;
+        boolean aiSeat0, spamPass, aiSeat0Hooked;
+        volatile boolean aiSeat0Done;
+        /** boost=T:N (seat0=ai): on turn T each player's next N permanent cards from their library enter the battlefield. */
+        int boostTurn = -1, boostCount;
         /** This bot's seat, and the bots for the guests' seats (host bot only). */
         String me = ArcanaForgeHost.HUMAN_ID;
         final List<Game> guests = new ArrayList<>();
@@ -187,7 +230,7 @@ public final class SoakTest {
             this.seed = seed; this.rng = rng; this.decks = decks; this.turnLimit = turnLimit; this.ai = ai; this.forgeDir = forgeDir;
         }
 
-        void send(ArcanaForgeHost host, JSONObject message) { host.handleFrom(me, message); }
+        void send(ArcanaForgeHost host, JSONObject message) { guard.playerActed(); host.handleFrom(me, message); }
 
         String play() throws Exception {
             ArcanaForgeHost host = new ArcanaForgeHost(m -> { guard.observe(m); inbox.add(m); });
@@ -208,8 +251,22 @@ public final class SoakTest {
             // Even seeds with 3+ people: the last friend drops on turn 4 and the AI must take over their seat.
             Game leaver = guests.size() >= 2 && seed % 2 == 0 ? guests.get(guests.size() - 1) : null;
             host.handle(new JSONObject().put("type", "createQuickGameLobby"));
+            // Owner, Dec 13 (turn 21: a pass from the app arrived while an update was being worked out, and the game
+            // crashed): spamPass=true also passes priority every 20-120 ms from another thread, as a held "Pass to my turn" would
+            final boolean[] spamming = { spamPass };
+            if (spamPass) {
+                Thread spam = new Thread(() -> {
+                    while (spamming[0]) {
+                        try { Thread.sleep(20 + (long) (Math.random() * 100)); host.handle(new JSONObject().put("type", "submitAction").put("action",
+                                new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID))); }
+                        catch (Exception e) { return; }
+                    }
+                }, "soak-spam-pass");
+                spam.setDaemon(true);
+                spam.start();
+            }
             try {
-                long deadline = System.currentTimeMillis() + 15 * 60_000;
+                long deadline = System.currentTimeMillis() + Integer.getInteger("soak.gameMinutes", 15) * 60_000L;
                 long lastMessage = System.currentTimeMillis();
                 while (System.currentTimeMillis() < deadline) {
                     boolean any = false;
@@ -226,6 +283,7 @@ public final class SoakTest {
                             System.out.println("SOAK seed=" + seed + " " + bot.me + " left on turn " + bot.turn);
                         }
                     }
+                    if (aiSeat0Done) return watchAiGame(host);
                     if (!any && System.currentTimeMillis() - lastMessage > 45_000) {
                         for (Game bot : people) if (bot.youLost && !bot.gameOverSeen && !bot.gone)
                             return "FAIL NO_GAMEOVER " + bot.me + " lost at turn " + bot.turn + " but Arcana was never told";
@@ -233,20 +291,155 @@ public final class SoakTest {
                     }
                 }
                 return "FAIL STALL game took over 15 minutes";
-            } finally { host.shutdown(); }
+            } finally { spamming[0] = false; liveMbAtEnd = liveMb(); host.shutdown(); } // owner, Nov 21: memory a whole game keeps
+        }
+
+        /**
+         * Dec 13 (owner: "How stable are the stacks?"): -Dsoak.fp=file writes the board at each step (stepPrint) and
+         * Forge's game log (file.log), so the same seeded game with token stacks on and off can be compared
+         * (scripts/stack_side_by_side.sh). Hooked as soon as the game exists, in both modes (bot or AI in seat 0).
+         * The AI and the shuffles share one random sequence, so one extra trigger (stacks combine some) shifts every
+         * later random choice: each step starts the sequence from its own seed.
+         */
+        final List<String> fps = java.util.Collections.synchronizedList(new ArrayList<>());
+        volatile forge.game.Game fpGame;
+
+        void hookSteps(ArcanaForgeHost host) {
+            if (fpGame != null || host.gameForTest() == null) return;
+            forge.game.Game g = host.gameForTest();
+            fpGame = g;
+            if (boostTurn > 0 && !aiSeat0) g.subscribeToEvents(new Object() { // the bot's games (seat0=ai boosts in watchAiGame)
+                @com.google.common.eventbus.Subscribe
+                public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
+            });
+            if (System.getProperty("soak.fp") == null) return;
+            g.subscribeToEvents(new Object() { // on Forge's own thread, as each step begins
+                @com.google.common.eventbus.Subscribe
+                public void step(forge.game.event.GameEventTurnPhase e) {
+                    int t = g.getPhaseHandler().getTurn();
+                    fps.add(stepPrint(g, t).replaceFirst("^turn " + t, "turn " + t + " " + e.phase()));
+                    MyRandom.setRandom(new Random(seed * 1_000_003L + t * 1000L + e.phase().ordinal()));
+                }
+            });
+        }
+
+        void writeSteps() {
+            String fpFile = System.getProperty("soak.fp");
+            forge.game.Game g = fpGame;
+            if (fpFile == null || g == null) return;
+            try {
+                if (g.isGameOver()) fps.add(stepPrint(g, -1));
+                List<String> written;
+                synchronized (fps) { written = new ArrayList<>(fps); }   // at the turn limit Forge's thread is still adding
+                Files.write(Path.of(fpFile), written);
+                // Forge's own game log, oldest first: where two runs part
+                List<String> log = new ArrayList<>();
+                try { for (forge.game.GameLogEntry e : g.getGameLog().getLogEntries(null)) log.add(0, e.type() + " " + e.message()); }
+                catch (RuntimeException stillRunning) { log.add("(log unreadable: the game was still running)"); }
+                Files.write(Path.of(fpFile + ".log"), log);
+            } catch (Exception e) { System.out.println("SOAK fp not written: " + e); }
+        }
+
+        /**
+         * seat0=ai: every seat is Forge's AI, so nobody is prompted and the table isn't sent; watch the game itself.
+         * Prints each turn's time and board size, any step over 5 s, and fails on a Forge error or a step stuck 3 minutes.
+         */
+        String watchAiGame(ArcanaForgeHost host) throws Exception {
+            forge.game.Game g = host.gameForTest();
+            if (boostTurn > 0) g.subscribeToEvents(new Object() { // on Forge's own thread, as the turn begins
+                @com.google.common.eventbus.Subscribe
+                public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
+            });
+            String lastStep = ""; long stepStart = System.nanoTime(), turnStart = System.nanoTime(); int lastTurn = -1;
+            Sampler sampler = new Sampler(); sampler.start();
+            try { return watchAiGame(g, sampler, lastStep, stepStart, turnStart, lastTurn); }
+            finally {
+                sampler.on = false;
+                tokenReport(g);
+                System.out.print("SOAK hot paths over the whole game (" + sampler.allSamples + " samples):\n" + sampler.report("SOAK   ", true));
+            }
+        }
+
+        String watchAiGame(forge.game.Game g, Sampler sampler, String lastStep, long stepStart, long turnStart, int lastTurn) throws Exception {
+            double slowReport = Double.parseDouble(System.getProperty("soak.slowReport", "8"));
+            long deadline = System.currentTimeMillis() + 40 * 60_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = inbox.poll(100, TimeUnit.MILLISECONDS);
+                if (m != null && "error".equals(m.optString("type")) && m.optString("message").startsWith("Forge hit an error"))
+                    return "FAIL FORGE_CRASH turn " + lastTurn + " " + lastStep + ": " + m.optString("message");
+                if (g.isGameOver()) return "GAME OVER on turn " + g.getPhaseHandler().getTurn() + " winner "
+                        + (g.getOutcome() == null || g.getOutcome().getWinningPlayer() == null ? "none" : g.getOutcome().getWinningPlayer().getPlayer().getName());
+                var ph = g.getPhaseHandler();
+                int t = ph.getTurn();
+                String step = t + " " + ph.getPlayerTurn() + " " + ph.getPhase();
+                int perms = 0; // zone sizes: walking the battlefield from this thread raced Forge changing it (side-by-side seed 15, 6,000+ permanents)
+                for (forge.game.player.Player pl : g.getPlayers()) perms += pl.getZone(forge.game.zone.ZoneType.Battlefield).size();
+                long now = System.nanoTime();
+                if (!step.equals(lastStep)) {
+                    double ss = (now - stepStart) / 1e9;
+                    if (ss > 5 && !lastStep.isEmpty()) System.out.printf("SOAK slow step %s: %.1f s (%d permanents)%n", lastStep, ss, perms);
+                    if (ss > slowReport && !lastStep.isEmpty()) System.out.print(sampler.report("SOAK   ", false));
+                    sampler.reset();
+                    if (t != lastTurn) {
+                        if (lastTurn >= 0) System.out.printf("SOAK turn %d took %.1f s; now %d permanents, life %s%n", lastTurn, (now - turnStart) / 1e9, perms,
+                                g.getPlayers().stream().map(p -> p.getName() + " " + p.getLife()).toList());
+                        lastTurn = t; turn = t; turnStart = now;
+                        if (t > turnLimit) return "TURN LIMIT " + turnLimit;
+                    }
+                    lastStep = step; stepKey = step; stepStart = now;
+                } else if ((now - stepStart) / 1e9 > Integer.getInteger("soak.stepLimit", 180)) return "FAIL STALL step " + step + " over 3 minutes (" + perms + " permanents)\n" + stacks();
+            }
+            return "FAIL STALL game over 40 minutes";
+        }
+
+        /** Big boards sooner: the real decks' own permanents, from each library, onto the battlefield (on Forge's thread). */
+        void boost(forge.game.Game g) {
+            for (forge.game.player.Player p : g.getPlayers()) {
+                int n = 0;
+                for (forge.game.card.Card c : new ArrayList<>(p.getCardsIn(forge.game.zone.ZoneType.Library))) {
+                    if (n >= boostCount) break;
+                    if (!c.isPermanent() || c.isLand() || c.isAura() || c.isPlaneswalker() || c.isBattle()) continue;
+                    g.getAction().moveTo(forge.game.zone.ZoneType.Battlefield, c, null, forge.game.ability.AbilityKey.newMap());
+                    c.setSickness(false);
+                    n++;
+                }
+            }
+            System.out.println("SOAK boost on turn " + g.getPhaseHandler().getTurn() + ": " + g.getCardsIn(forge.game.zone.ZoneType.Battlefield).size() + " permanents");
         }
 
         /** One message to this bot's seat. A non-null result ends the game. */
         String onMessage(ArcanaForgeHost host, JSONObject m, List<ArcanaForgeHost.Seat> seats) throws Exception {
             String type = m.optString("type");
+            hookSteps(host);
+            // Dec 13 (side-by-side runs: 2 of 16 games waited for ever on turn 1): handing the seat over from here raced
+            // Forge asking it for its first move, which nobody then answered. It's handed over on Forge's own thread as
+            // turn 1 begins, before anything is asked; from here only if that was missed.
+            if (aiSeat0 && !aiSeat0Hooked && host.gameForTest() != null) {
+                aiSeat0Hooked = true;
+                forge.game.Game g0 = host.gameForTest();
+                g0.subscribeToEvents(new Object() {
+                    @com.google.common.eventbus.Subscribe
+                    public void turn(forge.game.event.GameEventTurnBegan e) {
+                        if (!aiSeat0Done) { aiSeat0Done = true; host.aiPlaysHostSeatForTest(); }
+                    }
+                });
+            }
+            if (aiSeat0 && !aiSeat0Done && host.gameForTest() != null && host.gameForTest().getPhaseHandler().getTurn() >= 1) {
+                aiSeat0Done = true;
+                host.aiPlaysHostSeatForTest();
+            }
             switch (type) {
                 case "error" -> {
+                    if (m.optString("message").startsWith("Sent again")) System.out.println("SOAK RESENT " + m.optString("message"));
+                    if (m.optString("code").equals("WIFI_NOTE")) break;   // a line for the diagnostic report only
+                    errorSinceAct = true;
                     String text = m.optString("message");
                     lastError = text;
                     if (blockSent && text.toLowerCase(java.util.Locale.ROOT).contains("block") && !m.optString("code").equals("INVALID_ACTION"))
                         return "FAIL LOCKED blockers refused with code " + m.optString("code") + " (Arcana's block screen stays locked): " + text;
                     if (text.contains("can't show yet")) return "FAIL UNBRIDGED " + text;
                     if (text.startsWith("Forge host problem")) return "FAIL HOST_ERROR " + text;
+                    if (text.startsWith("Forge hit an error")) return "FAIL FORGE_CRASH " + text;
                 }
                 case "gameStarted" -> { // each person is "you" in exactly their own seat
                     int mine = 0; boolean right = false;
@@ -277,12 +470,33 @@ public final class SoakTest {
                     if (broken != null) return broken;
                     String leak = privacy(m, st);
                     if (leak != null) return leak;
+                    JSONArray evs = m.optJSONArray("events");
+                    if (evs != null) for (int i = 0; i < evs.length(); i++) {
+                        JSONObject e = evs.optJSONObject(i);
+                        if (e == null || !e.has("isYours")) { badPlay = "event without isYours: " + e; continue; }
+                        switch (e.optString("type")) {
+                            case "spellCast" -> {
+                                if (e.optString("spellName").isEmpty() || !e.optString("spellId").startsWith("f")) badPlay = "spellCast without a card: " + e;
+                                if (e.optBoolean("isYours")) ownCasts++; else opponentCasts++;
+                            }
+                            case "permanentEntered" -> landsPlayed++;
+                            default -> { }
+                        }
+                    }
                     // Arcana's game log comes from state.gameLog (Nov 9: it was always empty)
                     if (turn >= 3 && st.optJSONArray("gameLog") != null && st.getJSONArray("gameLog").length() == 0)
                         return "FAIL LOG game log still empty on turn " + turn;
                     for (Object o : st.getJSONArray("players")) {
                         JSONObject p = (JSONObject) o;
                         if (p.optString("playerId").equals(me) && p.optBoolean("hasLost")) youLost = true;
+                    }
+                    if (turn > turnLimit && me.equals(ArcanaForgeHost.HUMAN_ID) && System.getenv("SOAK_DUMP_LOG") != null) {
+                        // Owner, Dec 2 (detailed game log): SOAK_DUMP_LOG=1 prints the game log the app would show.
+                        JSONArray log = st.optJSONArray("gameLog");
+                        for (int i = 0; log != null && i < log.length(); i++) {
+                            JSONObject l = log.getJSONObject(i);
+                            System.out.println("LOG " + (l.has("isYours") ? (l.optBoolean("isYours") ? "[you] " : "[opp] ") : "      ") + l.optString("description"));
+                        }
                     }
                     if (turn > turnLimit && me.equals(ArcanaForgeHost.HUMAN_ID)) {
                         String extra = verdict(host);
@@ -326,21 +540,76 @@ public final class SoakTest {
 
         /** Checks that apply at the end of any game. Null if clean. */
         String verdict(ArcanaForgeHost host) {
+            if (spamPass) return null;   // spamPass checks only that the game never crashes (passes during questions are refused)
             List<String> defaulted = new ArrayList<>();
             for (String d : host.defaultedPrompts) if (!d.startsWith("play or draw") && !d.startsWith("coin toss")) defaulted.add(d); // both decided on purpose (owner, Nov 9)
             if (!defaulted.isEmpty()) return "FAIL DEFAULTED " + defaulted;
             if (!guard.clean()) return "FAIL PROTOCOL " + guard.failures();
+            if (badPlay != null) return "FAIL PLAYS " + badPlay;
+            // Every seat but this one is an AI or another person; over several turns someone casts a spell.
+            if (me.equals(ArcanaForgeHost.HUMAN_ID) && turn >= 8 && opponentCasts == 0) return "FAIL PLAYS no opponent spell reported in " + turn + " turns";
+            if (me.equals(ArcanaForgeHost.HUMAN_ID) && turn >= 8 && landsPlayed == 0) return "FAIL PLAYS no land play reported in " + turn + " turns";
             for (Game g : guests) if (!g.guard.clean()) return "FAIL PROTOCOL (seat " + g.me + ") " + g.guard.failures();
             return null;
         }
 
+        /** Dev: the board as the rules see it: each player's life and battlefield by name (a stack counted whole). */
+        static String fingerprint(JSONObject st) {
+            JSONObject cards = st.optJSONObject("cards");
+            StringBuilder b = new StringBuilder();
+            JSONArray ps = st.optJSONArray("players");
+            for (int i = 0; ps != null && i < ps.length(); i++) b.append(ps.getJSONObject(i).optInt("life")).append(',');
+            JSONArray zs = st.optJSONArray("zones");
+            for (int i = 0; zs != null && i < zs.length(); i++) {
+                JSONObject z = zs.getJSONObject(i);
+                if (!"BATTLEFIELD".equalsIgnoreCase(z.getJSONObject("zoneId").optString("zoneType")) && !"Battlefield".equals(z.getJSONObject("zoneId").optString("zoneType"))) continue;
+                java.util.TreeMap<String, Integer> n = new java.util.TreeMap<>();
+                JSONArray ids = z.optJSONArray("cardIds");
+                for (int j = 0; ids != null && j < ids.length(); j++) {
+                    JSONObject c = cards == null ? null : cards.optJSONObject(ids.optString(j));
+                    if (c != null) n.merge(c.optString("name") + (c.optBoolean("tapped") || c.optBoolean("isTapped") ? "T" : ""), c.optInt("stackCount", 1), Integer::sum);
+                }
+                b.append('[').append(z.optInt("size")).append(n).append(']');
+            }
+            return b.toString();
+        }
+
+        /** Dev (-Dsoak.engine="Ocelot Pride;Anointed Procession;Plains*8"): put these on every player's battlefield once. */
+        static volatile boolean engineSeeded;
+        static void seedEngine(ArcanaForgeHost host) throws InterruptedException {
+            final forge.game.Game game = host.gameForTest();
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            game.getAction().invoke(() -> { try {
+                for (forge.game.player.Player p : game.getPlayers()) {
+                    for (String item : System.getProperty("soak.engine").split(";")) {
+                        String[] nm = item.trim().split("\\*");
+                        int n = nm.length > 1 ? Integer.parseInt(nm[1]) : 1;
+                        for (int i = 0; i < n; i++) StormProbe.put(game, p, nm[0].replace('_', ' '));
+                    }
+                    p.gainLife(1, null, null);
+                }
+                game.getAction().checkStateEffects(true);
+            } finally { done.countDown(); } });
+            done.await();
+        }
+
+        String lastActedSig; boolean errorSinceAct;   // dev, side-by-side runs
         void act(ArcanaForgeHost host, JSONObject m, JSONObject st) throws Exception {
+            if (System.getProperty("soak.engine") != null && !engineSeeded && st.optInt("turnNumber") >= 2
+                    && st.optString("currentStep").contains("MAIN") && host.gameForTest() != null) {
+                engineSeeded = true;
+                seedEngine(host);
+            }
             JSONObject d = m.optJSONObject("pendingDecision");
             if (d != null) {
                 if (!answered.add(d.optString("id"))) return; // a re-sent copy
                 decisions++;
                 decisionTypes.merge(d.optString("type"), 1, Integer::sum);
-                JSONObject response = answer(d).put("decisionId", d.getString("id"));
+                final Random was0 = rng;   // dev twin runs: an answer chosen from the question and the board, not history
+                if (Boolean.getBoolean("soak.twin")) rng = new Random((d.optString("type") + d.optString("prompt") + d.optJSONArray("options")).replaceAll("\\d+", "#").hashCode() + fingerprint(st).hashCode());   // card ids differ between the runs
+                JSONObject response;
+                try { response = answer(d).put("decisionId", d.getString("id")); } finally { rng = was0; }
+                if (Boolean.getBoolean("soak.trace")) System.out.println("SOAK DECISION " + d.optString("type") + " " + d.optString("prompt").replaceAll("\\d+", "#") + " " + String.valueOf(d.optJSONArray("options")).replaceAll("\\d+", "#") + " -> " + response.toString().replaceAll("\\d+", "#"));   // dev
                 send(host, new JSONObject().put("type", "submitAction").put("action", new JSONObject().put("type", "SubmitDecision")
                         .put("playerId", me).put("response", response)));
                 return;
@@ -350,8 +619,28 @@ public final class SoakTest {
             String key = st.optInt("turnNumber") + "/" + st.optString("currentStep");
             if (!key.equals(stepKey)) { stepKey = key; actionsThisStep = 0; movesThisStep = 0; blockSent = false; }
             // the game isn't moving: every move is refused or changes nothing (a stuck input, not a slow AI)
-            if (++movesThisStep > 100) throw new IllegalStateException("LOOP");
+            if (++movesThisStep > (Boolean.getBoolean("soak.twin") ? 20000 : Integer.getInteger("soak.maxMoves", 100))) throw new IllegalStateException("LOOP");   // twin: one pass per trigger; soak.maxMoves: big boards with many triggers (side-by-side)
             JSONObject chosen = null;
+            // dev, side-by-side runs (-Dsoak.twin=true): act only with nothing on the stack (a game with combined
+            // triggers has fewer priority stops mid-resolution), and choose from the board itself, not from how many
+            // choices came before, so two runs that reach the same board make the same choice
+            final boolean twin = Boolean.getBoolean("soak.twin");
+            final Random was = rng;   // (rng is swapped for this choice only)
+            if (twin) {
+                int onStack = 0;
+                JSONArray zsNow = st.optJSONArray("zones");
+                for (int i = 0; zsNow != null && i < zsNow.length(); i++)
+                    if ("Stack".equals(zsNow.getJSONObject(i).getJSONObject("zoneId").optString("zoneType"))) onStack = zsNow.getJSONObject(i).optInt("size");
+                if (onStack > 0) {
+                    for (int i = 0; i < legal.length(); i++) if (legal.getJSONObject(i).optString("actionType").equals("PassPriority")) chosen = legal.getJSONObject(i).getJSONObject("action");
+                    if (chosen != null) { actions++; send(host, new JSONObject().put("type", "submitAction").put("action", chosen)); return; }
+                }
+                java.util.List<String> labels = new java.util.ArrayList<>();
+                for (int i = 0; i < legal.length(); i++) labels.add(legal.getJSONObject(i).optString("label").replaceAll("\\d+", "#"));
+                java.util.Collections.sort(labels);
+                rng = new Random((key + fingerprint(st) + labels + actionsThisStep).hashCode());
+            }
+            try {
             for (int i = 0; i < legal.length(); i++) {
                 JSONObject a = legal.getJSONObject(i);
                 if (a.optString("actionType").equals("DeclareAttackers")) chosen = attack(a, st);
@@ -371,7 +660,11 @@ public final class SoakTest {
                 if (!options.isEmpty() && actionsThisStep < 6 && rng.nextInt(100) < 70) chosen = options.get(rng.nextInt(options.size()));
                 else chosen = pass;
             }
+            } finally {
+                rng = was;
+            }
             if (chosen == null) return;
+            if (Boolean.getBoolean("soak.trace")) System.out.println("SOAK TRACE " + key + " " + fingerprint(st) + " -> " + chosen.optString("type") + " " + chosen.optString("abilityId").replaceAll("sa\\d+", "") );   // dev
             actionsThisStep++;
             actions++;
             if (chosen.optString("type").equals("DeclareBlockers")) blockSent = true;
@@ -468,6 +761,117 @@ public final class SoakTest {
         }
     }
 
+    /**
+     * Owner, Dec 13 (AI turns of 10–27 s at ~80 permanents): what Forge was busy with during a slow step. Every 200 ms it
+     * looks at the running Forge threads and counts the innermost Forge methods (the hot path) and the AI decision that
+     * led there. A step over -Dsoak.slowReport seconds (default 8) prints its top entries; the run ends with the totals.
+     */
+    static final class Sampler extends Thread {
+        final Map<String, Integer> paths = new HashMap<>(), ai = new HashMap<>();
+        final Map<String, Integer> allPaths = new HashMap<>(), allAi = new HashMap<>();
+        final Map<String, Integer> asker = new HashMap<>(), allAsker = new HashMap<>();
+        /** Plumbing between a caller and the work: skipped when naming who asked. */
+        static final Set<String> GENERIC = Set.of("CardProperty", "CardStateProperty", "Card", "CardState", "GameObject", "CardPredicates",
+                "FCollection", "CardCollection", "CardLists", "Iterables", "Visitor", "CardTraitBase", "PlayerCollection", "Zone", "PlayerZone",
+                "Game", "ForgeScript", "StaticAbilityContinuous", "CardFactoryUtil", "CardUtil", "TrackableObject", "Expressions", "AbilityUtils");
+        int samples, allSamples;
+        volatile boolean on = true;
+        static final int FRAMES = Integer.getInteger("soak.frames", 3);
+        Sampler() { super("soak-sampler"); setDaemon(true); }
+        @Override public void run() {
+            while (on) {
+                try { Thread.sleep(200); } catch (InterruptedException e) { return; }
+                for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                    if (e.getKey() == this || e.getKey().getState() != Thread.State.RUNNABLE) continue;
+                    List<String> forgeFrames = new ArrayList<>();
+                    String aiFrame = null, ask = null;
+                    for (StackTraceElement f : e.getValue()) {
+                        String c = f.getClassName();
+                        if (!c.startsWith("forge.")) continue;
+                        String m = c.substring(c.lastIndexOf('.') + 1) + "." + f.getMethodName();
+                        if (forgeFrames.size() < FRAMES && (forgeFrames.isEmpty() || !forgeFrames.get(forgeFrames.size() - 1).equals(m))) forgeFrames.add(m);
+                        String simple = c.substring(c.lastIndexOf('.') + 1);
+                        if (ask == null && !forgeFrames.isEmpty() && !GENERIC.contains(simple) && !simple.contains("$") && !f.getMethodName().startsWith("lambda$")) ask = m;
+                        if (aiFrame == null && c.startsWith("forge.ai.") && !c.startsWith("forge.ai.ComputerUtil")) aiFrame = m;
+                    }
+                    if (forgeFrames.isEmpty()) continue;
+                    synchronized (this) {
+                        String path = String.join(" < ", forgeFrames);
+                        paths.merge(path, 1, Integer::sum); allPaths.merge(path, 1, Integer::sum);
+                        String a = aiFrame == null ? "(not the AI: rules engine)" : aiFrame;
+                        ai.merge(a, 1, Integer::sum); allAi.merge(a, 1, Integer::sum);
+                        String k = (ask == null ? "(none)" : ask) + "  [" + forgeFrames.get(0) + "]";
+                        asker.merge(k, 1, Integer::sum); allAsker.merge(k, 1, Integer::sum);
+                        samples++; allSamples++;
+                    }
+                }
+            }
+        }
+        synchronized void reset() { paths.clear(); ai.clear(); asker.clear(); samples = 0; }
+        synchronized String report(String indent, boolean all) {
+            Map<String, Integer> p = all ? allPaths : paths, a = all ? allAi : ai, q = all ? allAsker : asker;
+            int n = all ? allSamples : samples;
+            if (n == 0) return indent + "(no samples)\n";
+            StringBuilder b = new StringBuilder();
+            b.append(indent).append("AI decision:\n");
+            a.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(5)
+                    .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
+            b.append(indent).append("asked by  [busy in]:\n");
+            q.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(all ? 12 : 6)
+                    .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
+            b.append(indent).append("busy in:\n");
+            p.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(all ? 12 : 6)
+                    .forEach(x -> b.append(indent).append(String.format("  %3d%%  %s%n", 100 * x.getValue() / n, x.getKey())));
+            return b.toString();
+        }
+    }
+
+    /**
+     * A game's state, for comparing the same seeded game with token stacks on and off: each player's life, poison and
+     * zone sizes, and every permanent (name, controller, tapped, power/toughness, counters, token) counted, a stack's
+     * copies included without making them (its face stands for them). -1: the end (winner).
+     */
+    static String stepPrint(forge.game.Game g, int turn) {
+        StringBuilder b = new StringBuilder("turn ").append(turn);
+        if (turn < 0) b.append(" winner ").append(g.getOutcome() == null || g.getOutcome().getWinningPlayer() == null ? "none" : g.getOutcome().getWinningPlayer().getPlayer().getName());
+        List<forge.game.player.Player> ps = new ArrayList<>(g.getRegisteredPlayers());
+        for (forge.game.player.Player p : ps)
+            b.append(" | ").append(p.getName()).append(" life ").append(p.getLife()).append(" poison ").append(p.getPoisonCounters())
+                    .append(" hand ").append(p.getZone(forge.game.zone.ZoneType.Hand).size()).append(" library ").append(p.getZone(forge.game.zone.ZoneType.Library).size())
+                    .append(" graveyard ").append(p.getZone(forge.game.zone.ZoneType.Graveyard).size()).append(" exile ").append(p.getZone(forge.game.zone.ZoneType.Exile).size());
+        java.util.TreeMap<String, Integer> board = new java.util.TreeMap<>();
+        int stacked = 0;
+        for (forge.game.card.Card c : leaders(g)) {
+            stacked += stackCount(c) - 1;
+            java.util.TreeMap<String, Integer> counters = new java.util.TreeMap<>();
+            for (com.google.common.collect.Multiset.Entry<forge.game.card.CounterType> e : c.getCounters().entrySet()) counters.put(e.getElement().getName(), e.getCount());
+            String key = c.getName() + (c.isToken() ? "*" : "") + " @" + ps.indexOf(c.getController()) + (c.isTapped() ? " T" : "")
+                    + (c.isCreature() ? " " + c.getNetPower() + "/" + c.getNetToughness() : "") + (counters.isEmpty() ? "" : " " + counters);
+            board.merge(key, stackCount(c), Integer::sum);
+        }
+        return b.append(" || stacked copies ").append(stacked).append(" || ").append(board).toString();
+    }
+
+    /** The battlefield as it is, a stack as its face (no copies made). */
+    static List<forge.game.card.Card> leaders(forge.game.Game g) {
+        return forge.game.ChimeraStacks.leadersOnly(() -> new ArrayList<>(g.getCardsIn(forge.game.zone.ZoneType.Battlefield)));
+    }
+
+    /** How many permanents this card stands for: a stack's face counts its copies. */
+    static int stackCount(forge.game.card.Card c) {
+        return c.getChimeraStackCount();
+    }
+
+    /** Owner, Dec 13 (Treasures showed as Dinosaurs): each kind of token on the battlefield and its picture. */
+    static void tokenReport(forge.game.Game g) {
+        Map<String, String> seen = new java.util.TreeMap<>();
+        try {
+            for (forge.game.card.Card c : g.getCardsIn(forge.game.zone.ZoneType.Battlefield))
+                if (c.isToken()) seen.putIfAbsent(c.getName(), String.valueOf(ArcanaForgeHost.tokenPicture(c)).replace("null", "by name"));
+        } catch (RuntimeException ignored) { }
+        seen.forEach((k, v) -> System.out.println("SOAK token picture " + k + ": " + v));
+    }
+
     /** Stacks of the threads that matter, for a stall report. */
     static String stacks() {
         StringBuilder b = new StringBuilder();
@@ -482,6 +886,23 @@ public final class SoakTest {
     }
 
     /** Arcana's bundled decks: precons/*.txt ([COMMANDER] section) and argentum/commander-decks.json. */
+    static List<Deck> loadDeckFiles(String paths) throws Exception {
+        List<Deck> out = new ArrayList<>();
+        for (String path : paths.split(",")) {
+            String commander = null;
+            List<String> cards = new ArrayList<>();
+            for (String line : Files.readAllLines(Path.of(path.trim()))) {
+                line = line.trim();
+                if (line.startsWith("COMMANDER ")) { commander = line.substring(10).trim(); continue; }
+                var m = java.util.regex.Pattern.compile("(\\d+)x?\\s+(.+)").matcher(line);
+                if (m.matches()) for (int i = 0; i < Integer.parseInt(m.group(1)); i++) cards.add(m.group(2));
+            }
+            if (commander == null) throw new IllegalArgumentException(path + " has no COMMANDER line");
+            out.add(new Deck(Path.of(path.trim()).getFileName().toString().replace(".txt", ""), commander, cards));
+        }
+        return out;
+    }
+
     static List<Deck> loadDecks(Path assets) throws Exception {
         List<Deck> out = new ArrayList<>();
         try (var files = Files.list(assets.resolve("precons"))) {

@@ -250,7 +250,7 @@ private fun RowScope.UndoActionsCast(ui: SkinUi, look: SkinLook, shape: Shape = 
     val g = ui.g
     SkinButton("UNDO", look, { g.undo() }, Modifier.weight(1f), enabled = g.canUndo, shape = shape, size = size)
     SkinButton("ACTIONS · ${g.actions.size}", look, { g.openActions() }, Modifier.weight(1.3f), enabled = g.actions.isNotEmpty(), shape = shape, size = size)
-    SkinButton("CAST", look, { g.cast(ui.selected) }, Modifier.weight(1f), enabled = !g.busy, shape = shape, size = size)
+    SkinButton("LOG", look, { g.log() }, Modifier.weight(1f), shape = shape, size = size) // owner, Nov 23: Game log in Cast's place
 }
 
 @Composable
@@ -359,7 +359,7 @@ private fun SkinOrbit(ui: SkinUi) {
                 }
                 val items = listOf<Triple<String, Boolean, () -> Unit>>(
                     Triple("UNDO", g.canUndo, { g.undo() }), Triple("ACTIONS · ${g.actions.size}", g.actions.isNotEmpty(), { g.openActions() }),
-                    Triple("CAST", !g.busy, { g.cast(ui.selected) }), Triple("COMMANDER", true, ui.openCommander),
+                    Triple("LOG", true, { g.log() }), Triple("COMMANDER", true, ui.openCommander),
                     Triple("GRAVEYARD ${g.me?.graveyard?.size ?: 0}", true, { g.graveyard() }), Triple("EXILE ${g.me?.exile?.size ?: 0}", true, { g.exile() }))
                 items.forEachIndexed { i, (label, enabled, act) ->
                     val a = Math.toRadians((180.0 + 18.0 + i * (144.0 / (items.size - 1))))
@@ -446,7 +446,6 @@ private fun SkinAcross(ui: SkinUi) {
                 SkinButton("GAME LOG", look, { g.log() }, Modifier.fillMaxWidth(), size = 11.sp)
                 Spacer(Modifier.weight(1f))
                 SkinButton("COMMANDER", look, ui.openCommander, Modifier.fillMaxWidth(), glow = g.commanderGlow, size = 10.sp)
-                SkinButton("CAST", look, { g.cast(ui.selected) }, Modifier.fillMaxWidth(), enabled = !g.busy, size = 11.sp)
                 SkinButton("ACTIONS · ${g.actions.size}", look, { g.openActions() }, Modifier.fillMaxWidth(), enabled = g.actions.isNotEmpty(), size = 10.sp)
                 SkinButton("UNDO", look, { g.undo() }, Modifier.fillMaxWidth(), enabled = g.canUndo, size = 11.sp)
                 PassButton(g, look, Modifier.fillMaxWidth().height(110.dp), size = 13.sp)
@@ -623,4 +622,58 @@ private fun SkinStorybook(ui: SkinUi) {
             }
         }
     }
+}
+
+
+// ------------------------------------------------------------------ list views grouped by card type (owner, Nov 19)
+
+/** XP and Terminal list views: an option to nest each list under card-type headings that open and close. */
+internal object ChimeraCardGroups {
+    private val prefs: android.content.SharedPreferences? by lazy {
+        runCatching {
+            val app = Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as android.content.Context
+            app.getSharedPreferences("chimera_skin", android.content.Context.MODE_PRIVATE)
+        }.getOrNull()
+    }
+    var nested by mutableStateOf(prefs?.getBoolean("list_by_type", false) ?: false)
+        private set
+    fun change(v: Boolean) { nested = v; prefs?.edit()?.putBoolean("list_by_type", v)?.apply() }
+
+    /** Open or closed, per list and heading; open unless closed. */
+    val closed = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    fun isOpen(key: String) = closed[key] != true
+    fun toggle(key: String) { closed[key] = isOpen(key) }
+
+    /** A card's heading. A card with two types goes under the first in this order (an artifact creature is a creature). */
+    val ORDER = listOf("Creatures", "Planeswalkers", "Battles", "Lands", "Artifacts", "Enchantments", "Instants", "Sorceries", "Other")
+    fun category(c: GameCard): String {
+        val t = c.type
+        fun has(w: String) = t.contains(w, ignoreCase = true)
+        return when {
+            has("Creature") -> "Creatures"; has("Planeswalker") -> "Planeswalkers"; has("Battle") -> "Battles"; has("Land") -> "Lands"
+            has("Artifact") -> "Artifacts"; has("Enchantment") -> "Enchantments"; has("Instant") -> "Instants"; has("Sorcery") -> "Sorceries"
+            else -> "Other"
+        }
+    }
+    /** The non-empty headings in [ORDER], each with its cards in their existing order. */
+    /**
+     * Owner, Nov 19: more than five of one card is one line with a ×N label. Each entry is the card a tap acts on
+     * (the first untapped copy), how many there are, and how many of them are tapped.
+     */
+    data class Line(val card: GameCard, val count: Int, val tapped: Int)
+    fun lines(cards: List<GameCard>): List<Line> {
+        // owner, Dec 5: copies with different counters, attachments or stats are not merged into one line
+        val byName = cards.groupBy { if (it.isFaceDown) "\u0000${it.id}" else it.name + "\u0001" + ChimeraCardMarks.key(it) }
+        val seen = mutableSetOf<String>()
+        return cards.mapNotNull { c ->
+            val key = if (c.isFaceDown) "\u0000${c.id}" else c.name + "\u0001" + ChimeraCardMarks.key(c)
+            val same = byName.getValue(key)
+            if (same.size <= 5) Line(c, 1, if (c.tapped) 1 else 0)
+            else if (seen.add(key)) Line(same.firstOrNull { !it.tapped } ?: same.first(), same.size, same.count { it.tapped })
+            else null
+        }
+    }
+
+    fun groups(cards: List<GameCard>): List<Pair<String, List<GameCard>>> =
+        cards.groupBy(::category).let { m -> ORDER.mapNotNull { k -> m[k]?.let { k to it } } }
 }

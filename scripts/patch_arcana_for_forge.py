@@ -123,6 +123,15 @@ patch("DeckBuilderScreen.kt", [
      '"Remove all copies") }, onClick = { menu = false; onCount(0) })\n'
      '                androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("Change art") }, onClick = { menu = false; chimeraArt = true })'),
 ])
+# Token art (owner, Dec 13: "It would also be nifty to choose tokens in the deck editor"): next to SEARCH TIPS in the
+# deck builder's card search; picks a token's artwork for all your games (ChimeraTokenArtPicker).
+patch("DeckBuilderScreen.kt", [
+    ('{ StudioText("DeckBuilderScreen.Text.77", "Decks", true, if (showHelp) "HIDE TIPS" else "SEARCH TIPS", color = Mint, fontSize = 11.sp) }\n',
+     '{ StudioText("DeckBuilderScreen.Text.77", "Decks", true, if (showHelp) "HIDE TIPS" else "SEARCH TIPS", color = Mint, fontSize = 11.sp) }\n'
+     '            var chimeraTokenArt by remember { mutableStateOf(false) }\n'
+     '            if (chimeraTokenArt) ChimeraTokenArtPicker { chimeraTokenArt = false }\n'
+     '            androidx.compose.material3.TextButton(onClick = { chimeraTokenArt = true }) { androidx.compose.material3.Text("TOKEN ART", color = Mint, fontSize = 11.sp) }\n'),
+])
 patch("ArgentumBackend.kt", [
     ('imageUrl = card.optString("imageUri").takeUnless { it.isBlank() || it == "null" } ?: artByName(card.optString("name"), card.optBoolean("isToken")),',
      'imageUrl = (if (card.optString("ownerId") == state.optString("viewingPlayerId") && !card.optBoolean("isToken")) ChimeraArt.get(card.optString("name")) else null)\n'

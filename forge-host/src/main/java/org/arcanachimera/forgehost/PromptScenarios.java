@@ -23,6 +23,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *     Also calls the 8- and 9-argument `order` forms directly and checks the returned order and wrapper type.
  *  B. Combat damage: Prized Unicorn (all able creatures must block it) attacks into two Grizzly Bears. The player
  *     puts all 2 damage on the SECOND blocker; the second must die and the first must survive.
+ *  N. Burgeoning (owner, Nov 11): "Use triggered ability?" answered YES · ALWAYS once; the AI's next land must
+ *     trigger it again without asking, and both triggers must put a land from your hand onto the battlefield.
  *  Every scenario fails on a timeout, a "can't show yet" notice, or a missing follow-up state.
  */
 public final class PromptScenarios {
@@ -33,10 +35,22 @@ public final class PromptScenarios {
     public static void main(String[] args) throws Exception {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block")) {
+        String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-krrik-extort")) {
+            if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
-                    : name.startsWith("L") ? illegalBlock() : forcedBlock(); }
+                    : name.startsWith("L") ? illegalBlock() : name.startsWith("N") ? alwaysYes()
+                    : name.startsWith("P") ? alwaysNo() : name.startsWith("Q") ? logSpeed()
+                    : name.equals("R-sac-avoid") ? sacManaAvoid() : name.equals("R-sac-ask") ? sacManaAsk()
+                    : name.equals("S-card-marks") ? cardMarks()
+                    : name.equals("T-data-counters") ? dataCounters(false) : name.equals("T-data-cancel") ? dataCounters(true)
+                    : name.equals("Z-phyrexian-commander") ? lifePayment(true, "", 4, "K'rrik, Son of Yawgmoth", "Pay 6 life", 34)
+                    : name.equals("Z-phyrexian-hand") ? lifePayment(false, "", 4, "K'rrik, Son of Yawgmoth", "Pay 6 life", 34)
+                    : name.equals("Z-phyrexian-mana") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Mana only", 40)
+                    : name.equals("Z-phyrexian-life") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Always as much life", 34)
+                    : name.equals("Z-top-of-library") ? topOfLibrary() : name.equals("Z-krrik-extort") ? krrikExtort() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
             if (!r.startsWith("PASS")) failures.add(name);
@@ -65,6 +79,7 @@ public final class PromptScenarios {
         Session(String board, String marker, int mulligansWanted) throws Exception { this(board, marker, mulligansWanted, false); }
 
         Session(String board, String marker, int mulligansWanted, boolean commanderRules) throws Exception {
+            protocol.trackQuestions(); // every action below goes through send(): a wiped question is a failure
             ArcanaForgeHost.initForge(forgeDir, host);
             host.setCommanderRulesForTest(commanderRules);
             host.setStartBoardForTest(board);
@@ -109,11 +124,12 @@ public final class PromptScenarios {
                     continue;
                 }
                 if (m.optString("type").equals("stateUpdate")) last = m;
+                if (Boolean.getBoolean("ps.trace") && m.optJSONObject("pendingDecision") != null) System.out.println("  TRACE v" + m.optInt("stateVersion") + " pending " + m.getJSONObject("pendingDecision").optString("id") + " " + m.getJSONObject("pendingDecision").optString("type"));
                 return m;
             }
         }
 
-        void send(JSONObject action) throws Exception { host.handle(new JSONObject().put("type", "submitAction").put("action", action)); }
+        void send(JSONObject action) throws Exception { protocol.playerActed(); host.handle(new JSONObject().put("type", "submitAction").put("action", action)); }
 
         /** Decisions already answered: the host re-sends an open decision, so a queued copy can arrive after the answer. */
         final java.util.Set<String> answered = new java.util.HashSet<>();
@@ -122,7 +138,7 @@ public final class PromptScenarios {
 
         void answer(JSONObject decision, JSONObject response) throws Exception {
             answered.add(decision.getString("id"));
-            System.out.println("  decision " + decision.optString("type") + ": " + decision.optString("prompt") + " -> " + response);
+            System.out.println("  decision " + decision.optString("id") + " " + decision.optString("type") + ": " + decision.optString("prompt") + " -> " + response);
             send(new JSONObject().put("type", "SubmitDecision").put("playerId", ArcanaForgeHost.HUMAN_ID)
                     .put("response", response.put("decisionId", decision.getString("id"))));
         }
@@ -297,6 +313,37 @@ public final class PromptScenarios {
         pickThread.join(30_000);
         if (!List.of("Black", "White").equals(picks.get())) return "multi-pick returned " + picks.get() + " (expected [Black, White])";
         out.append(", multi-pick ok");
+        // "Any number" (-1) picks, the opening-hand shape (phone, Nov 16: Leyline Axe showed "Choose -1–-1 card(s)" with
+        // Confirm dead). Through `many` and through the raw `order` form: 0..all offered, and none is a legal answer.
+        for (String shape : new String[]{"many", "order"}) {
+            for (boolean none : new boolean[]{false, true}) {
+                AtomicReference<Object> any = new AtomicReference<>();
+                Thread anyThread = new Thread(() -> {
+                    try {
+                        any.set(shape.equals("many")
+                                ? gui.many("Choose cards to activate from opening hand and their order", "Activate first", -1, new ArrayList<>(List.of(a, b)), null)
+                                : gui.order("Choose cards to activate from opening hand and their order", "Activate first", -1, -1, new ArrayList<>(List.of(a, b)), null, null, false));
+                    } catch (Throwable e) { any.set(e); }
+                }, "any-number-" + shape);
+                anyThread.start();
+                while (true) {
+                    JSONObject m = s.next(30);
+                    JSONObject d = m.optJSONObject("pendingDecision");
+                    if (s.fresh(d) && d.optString("type").equals("SelectCardsDecision")) {
+                        if (d.optInt("minSelections", -9) != 0 || d.optInt("maxSelections", -9) != 2)
+                            return "any-number " + shape + " offered " + d.optInt("minSelections", -9) + ".." + d.optInt("maxSelections", -9) + " (expected 0..2)";
+                        JSONArray pick = new JSONArray();
+                        if (!none) pick.put(d.getJSONArray("options").get(1));
+                        s.answer(d, new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", pick));
+                        break;
+                    }
+                }
+                anyThread.join(30_000);
+                if (!(any.get() instanceof List<?> got) || !got.equals(none ? List.of() : List.of(b)))
+                    return "any-number " + shape + " returned " + any.get() + " (expected " + (none ? "nothing" : "the second card") + ")";
+            }
+        }
+        out.append(", any-number picks ok");
         // Forge's option dialog is a real choice (Goose's PR #19), and a stray pass can't answer it.
         AtomicReference<Object> chosen = new AtomicReference<>();
         Thread dialog = new Thread(() -> {
@@ -717,6 +764,869 @@ public final class PromptScenarios {
                 if (attacked && state.optString("currentStep").equals("POSTCOMBAT_MAIN")) return "FAIL: no Robot after attacking (discardShown=" + discardOk + ", payAsked=" + payAsked + ") notices " + s.notices;
                 s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
             }
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ O. Mana that costs life (owner, Nov 17)
+
+    private static void collectLife(JSONObject m, List<String> into) {
+        JSONArray ev = m.optJSONArray("chimeraLifeEvents");
+        if (ev == null) return;
+        for (int i = 0; i < ev.length(); i++) {
+            JSONObject e = ev.getJSONObject(i);
+            String line = (e.optBoolean("isYou") ? "You" : e.optString("name")) + " " + e.optInt("from") + "->" + e.optInt("to") + ": " + e.optString("cause");
+            System.out.println("  life: " + line);
+            into.add(line);
+        }
+    }
+
+    private static final String OGRE_BOARD = String.join("\n",
+            "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+            "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+            "humanhand=Hill Giant", "aibattlefield=", "aihand=");
+
+    /** Ogre + 1 Mountain, Hill Giant {3}{R}: asked first; "no" cancels and costs nothing; "yes" pays 9 life, logged per payment. */
+    private static String lifeManaAsk() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Treasonous Ogre;Mountain", "Treasonous Ogre");
+        try {
+            int asked = 0, casts = 0;
+            List<String> lifeLog = new ArrayList<>();
+            long deadline = System.currentTimeMillis() + 180_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (m.optString("type").equals("stateUpdate")) collectLife(m, lifeLog);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String prompt = d.optString("prompt");
+                    if (!d.optString("type").equals("YesNoDecision") || !prompt.contains("Treasonous Ogre")) return "FAIL: unexpected decision " + d.optString("type") + " (" + prompt + ")";
+                    asked++;
+                    if (life(state, ArcanaForgeHost.HUMAN_ID) != 20) return "FAIL: life already " + life(state, ArcanaForgeHost.HUMAN_ID) + " before answering";
+                    s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", asked > 1)); // first no, then yes
+                    continue;
+                }
+                if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Hill Giant").isEmpty()) {
+                    int now = life(state, ArcanaForgeHost.HUMAN_ID);
+                    long ogreLines = lifeLog.stream().filter(l -> l.startsWith("You ") && l.contains("paid 3 life for mana from Treasonous Ogre")).count();
+                    if (asked != 2) return "FAIL: asked " + asked + " times, expected 2";
+                    if (now != 11) return "FAIL: life " + now + " after paying with life, expected 11";
+                    if (ogreLines != 3) return "FAIL: " + ogreLines + " Ogre payments logged, expected 3: " + lifeLog;
+                    return "PASS: asked before paying with life; \"no\" cancelled at 20 life; \"yes\" paid 9 life, each payment logged";
+                }
+                JSONObject cast = castAction(m, "Hill Giant");
+                if (cast != null && casts < 3) {
+                    if (casts == 1 && life(state, ArcanaForgeHost.HUMAN_ID) != 20) return "FAIL: \"no\" still cost life: " + life(state, ArcanaForgeHost.HUMAN_ID);
+                    casts++;
+                    s.send(cast);
+                    continue;
+                }
+                return "FAIL: stuck (asked " + asked + ", casts " + casts + ", life " + life(state, ArcanaForgeHost.HUMAN_ID) + ") notices " + s.notices;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    /** Ogre + 4 Mountains, Hill Giant: paid with the Mountains, no question, no life. */
+    private static String lifeManaAvoid() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Treasonous Ogre;Mountain;Mountain;Mountain;Mountain", "Treasonous Ogre");
+        try {
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && s.fresh(d)) return "FAIL: asked " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                if (d != null) continue;
+                if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Hill Giant").isEmpty()) {
+                    int now = life(state, ArcanaForgeHost.HUMAN_ID);
+                    return now == 20 ? "PASS: paid with lands; Treasonous Ogre not used, still 20 life" : "FAIL: life " + now + ", expected 20";
+                }
+                JSONObject a = castAction(m, "Hill Giant");
+                if (a != null && !cast) { cast = true; s.send(a); continue; }
+                return "FAIL: stuck (cast " + cast + ") notices " + s.notices;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ S. What is on a permanent (owner, Dec 5)
+
+    /**
+     * Grizzly Bears with two +1/+1 counters and Loxodon Warhammer attached: the table says so - counters, the
+     * Warhammer among its attachments, granted trample and lifelink, 7/4 against a base of 2/2.
+     */
+    private static String cardMarks() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Grizzly Bears|Id:501|Counters:P1P1=2;Loxodon Warhammer|AttachedTo:501", "Loxodon Warhammer");
+        try {
+            long deadline = System.currentTimeMillis() + 60_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!m.optString("type").equals("stateUpdate")) continue;
+                JSONObject state = m.getJSONObject("state");
+                List<String> bears = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears");
+                List<String> hammer = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Loxodon Warhammer");
+                if (bears.isEmpty() || hammer.isEmpty()) continue;
+                JSONObject b = state.getJSONObject("cards").getJSONObject(bears.get(0));
+                String kw = b.optJSONArray("keywords") == null ? "" : b.getJSONArray("keywords").toString();
+                String att = b.optJSONArray("attachments") == null ? "" : b.getJSONArray("attachments").toString();
+                String why = "";
+                if (b.optJSONObject("counters") == null || b.getJSONObject("counters").optInt("PLUS_ONE_PLUS_ONE") != 2) why += " counters " + b.opt("counters") + ";";
+                if (!att.contains(hammer.get(0))) why += " attachments " + att + ";";
+                if (!kw.contains("TRAMPLE") || !kw.contains("LIFELINK")) why += " keywords " + kw + ";";
+                if (b.optInt("power") != 7 || b.optInt("toughness") != 4 || b.optInt("basePower") != 2 || b.optInt("baseToughness") != 2)
+                    why += " stats " + b.opt("power") + "/" + b.opt("toughness") + " base " + b.opt("basePower") + "/" + b.opt("baseToughness") + ";";
+                return why.isEmpty() ? "PASS: Grizzly Bears shows 2 +1/+1 counters, Loxodon Warhammer attached, trample and lifelink, 7/4 over base 2/2"
+                        : "FAIL:" + why;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ R. Mana that sacrifices (owner, Dec 5)
+
+    /**
+     * Phyrexian Tower + 3 Mountains + Grizzly Bears, Hill Giant {3}{R}: paid with the Mountains and the Tower's {C};
+     * nothing sacrificed, no question (phone, Dec 5: auto-pay sacrificed Umbris, the target of the spell being paid for).
+     */
+    private static String sacManaAvoid() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Phyrexian Tower;Mountain;Mountain;Mountain;Grizzly Bears", "Phyrexian Tower");
+        try {
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && s.fresh(d)) return "FAIL: asked " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                if (d != null) continue;
+                if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Hill Giant").isEmpty()) {
+                    boolean bears = !battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty();
+                    return bears ? "PASS: paid with the Mountains and Phyrexian Tower's {C}; Grizzly Bears not sacrificed"
+                            : "FAIL: Grizzly Bears was sacrificed to pay for Hill Giant";
+                }
+                JSONObject a = castAction(m, "Hill Giant");
+                if (a != null && !cast) { cast = true; s.send(a); continue; }
+                return "FAIL: stuck (cast " + cast + ") notices " + s.notices;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    private static int counters(JSONObject state, String id) {
+        JSONObject c = state.getJSONObject("cards").optJSONObject(id);
+        if (c == null || c.optJSONObject("counters") == null) return 0;
+        int n = 0;
+        for (String k : c.getJSONObject("counters").keySet()) n += c.getJSONObject("counters").optInt(k);
+        return n;
+    }
+
+    private static int handSize(JSONObject state) {
+        for (Object o : state.getJSONArray("players")) {
+            JSONObject p = (JSONObject) o;
+            if (p.optString("playerId").equals(ArcanaForgeHost.HUMAN_ID)) return p.optInt("handSize");
+        }
+        return -1;
+    }
+
+    /**
+     * Owner, Dec 13 (the game stopped when Lieutenant Commander Data's "{1}, Remove three counters from among creatures
+     * you control: Draw a card" was activated): Data with a +1/+1 counter, Grizzly Bears with a +1/+1 and a shield
+     * counter. Asked one counter at a time (and which kind, for the Bears): three picks draw a card and remove all three;
+     * cancelling after the first pick pays nothing, and the game goes on either way.
+     */
+    /** The label of a legal action that plays a card by this name (cast or land), or null. */
+    private static JSONObject playOf(JSONObject m, String name) {
+        JSONArray legal = m.getJSONArray("legalActions");
+        for (int i = 0; i < legal.length(); i++) {
+            JSONObject l = legal.getJSONObject(i), a = l.getJSONObject("action");
+            String type = a.optString("type");
+            if ((type.equals("CastSpell") || type.equals("PlayLand")) && l.optString("description").contains(name)) return a;
+        }
+        return null;
+    }
+
+    /**
+     * Owner, Dec 14 ("It doesn't appear that I can use Dauthi Voidwalker's ability"): the card chosen from an opponent's
+     * exile could not be cast, because only your own zones were offered. Sacrifice Dauthi, choose the opponent's exiled
+     * Grizzly Bears (void counter), and it must be offered and cast for free onto your battlefield.
+     */
+    private static String dauthiExile() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Dauthi Voidwalker", "aiexile=Grizzly Bears|Counters:VOID=1", "aibattlefield=", "aihand="), "Dauthi Voidwalker");
+        try {
+            boolean activated = false, cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    JSONObject r = d.optString("type").equals("YesNoDecision") ? new JSONObject().put("type", "YesNoResponse").put("choice", true)
+                            : d.optString("type").equals("SelectCardsDecision") && d.optJSONArray("options") != null && d.getJSONArray("options").length() > 0
+                            ? new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", new JSONArray().put(d.getJSONArray("options").get(0)))
+                            : d.optString("type").equals("OrderObjectsDecision") ? new JSONObject().put("type", "OrderedResponse").put("orderedObjects", d.getJSONArray("objects"))
+                            : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (!activated) {
+                    String dauthi = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Dauthi Voidwalker").get(0);
+                    JSONArray legal = m.getJSONArray("legalActions");
+                    for (int i = 0; i < legal.length(); i++) {
+                        JSONObject a = legal.getJSONObject(i).getJSONObject("action");
+                        if (a.optString("type").equals("ActivateAbility") && dauthi.equals(a.optString("sourceId"))) { activated = true; s.send(a); break; }
+                    }
+                    if (!activated) return "FAIL: Dauthi's ability wasn't offered";
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Dauthi Voidwalker").isEmpty()) continue; // still resolving
+                    JSONObject play = playOf(m, "Grizzly Bears");
+                    if (play == null) return "FAIL: the opponent's exiled Grizzly Bears wasn't offered after Dauthi's ability: " + m.getJSONArray("legalActions");
+                    cast = true; s.send(play);
+                    continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) continue;
+                return "PASS: Dauthi chose the opponent's exiled Grizzly Bears; it was offered and cast for free onto your battlefield";
+            }
+            return "FAIL: timed out (activated " + activated + ", cast " + cast + ")";
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 14 (Build 156 log, turn 16): an AI with Ghalta the Immovable attacked with Wall of Shards and Ghalta and
+     * both dealt damage twice (first-strike step and regular step: 15 + 15), with the AI gaining the same amounts. Ghalta
+     * gives no double strike: each must deal toughness damage once (Wall 8, Ghalta 7 = 15), and no life is gained.
+     */
+    private static String ghaltaWalls() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=ai", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=40", "ailife=40", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=", "humanbattlefield=",
+                "aibattlefield=Ghalta the Immovable;Wall of Shards", "aihand="), "Ghalta the Immovable");
+        try {
+            long deadline = System.currentTimeMillis() + 120_000;
+            int lastHuman = 40, lastAi = 40;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) return "FAIL: unexpected decision " + d.optString("type");
+                lastHuman = life(state, ArcanaForgeHost.HUMAN_ID); lastAi = life(state, ArcanaForgeHost.AI_ID);
+                if (state.optString("activePlayerId").equals(ArcanaForgeHost.HUMAN_ID)) break;
+                s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+            }
+            int lost = 40 - lastHuman;
+            return lost == 15 && lastAi == 40 ? "PASS: Wall of Shards 8 + Ghalta 7, dealt once (you 40 -> 25), AI gained nothing"
+                    : lost == 0 ? "FAIL: the AI didn't attack (you " + lastHuman + ")" 
+                    : "FAIL: you lost " + lost + " (want 15), AI life " + lastAi + " (want 40)";
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 14 ("when there is a spell that has two actions it doesn't tell you what action is being taken when
+     * asked for input"): Arc Trail asks for two targets; each question must say which part it is for.
+     */
+    private static String twoPartPrompts() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=Arc Trail",
+                "humanbattlefield=Mountain;Mountain", "aibattlefield=Grizzly Bears", "aihand="), "Arc Trail");
+        try {
+            List<String> prompts = new ArrayList<>();
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    if (!d.optString("type").equals("ChooseTargetsDecision")) return "FAIL: unexpected decision " + d.optString("type");
+                    prompts.add(d.optString("prompt"));
+                    // first the AI player, then its Grizzly Bears
+                    JSONArray legal = d.getJSONObject("legalTargets").getJSONArray("0");
+                    String pick = legal.toList().contains(ArcanaForgeHost.AI_ID) && prompts.size() == 1 ? ArcanaForgeHost.AI_ID
+                            : battlefield(m.getJSONObject("state"), ArcanaForgeHost.AI_ID, "Grizzly Bears").get(0);
+                    s.answer(d, new JSONObject().put("type", "TargetsResponse").put("selectedTargets", new JSONObject().put("0", new JSONArray().put(pick))));
+                    continue;
+                }
+                if (!cast) {
+                    JSONObject a = castAction(m, "Arc Trail");
+                    if (a == null) return "FAIL: Arc Trail wasn't castable";
+                    cast = true; s.send(a); continue;
+                }
+                if (prompts.size() < 2) continue;
+                boolean ok = prompts.get(0).contains("Part 1 of 2") && prompts.get(1).contains("Part 2 of 2");
+                return (ok ? "PASS: " : "FAIL: ") + prompts;
+            }
+            return "FAIL: timed out " + prompts;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 15 ("Go": stack Food, Clue and other tokens with activated abilities). Taste of Death makes three
+     * Foods (one stack); Feasting Troll King's "Sacrifice three Foods: return it" must be offered (the stack counts as
+     * three) and work, leaving no Foods.
+     */
+    private static String foodStackCosts() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=Taste of Death",
+                "humangraveyard=Feasting Troll King", "humanbattlefield=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp", "aibattlefield=", "aihand="), "Taste of Death");
+        try {
+            int stage = 0;
+            String stacked = "";
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    JSONObject r = d.optString("type").equals("YesNoDecision") ? new JSONObject().put("type", "YesNoResponse").put("choice", false)
+                            : d.optString("type").equals("SelectCardsDecision") ? new JSONObject().put("type", "CardsSelectedResponse")
+                                .put("selectedCards", new JSONArray(d.getJSONArray("options").toList().subList(0, Math.min(Math.max(1, d.optInt("minSelections", 1)), d.getJSONArray("options").length()))))
+                            : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (stage == 0) {
+                    JSONObject a = castAction(m, "Taste of Death");
+                    if (a == null) return "FAIL: Taste of Death wasn't castable";
+                    stage = 1; s.send(a); continue;
+                }
+                List<String> foods = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Food");
+                foods.addAll(battlefield(state, ArcanaForgeHost.HUMAN_ID, "Food Token"));
+                if (stage == 1) {
+                    if (foods.isEmpty()) continue;
+                    stacked = "Foods shown as " + foods.size() + " card(s); stacks: " + forge.game.ChimeraStacks.NOT_STACKED + " made " + forge.game.ChimeraStacks.made + " joined " + forge.game.ChimeraStacks.joined;
+                    JSONArray legal = m.getJSONArray("legalActions");
+                    JSONObject troll = null;
+                    for (int i = 0; i < legal.length(); i++) {
+                        JSONObject l = legal.getJSONObject(i);
+                        if (l.optString("description").contains("Feasting Troll King") || l.toString().contains("Return CARDNAME") || l.optString("description").contains("Return Feasting"))
+                            troll = l.getJSONObject("action");
+                    }
+                    if (troll == null) return "FAIL: Feasting Troll King's \"sacrifice three Foods\" wasn't offered (" + stacked + "): " + legal;
+                    stage = 2; s.send(troll); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Feasting Troll King").isEmpty()) continue;
+                if (!foods.isEmpty()) return "FAIL: Foods left after sacrificing three: " + foods;
+                if (!stacked.startsWith("Foods shown as 1 ")) return "FAIL: the three Foods didn't stack (" + stacked + ")";
+                return "PASS: three Foods made as a stack (" + stacked + "), the sacrifice-three cost was offered and paid";
+            }
+            return "FAIL: timed out at stage " + stage;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 17: "the extort triggers don't allow me to pay life when K'rrik is on the battlefield." Extort's {W/B}
+     * may be paid as {B}, and K'rrik lets that {B} be paid with 2 life (K'rrik ruling, 2019-08-23). Grizzly Bears with
+     * both Forests, so extort can only be paid with life: 20 - 2 + 1 (extort drains 1) = 19, the AI 20 - 1.
+     */
+    private static int stackSize(JSONObject state) {
+        JSONArray zones = state.getJSONArray("zones");
+        for (int i = 0; i < zones.length(); i++) {
+            JSONObject z = zones.getJSONObject(i);
+            if (z.getJSONObject("zoneId").optString("zoneType").equals("Stack")) return z.optInt("size", z.getJSONArray("cardIds").length());
+        }
+        return 0;
+    }
+
+    private static String krrikExtort() throws Exception {
+        String spell = "Grizzly Bears";
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=" + spell, "humancommand=",
+                "humanbattlefield=K'rrik, Son of Yawgmoth;Syndic of Tithes;Forest;Forest", "aibattlefield=", "aihand="), spell, 0, false);
+        try {
+            boolean cast = false;
+            List<String> asked = new ArrayList<>();
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String type = d.optString("type");
+                    JSONArray options = d.optJSONArray("options");
+                    asked.add(type + ": " + d.optString("prompt") + (options == null ? "" : " " + options));
+                    if (type.equals("YesNoDecision")) { s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", true)); continue; }
+                    int index = -1;
+                    if (type.equals("ChooseOptionDecision"))
+                        for (int i = 0; i < options.length(); i++) if (options.getString(i).startsWith("Pay 2 life")) { index = i; break; }
+                    if (index < 0) return "FAIL: unexpected decision; asked " + asked;
+                    s.answer(d, new JSONObject().put("type", "OptionChosenResponse").put("optionIndex", index));
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    JSONObject a = castAction(m, spell);
+                    if (a == null) return "FAIL: " + spell + " wasn't offered";
+                    cast = true; s.send(a); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, spell).isEmpty() || stackSize(state) > 0) {
+                    s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                    continue;
+                }
+                int you = life(state, ArcanaForgeHost.HUMAN_ID), ai = life(state, ArcanaForgeHost.AI_ID);
+                if (you != 19 || ai != 19) return "FAIL: life " + you + " / AI " + ai + " (expected 19 / 19); notices " + s.notices + "; asked " + asked;
+                return "PASS: extort paid with 2 life under K'rrik (19 / 19); asked " + asked;
+            }
+            return "FAIL: timed out (cast=" + cast + "); asked " + asked;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 16: "Top of library effects do not work." Future Sight (play with the top card revealed; play it):
+     * the top card must be in the state the app gets, shown in your library, and castable from there.
+     */
+    private static String topOfLibrary() throws Exception {
+        String top = "Grizzly Bears";
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + top + ";" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Future Sight;Forest;Forest", "aibattlefield=", "aihand="), top, 0, false);
+        try {
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                if (m.optJSONObject("pendingDecision") != null) return "FAIL: unexpected decision " + m.getJSONObject("pendingDecision").optString("prompt");
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    JSONObject library = null;
+                    JSONArray zones = state.getJSONArray("zones");
+                    for (int i = 0; i < zones.length(); i++) {
+                        JSONObject z = zones.getJSONObject(i), id = z.getJSONObject("zoneId");
+                        if (id.optString("zoneType").equals("Library") && id.optString("ownerId").equals(ArcanaForgeHost.HUMAN_ID)) library = z;
+                    }
+                    JSONArray ids = library == null ? new JSONArray() : library.getJSONArray("cardIds");
+                    JSONObject shown = ids.length() == 0 ? null : state.getJSONObject("cards").optJSONObject(ids.getString(0));
+                    JSONArray at = library == null ? null : library.optJSONArray("positions");
+                    if (ids.length() != 1 || shown == null || !shown.optString("name").equals(top) || at == null || at.optInt(0, -1) != 0)
+                        return "FAIL: the revealed top card isn't in the state: library " + library;
+                    JSONObject a = castAction(m, top);
+                    if (a == null) return "FAIL: " + top + " on top of the library wasn't offered: " + m.getJSONArray("legalActions");
+                    cast = true; s.send(a); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, top).isEmpty()) {
+                    if (!s.errorCodes.isEmpty()) return "FAIL: " + s.errorCodes;
+                    s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                    continue;
+                }
+                return "PASS: Future Sight showed " + top + " on top of the library and it was cast from there";
+            }
+            return "FAIL: timed out (cast=" + cast + ")";
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 16: K'rrik, Son of Yawgmoth ({4}{B/P}{B/P}{B/P}) with four Swamps and 40 life wasn't castable from the
+     * command zone; then "pay Phyrexian with life: some or all". Casts {@code spell}, answers the one "how much with life?"
+     * question with the option starting {@code pick}, and expects {@code life} afterwards. {@code permanents}: already
+     * on the battlefield (K'rrik for its "{B} may be paid with 2 life").
+     */
+    private static String lifePayment(boolean fromCommand, String permanents, int swamps, String spell, String pick, int life) throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=40", "ailife=40", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                fromCommand ? "humancommand=" + spell + "|IsCommander" : "humanhand=" + spell, fromCommand ? "humanhand=" : "humancommand=",
+                "humanbattlefield=" + permanents + String.join(";", java.util.Collections.nCopies(swamps, "Swamp")), "aibattlefield=", "aihand="), spell, 0, fromCommand);
+        try {
+            boolean cast = false;
+            List<String> asked = new ArrayList<>();
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    JSONArray options = d.optJSONArray("options");
+                    asked.add(d.optString("prompt") + " " + options);
+                    int index = -1;
+                    if (d.optString("type").equals("ChooseOptionDecision"))
+                        for (int i = 0; i < options.length(); i++) if (options.getString(i).startsWith(pick)) { index = i; break; }
+                    if (index < 0) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + " " + options + ")";
+                    s.answer(d, new JSONObject().put("type", "OptionChosenResponse").put("optionIndex", index));
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    JSONObject a = castAction(m, spell);
+                    if (a == null) return "FAIL: " + spell + " wasn't offered: " + m.getJSONArray("legalActions");
+                    cast = true; s.send(a); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, spell).isEmpty()) {
+                    if (!s.errorCodes.isEmpty()) return "FAIL: " + s.errorCodes + "; asked " + asked;
+                    s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                    continue;
+                }
+                int now = life(state, ArcanaForgeHost.HUMAN_ID);
+                if (now != life || asked.size() != 1) return "FAIL: " + spell + " resolved with life " + now + " (expected " + life + "); asked " + asked;
+                return "PASS: " + spell + " cast, picked '" + pick + "', life " + now + "; asked " + asked;
+            }
+            return "FAIL: timed out (cast=" + cast + ")";
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 15 (Treasures stack): Prosperous Pirates makes two Treasures, which must show as one card, and with
+     * every land tapped Grizzly Bears ({1}{G}) must be offered as castable (both Treasures counted) and paid with them.
+     */
+    private static String treasureStack() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=Prosperous Pirates;Grizzly Bears",
+                "humanbattlefield=Island;Island;Island;Island;Island", "aibattlefield=", "aihand="), "Prosperous Pirates");
+        try {
+            int stage = 0;
+            String stacked = "";
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    JSONObject r = d.optString("type").equals("YesNoDecision") ? new JSONObject().put("type", "YesNoResponse").put("choice", true)
+                            : d.optString("type").equals("SelectCardsDecision") ? new JSONObject().put("type", "CardsSelectedResponse")
+                                .put("selectedCards", new JSONArray(d.getJSONArray("options").toList().subList(0, Math.min(Math.max(1, d.optInt("minSelections", 1)), d.getJSONArray("options").length()))))
+                            : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                List<String> treasures = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Treasure");
+                treasures.addAll(battlefield(state, ArcanaForgeHost.HUMAN_ID, "Treasure Token"));
+                if (stage == 0) {
+                    JSONObject a = castAction(m, "Prosperous Pirates");
+                    if (a == null) return "FAIL: Prosperous Pirates wasn't castable";
+                    stage = 1; s.send(a); continue;
+                }
+                if (stage == 1) {
+                    if (treasures.isEmpty() || battlefield(state, ArcanaForgeHost.HUMAN_ID, "Prosperous Pirates").isEmpty()) {
+                        s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                        continue;
+                    }
+                    stacked = "Treasures shown as " + treasures.size() + " card(s); stacks: " + forge.game.ChimeraStacks.NOT_STACKED + " made " + forge.game.ChimeraStacks.made + " joined " + forge.game.ChimeraStacks.joined + " unmade " + forge.game.ChimeraStacks.unmade;
+                    JSONObject a = castAction(m, "Grizzly Bears");
+                    if (a == null) return "FAIL: Grizzly Bears wasn't offered with two Treasures and tapped lands (" + stacked + "): " + m.getJSONArray("legalActions");
+                    stage = 2; s.send(a); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) {
+                    s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                    continue;
+                }
+                if (!treasures.isEmpty()) return "FAIL: Treasures left after paying {1}{G}: " + treasures;
+                if (!stacked.startsWith("Treasures shown as 1 ")) return "FAIL: the two Treasures didn't stack (" + stacked + ")";
+                return "PASS: two Treasures made as a stack (" + stacked + "), Grizzly Bears offered and paid with both";
+            }
+            return "FAIL: timed out at stage " + stage;
+        } finally { s.close(); }
+    }
+
+    /** Future Sight: the top card of your library is offered (a zone that was never looked at before Dec 14). */
+    private static String futureSight() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=Grizzly Bears;" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Future Sight;Forest;Forest", "aibattlefield=", "aihand="), "Future Sight");
+        try {
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    JSONObject play = playOf(m, "Grizzly Bears");
+                    if (play == null) return "FAIL: the top card (Grizzly Bears) wasn't offered with Future Sight: " + m.getJSONArray("legalActions");
+                    cast = true; s.send(play);
+                    continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) continue;
+                return "PASS: Future Sight's top card was offered and cast";
+            }
+            return "FAIL: timed out (cast " + cast + ")";
+        } finally { s.close(); }
+    }
+
+    private static String dataCounters(boolean cancel) throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=",
+                "humanbattlefield=Lieutenant Commander Data|Counters:P1P1=1;Grizzly Bears|Counters:P1P1=1,SHIELD=1;Island;Island",
+                "aibattlefield=", "aihand="), "Lieutenant Commander Data");
+        try {
+            boolean activated = false;
+            int picks = 0, kinds = 0, handBefore = -1;
+            String data = null, bears = null;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    if (d.optString("type").equals("SelectCardsDecision") && d.optString("prompt").startsWith("Remove a")) {
+                        if (cancel && picks == 1) { s.answer(d, new JSONObject().put("type", "CancelDecisionResponse")); picks++; continue; }
+                        JSONArray opts = d.getJSONArray("options");
+                        // Data's one counter first, then the Bears' two
+                        String pick = picks == 0 && opts.toList().contains(data) ? data : bears;
+                        if (!opts.toList().contains(pick)) return "FAIL: pick " + picks + " offered " + opts + " (Data " + data + ", Bears " + bears + ")";
+                        picks++;
+                        s.answer(d, new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", new JSONArray().put(pick)));
+                        continue;
+                    }
+                    // which kind of counter (the Bears have two)
+                    kinds++;
+                    JSONObject r = d.optString("type").equals("ChooseOptionDecision") ? new JSONObject().put("type", "OptionChosenResponse").put("optionIndex", 0)
+                            : d.optString("type").equals("SelectCardsDecision") && d.optJSONArray("options") != null && d.getJSONArray("options").length() > 0
+                            ? new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", new JSONArray().put(d.getJSONArray("options").get(0))) : null;
+                    if (r == null) return "FAIL: unexpected decision " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                    s.answer(d, r);
+                    continue;
+                }
+                if (data == null) {
+                    data = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Lieutenant Commander Data").get(0);
+                    bears = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").get(0);
+                    handBefore = handSize(state);
+                }
+                if (!activated) {
+                    JSONArray legal = m.getJSONArray("legalActions");
+                    for (int i = 0; i < legal.length(); i++) {
+                        JSONObject a = legal.getJSONObject(i).getJSONObject("action");
+                        if (legal.getJSONObject(i).optString("actionType").equals("ActivateAbility") && data.equals(a.optString("sourceId"))
+                                && !legal.getJSONObject(i).optString("description").contains("{T}")) { activated = true; s.send(a); break; }
+                    }
+                    if (!activated) return "FAIL: Data's ability wasn't offered";
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                int left = counters(state, data) + counters(state, bears), drawn = handSize(state) - handBefore;
+                if (cancel) return picks == 2 && left == 3 && drawn == 0 ? "PASS: cancelled after one pick; nothing paid, no card drawn, the game went on"
+                        : "FAIL: after cancelling: " + left + " counters left (want 3), " + drawn + " drawn (want 0), picks " + picks;
+                return picks == 3 && left == 0 && drawn == 1 ? "PASS: three counters removed one at a time (" + kinds + " counter-kind question(s)), a card drawn, the game went on"
+                        : "FAIL: " + left + " counters left (want 0), " + drawn + " drawn (want 1), picks " + picks + ", kind questions " + kinds;
+            }
+            return "FAIL: timed out (activated " + activated + ", picks " + picks + ")";
+        } finally { s.close(); }
+    }
+
+    /** Phyrexian Tower + 2 Mountains + Grizzly Bears, Hill Giant: only the sacrifice pays; asked first, "no" keeps the Bears. */
+    private static String sacManaAsk() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Phyrexian Tower;Mountain;Mountain;Grizzly Bears", "Phyrexian Tower");
+        try {
+            int asked = 0;
+            boolean cast = false;
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String prompt = d.optString("prompt");
+                    if (!d.optString("type").equals("YesNoDecision") || !prompt.contains("Phyrexian Tower") || !prompt.contains("sacrifice"))
+                        return "FAIL: unexpected decision " + d.optString("type") + " (" + prompt + ")";
+                    if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) return "FAIL: Bears gone before the question";
+                    asked++;
+                    s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", false));
+                    continue;
+                }
+                if (asked == 1) {
+                    if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Grizzly Bears").isEmpty()) return "FAIL: Bears sacrificed after answering no";
+                    if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Hill Giant").isEmpty()) return "FAIL: Hill Giant resolved after answering no";
+                    return "PASS: asked before sacrificing for mana; \"no\" cancelled Hill Giant and kept Grizzly Bears";
+                }
+                JSONObject a = castAction(m, "Hill Giant");
+                if (a != null && !cast) { cast = true; s.send(a); continue; }
+                return "FAIL: stuck (cast " + cast + ", asked " + asked + ") notices " + s.notices;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    /** Ancient Tomb + 2 Mountains, Hill Giant: 2 life lost, logged as damage from Ancient Tomb. */
+    private static String lifeLogDamage() throws Exception {
+        Session s = new Session(OGRE_BOARD + "\nhumanbattlefield=Ancient Tomb;Mountain;Mountain", "Ancient Tomb");
+        try {
+            boolean cast = false;
+            List<String> lifeLog = new ArrayList<>();
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (m.optString("type").equals("stateUpdate")) collectLife(m, lifeLog);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && s.fresh(d)) return "FAIL: asked " + d.optString("type") + " (" + d.optString("prompt") + ")";
+                if (d != null) continue;
+                if (!battlefield(state, ArcanaForgeHost.HUMAN_ID, "Hill Giant").isEmpty()) {
+                    if (!lifeLog.contains("You 20->18: 2 damage from Ancient Tomb")) return "FAIL: life log " + lifeLog;
+                    return "PASS: \"You 20->18: 2 damage from Ancient Tomb\" logged";
+                }
+                JSONObject a = castAction(m, "Hill Giant");
+                if (a != null && !cast) { cast = true; s.send(a); continue; }
+                return "FAIL: stuck (cast " + cast + ") notices " + s.notices;
+            }
+            return "FAIL: timed out";
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ N. "Always yes" for an optional trigger
+
+    private static String alwaysYes() throws Exception {
+        Session s = new Session(String.join("\n",
+                "activeplayer=ai", "activephase=MAIN1",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Burgeoning", "humanhand=Forest;Forest;Forest", "aibattlefield=", "aihand=Forest;Forest"), "Burgeoning");
+        try {
+            int asked = 0, aiLands = -1, triggersSeen = 0;
+            boolean offered = false;
+            long deadline = System.currentTimeMillis() + 240_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(90);
+                if (!m.optString("type").equals("stateUpdate")) continue;
+                JSONObject state = m.getJSONObject("state");
+                int now = battlefield(state, ArcanaForgeHost.AI_ID, "Forest").size();
+                if (aiLands >= 0 && now > aiLands) triggersSeen += now - aiLands;
+                aiLands = now;
+                int yours = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Forest").size();
+                if (triggersSeen >= 2 && yours >= 2) {
+                    if (asked != 1) return "FAIL: asked " + asked + " times for " + triggersSeen + " opponent lands (always-yes ignored)";
+                    if (!offered) return "FAIL: the trigger question did not offer ALWAYS";
+                    return "PASS: asked once, answered YES · ALWAYS; the next opponent land triggered without asking; " + yours + " Forests put onto your battlefield";
+                }
+                if (!interactive(m)) continue;
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String type = d.optString("type"), prompt = d.optString("prompt");
+                    if (type.equals("YesNoDecision") && prompt.startsWith("Use triggered ability of Burgeoning")) {
+                        asked++;
+                        offered |= d.optBoolean("alwaysAvailable");
+                        s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", true).put("always", true));
+                    } else if (type.equals("SelectCardsDecision") || type.equals("ChooseCardsDecision")) {
+                        JSONArray opts = d.optJSONArray("options");
+                        s.answer(d, new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards",
+                                opts == null || opts.isEmpty() ? new JSONArray() : new JSONArray().put(opts.get(0))));
+                    } else if (type.equals("YesNoDecision")) {
+                        s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", false));
+                    } else return "FAIL: unexpected decision " + type + " (" + prompt + ")";
+                    continue;
+                }
+                s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+            }
+            return "FAIL: timed out; asked " + asked + ", opponent lands seen " + triggersSeen;
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ P. NO · ALWAYS (owner, Dec 5)
+
+    /** Burgeoning answered NO · ALWAYS once: the AI's next land triggers it again and it is declined without asking. */
+    private static String alwaysNo() throws Exception {
+        Session s = new Session(String.join("\n",
+                "activeplayer=ai", "activephase=MAIN1",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Burgeoning", "humanhand=Forest;Forest;Forest", "aibattlefield=", "aihand=Forest;Forest"), "Burgeoning");
+        try {
+            int asked = 0, aiLands = -1, triggersSeen = 0;
+            boolean offered = false, listed = false;
+            long deadline = System.currentTimeMillis() + 240_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(90);
+                if (!m.optString("type").equals("stateUpdate")) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONArray always = state.optJSONArray("chimeraAlways");
+                listed |= always != null && always.toString().contains("Burgeoning (always no)");
+                int now = battlefield(state, ArcanaForgeHost.AI_ID, "Forest").size();
+                if (aiLands >= 0 && now > aiLands) triggersSeen += now - aiLands;
+                aiLands = now;
+                int yours = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Forest").size();
+                if (triggersSeen >= 2) {
+                    if (asked != 1) return "FAIL: asked " + asked + " times for " + triggersSeen + " opponent lands (always-no ignored)";
+                    if (!offered) return "FAIL: the trigger question did not offer ALWAYS";
+                    if (yours != 0) return "FAIL: " + yours + " Forests were put onto your battlefield after NO · ALWAYS";
+                    if (!listed) return "FAIL: the table never listed Burgeoning as always no";
+                    return "PASS: asked once, answered NO · ALWAYS; the next opponent land was declined without asking; listed for Ask again";
+                }
+                if (!interactive(m)) continue;
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String type = d.optString("type"), prompt = d.optString("prompt");
+                    if (type.equals("YesNoDecision") && prompt.startsWith("Use triggered ability of Burgeoning")) {
+                        asked++;
+                        offered |= d.optBoolean("alwaysAvailable");
+                        s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", false).put("always", true));
+                    } else if (type.equals("YesNoDecision")) {
+                        s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", false));
+                    } else return "FAIL: unexpected decision " + type + " (" + prompt + ")";
+                    continue;
+                }
+                s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+            }
+            return "FAIL: timed out; asked " + asked + ", opponent lands seen " + triggersSeen;
+        } finally { s.close(); }
+    }
+
+    // ------------------------------------------------------------------ Q. Game log speed (owner, Dec 5)
+
+    /**
+     * Phone, Dec 5 (turn 35, 20 attackers): each table took 6-9 s to build, most of it the whole game log's text clean-up
+     * redone on every update. With 6,000 log lines, tables after the first must build the log in well under a second.
+     */
+    private static String logSpeed() throws Exception {
+        Session s = new Session(String.join("\n",
+                "activeplayer=human", "activephase=MAIN1",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Grizzly Bears;Forest", "humanhand=Forest", "aibattlefield=", "aihand="), "Grizzly Bears");
+        try {
+            forge.game.Game game = s.host.gameForTest();
+            forge.game.GameLogEntryType[] kinds = { forge.game.GameLogEntryType.STACK_ADD, forge.game.GameLogEntryType.MANA,
+                    forge.game.GameLogEntryType.ZONE_CHANGE, forge.game.GameLogEntryType.PHASE, forge.game.GameLogEntryType.DAMAGE,
+                    forge.game.GameLogEntryType.MANA, forge.game.GameLogEntryType.PHASE, forge.game.GameLogEntryType.STACK_RESOLVE };
+            for (int i = 0; i < 6000; i++)
+                game.getGameLog().add(kinds[i % kinds.length], "Dinosaur Token (" + (1000 + i) + ") deals 6 damage to Creature.nonToken+YouCtrl ([Grizzly Bears - Creature 2 / 2]) [Zone Changer: Forest (" + i + ")]");
+            List<Long> logMs = new ArrayList<>(), buildMs = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                s.host.handle(new JSONObject().put("type", "requestResync"));
+                long end = System.currentTimeMillis() + 60_000;
+                while (System.currentTimeMillis() < end) {
+                    JSONObject m = s.next(60);
+                    JSONObject t = m.optJSONObject("engineTimingsMs");
+                    if (t != null && t.has("log")) { logMs.add(t.getLong("log")); buildMs.add(t.getLong("build")); break; }
+                }
+            }
+            System.out.println("  log ms per table " + logMs + ", build ms " + buildMs);
+            if (logMs.size() < 6) return "FAIL: only " + logMs.size() + " timed tables";
+            List<Long> later = new ArrayList<>(logMs.subList(1, logMs.size()));
+            java.util.Collections.sort(later);
+            long median = later.get(later.size() / 2);
+            if (median > 400) return "FAIL: the game log still takes " + median + " ms a table (first " + logMs.get(0) + " ms)";
+            return "PASS: 6,000 log lines: first table " + logMs.get(0) + " ms, later tables " + later + " ms";
         } finally { s.close(); }
     }
 
