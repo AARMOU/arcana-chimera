@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-krrik-extort")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -49,7 +49,7 @@ public final class PromptScenarios {
                     : name.equals("Z-phyrexian-hand") ? lifePayment(false, "", 4, "K'rrik, Son of Yawgmoth", "Pay 6 life", 34)
                     : name.equals("Z-phyrexian-mana") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Mana only", 40)
                     : name.equals("Z-phyrexian-life") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Always as much life", 34)
-                    : name.equals("Z-top-of-library") ? topOfLibrary() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("Z-top-of-library") ? topOfLibrary() : name.equals("Z-krrik-extort") ? krrikExtort() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1128,6 +1128,65 @@ public final class PromptScenarios {
                 return "PASS: three Foods made as a stack (" + stacked + "), the sacrifice-three cost was offered and paid";
             }
             return "FAIL: timed out at stage " + stage;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 17: "the extort triggers don't allow me to pay life when K'rrik is on the battlefield." Extort's {W/B}
+     * may be paid as {B}, and K'rrik lets that {B} be paid with 2 life (K'rrik ruling, 2019-08-23). Grizzly Bears with
+     * both Forests, so extort can only be paid with life: 20 - 2 + 1 (extort drains 1) = 19, the AI 20 - 1.
+     */
+    private static int stackSize(JSONObject state) {
+        JSONArray zones = state.getJSONArray("zones");
+        for (int i = 0; i < zones.length(); i++) {
+            JSONObject z = zones.getJSONObject(i);
+            if (z.getJSONObject("zoneId").optString("zoneType").equals("Stack")) return z.optInt("size", z.getJSONArray("cardIds").length());
+        }
+        return 0;
+    }
+
+    private static String krrikExtort() throws Exception {
+        String spell = "Grizzly Bears";
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=" + spell, "humancommand=",
+                "humanbattlefield=K'rrik, Son of Yawgmoth;Syndic of Tithes;Forest;Forest", "aibattlefield=", "aihand="), spell, 0, false);
+        try {
+            boolean cast = false;
+            List<String> asked = new ArrayList<>();
+            long deadline = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < deadline) {
+                JSONObject m = s.next(60);
+                if (!interactive(m)) continue;
+                JSONObject state = m.getJSONObject("state");
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    String type = d.optString("type");
+                    JSONArray options = d.optJSONArray("options");
+                    asked.add(type + ": " + d.optString("prompt") + (options == null ? "" : " " + options));
+                    if (type.equals("YesNoDecision")) { s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", true)); continue; }
+                    int index = -1;
+                    if (type.equals("ChooseOptionDecision"))
+                        for (int i = 0; i < options.length(); i++) if (options.getString(i).startsWith("Pay 2 life")) { index = i; break; }
+                    if (index < 0) return "FAIL: unexpected decision; asked " + asked;
+                    s.answer(d, new JSONObject().put("type", "OptionChosenResponse").put("optionIndex", index));
+                    continue;
+                }
+                if (m.getJSONArray("legalActions").length() == 0) continue;
+                if (!cast) {
+                    JSONObject a = castAction(m, spell);
+                    if (a == null) return "FAIL: " + spell + " wasn't offered";
+                    cast = true; s.send(a); continue;
+                }
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, spell).isEmpty() || stackSize(state) > 0) {
+                    s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                    continue;
+                }
+                int you = life(state, ArcanaForgeHost.HUMAN_ID), ai = life(state, ArcanaForgeHost.AI_ID);
+                if (you != 19 || ai != 19) return "FAIL: life " + you + " / AI " + ai + " (expected 19 / 19); notices " + s.notices + "; asked " + asked;
+                return "PASS: extort paid with 2 life under K'rrik (19 / 19); asked " + asked;
+            }
+            return "FAIL: timed out (cast=" + cast + "); asked " + asked;
         } finally { s.close(); }
     }
 

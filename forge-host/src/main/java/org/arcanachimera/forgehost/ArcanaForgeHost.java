@@ -1307,26 +1307,30 @@ public final class ArcanaForgeHost {
     private volatile String lifePayRule;
 
     /** "Pay {4}{B/P}{B/P}{B/P} for K'rrik: how much with life?" One choice per amount that works, plus the two always rules. */
-    private void chooseLifeSymbols(Input input, SpellAbility paidFor, PlayerControllerHuman you, List<Integer> choices, List<SpellAbility> lifeMana) throws Exception {
+    private void chooseLifeSymbols(Input input, SpellAbility paidFor, PlayerControllerHuman you, List<Integer> choices, List<SpellAbility> lifeMana, boolean optional) throws Exception {
         final Input payInput = input;
         int fewest = choices.get(0), most = choices.get(choices.size() - 1);
         String rule = lifePayRule;
-        if (rule != null) { lastAutoPaid = payInput; payLifeSymbols(payInput, you, rule.equals("all") ? most : fewest, lifeMana); return; }
+        // an optional payment ("you may pay {W/B}": extort) always asks whether to pay; the always rules only say how
+        if (optional) lastPrompted = input;
+        if (rule != null && !optional) { lastAutoPaid = payInput; payLifeSymbols(payInput, you, rule.equals("all") ? most : fewest, lifeMana); return; }
         lifeAsked = input;
         String what = paidFor.getHostCard() == null ? "this" : paidFor.getHostCard().getName();
         String cost = String.valueOf(field(input, "manaCost")).trim();
         JSONArray options = new JSONArray();
         for (int k : choices) options.put(k == 0 ? "Mana only" : "Pay " + (2 * k) + " life" + (k == most && lastSymbolsFree(input, k, you.getPlayer()) ? ", no mana" : ", mana for the rest"));
-        options.put("Always as much life as possible this game");
-        options.put("Always mana first this game");
-        JSONObject d = decisionBase("ChooseOptionDecision", "Pay " + cost + " for " + what + ": how much with life? You have " + you.getPlayer().getLife() + " life.")
-                .put("options", options).put("canCancel", true);
+        if (optional) options.put("Don't pay");
+        else { options.put("Always as much life as possible this game"); options.put("Always mana first this game"); }
+        String prompt = optional
+                ? "Pay " + cost + " for " + what + "? " + paidFor.getStackDescription() + " You may pay with life. You have " + you.getPlayer().getLife() + " life."
+                : "Pay " + cost + " for " + what + ": how much with life? You have " + you.getPlayer().getLife() + " life.";
+        JSONObject d = decisionBase("ChooseOptionDecision", prompt).put("options", options).put("canCancel", !optional);
         openForInput(d, new java.util.HashMap<>(), r -> {
             lastAutoPaid = payInput;
             int i = r.optInt("optionIndex", -1);
-            if (i == choices.size()) { lifePayRule = "all"; i = choices.size() - 1; }
-            else if (i == choices.size() + 1) { lifePayRule = "mana"; i = 0; }
-            if (i < 0 || i >= choices.size()) { cancel(you); note(what + " was cancelled."); return; }
+            if (!optional && i == choices.size()) { lifePayRule = "all"; i = choices.size() - 1; }
+            else if (!optional && i == choices.size() + 1) { lifePayRule = "mana"; i = 0; }
+            if (i < 0 || i >= choices.size()) { cancel(you); if (!optional) note(what + " was cancelled."); return; }
             payLifeSymbols(payInput, you, choices.get(i), lifeMana);
         });
     }
@@ -2108,6 +2112,9 @@ public final class ArcanaForgeHost {
                 String source = paidFor.getHostCard() == null ? "an ability" : paidFor.getHostCard().getName();
                 // check the cost being asked for ("unless you pay {1}"), not the trigger's own cost, which is nothing
                 // (soak seeds 118/130, Nov 8: Rhystic Study / Overencumbered looked payable with no mana open)
+                // Owner, Dec 17: extort's {W/B} under K'rrik may be paid with 2 life: one question with the amounts and "Don't pay"
+                List<Integer> lifeChoices = lifeChoices(input, paidFor, you.getPlayer(), lifeMana);
+                if (lifeChoices.stream().anyMatch(k -> k > 0)) { chooseLifeSymbols(input, paidFor, you, lifeChoices, lifeMana, true); return; }
                 boolean payable = canPayNow(input, paidFor, you.getPlayer(), new ArrayList<SpellAbility>());
                 if (!asksWhilePricing(paidFor) && !payable) {
                     note("You can't pay " + cost + " for " + source + " right now, so it was skipped."); // a note, not an error (owner list, Nov 10)
@@ -2133,7 +2140,7 @@ public final class ArcanaForgeHost {
             if (input != lastAutoPaid) {
                 // Owner, Dec 16 (K'rrik): Phyrexian symbols, and {B} under K'rrik, may be paid with 2 life each: you pick how many
                 List<Integer> lifeChoices = paidFor == null ? new ArrayList<Integer>() : lifeChoices(input, paidFor, you.getPlayer(), lifeMana);
-                if (lifeChoices.stream().anyMatch(k -> k > 0)) { chooseLifeSymbols(input, paidFor, you, lifeChoices, lifeMana); return; }
+                if (lifeChoices.stream().anyMatch(k -> k > 0)) { chooseLifeSymbols(input, paidFor, you, lifeChoices, lifeMana, false); return; }
                 boolean manaPays = paidFor == null || canPayNow(input, paidFor, you.getPlayer(), lifeMana);
                 if (manaPays && !lifeMana.isEmpty()) { lastAutoPaid = input; payWithoutLife(you, lifeMana); return; }
                 if (!manaPays && !lifeMana.isEmpty() && canPayNow(input, paidFor, you.getPlayer(), new ArrayList<SpellAbility>())) { askToPayWithLife(input, paidFor, you, lifeMana); return; }
