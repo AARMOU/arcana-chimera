@@ -335,3 +335,15 @@ def test_upstream_ai_work_is_kept_cheap_on_big_boards():
         assert s.index("patch_forge_min_api_upstream.py") < s.index("patch_forge_upstream_ai_speed.py") < s.index("mvn -B -q"), script
     patch = (ROOT / "scripts/patch_forge_upstream_ai_speed.py").read_text()
     assert "final SpellAbility engine = engine(ai);" in patch and "holdersIn(attacker.getGame(), ZoneType.Battlefield, true)" in patch
+
+
+def test_standard_format_is_built_in():
+    # Owner, Dec 19: Standard, best-of-1, against random legal AI decks or your own
+    build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text()
+    assert build.index("patch_pass_new_game.py") < build.index("patch_standard_format.py")
+    assert "ChimeraStandard.kt" in build
+    kt = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraStandard.kt").read_text()
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert 'RANDOM_AI_DECK = "@random:Standard"' in kt and 'RANDOM_STANDARD_DECK = "@random:Standard"' in host
+    export = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ForgeCatalogExport.java").read_text()
+    assert "standard-legal.txt" in export and "argentum/standard-legal.txt" in kt

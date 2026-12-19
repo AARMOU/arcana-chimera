@@ -84,6 +84,23 @@ public final class ForgeCatalogExport {
                 written++;
             }
         }
+        // Owner, Dec 19 (Standard games): every card name legal in Standard by Forge's own rules (sets and bans), for the
+        // app's deck checks (ChimeraStandard). Both the full name and the front face of a two-faced card are listed.
+        int standardLegal = 0;
+        try {
+            Predicate<PaperCard> standard = FModel.getFormats().getStandard().getFilterRules();
+            java.util.TreeSet<String> names = new java.util.TreeSet<>();
+            for (PaperCard pc : StaticData.instance().getCommonCards().getUniqueCards()) {
+                if (pc.getRules().getType().isBasicLand() || !standard.test(pc)) continue;
+                names.add(pc.getName());
+                names.add(front(pc.getName()));
+            }
+            Files.write(out.resolve("standard-legal.txt"), names);
+            standardLegal = names.size();
+        } catch (Exception e) {
+            System.out.println("FORGE CATALOG: no Standard list: " + e);
+        }
+        System.out.println("FORGE CATALOG: " + standardLegal + " Standard-legal card names");
         System.out.println("FORGE CATALOG: " + written + " Forge cards added to Arcana's library (" + skipped + " already in it), "
                 + pictured + " with pictures (" + images.size() + " Scryfall names)");
     }
