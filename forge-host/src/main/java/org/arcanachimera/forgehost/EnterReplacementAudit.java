@@ -43,7 +43,10 @@ public final class EnterReplacementAudit {
             if (m.optString("type").equals("mulliganDecision")) { host.handle(new JSONObject().put("type", "keepHand")); continue; }
             if (m.optString("type").equals("stateUpdate") && m.optBoolean("interactive")) break;
         }
-        host.aiPlaysHostSeatForTest();   // replacement effects may ask questions: the AI answers for both sides
+        // replacement effects may ask questions: the AI answers for both sides. Forge upgrade (Dec 19): the game itself
+        // stays paused on your move; letting the AI play your seat ran AI turns alongside the audit (a race on the view
+        // tracker, ConcurrentModificationException; with 2.0.16 the game loop happened to stop early instead)
+        host.aiAnswersHostSeatForTest();
         Game game = host.gameForTest();
         List<String> failures = new ArrayList<>();
         int[] n = new int[3];   // cards, entries, entries that reused the survey

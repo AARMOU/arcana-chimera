@@ -47,6 +47,12 @@ def sub(path, old, new, count=1):
 
 
 PATCHES = [
+    # Forge upgrade (Dec 19, found by HugeDeckProof on the new card pool): a dormant library card keeps its keywords
+    # before its spell is built, so waking a Gift card (Blooming Blast) asked for the Gift text of a spell that did not
+    # exist yet. The text is left out until the spell exists, as for a card built the usual way.
+    ('forge-game/src/main/java/forge/game/card/Card.java',
+     '                    if (state.getFirstAbility().hasAdditionalAbility("GiftAbility")) {',
+     '                    if (state.getFirstAbility() != null && state.getFirstAbility().hasAdditionalAbility("GiftAbility")) {'),
     ('forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java',
      '        if (s.isEmpty() || s.equals("off") || s.equals("false")) {\n            return NONE;\n        }\n        final String key = s + "#" + deckKey(player);\n',
      '        if (s.isEmpty() || s.equals("off") || s.equals("false")) {\n            return NONE;\n        }\n        if (player.getZone(forge.game.zone.ZoneType.Library).size() >= 300) {\n            return NONE; // Chimera: a huge (Rulebreaker) library: no plan, and its cards stay unloaded\n        }\n        final String key = s + "#" + deckKey(player);\n'),

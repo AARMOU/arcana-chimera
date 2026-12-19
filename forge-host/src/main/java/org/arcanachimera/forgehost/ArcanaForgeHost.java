@@ -626,6 +626,19 @@ public final class ArcanaForgeHost {
     public Game gameForTest() { return match == null ? null : match.getGame(); }
 
     /** Test only (SoakTest seat0=ai): Forge's AI plays the host's seat too, so a whole game runs on the real decks. */
+    /**
+     * Test only (EnterReplacementAudit, Dec 19): the AI answers any question for the host seat, while the game itself
+     * stays where it is (its loop keeps waiting for your move), so a test can change the board without AI turns running
+     * on another thread at the same time.
+     */
+    public void aiAnswersHostSeatForTest() {
+        PlayerControllerHuman pch = humanController();
+        Game game = gameForTest();
+        if (pch == null || game == null || game.isGameOver()) return;
+        Player p = pch.getPlayer();
+        p.dangerouslySetController(new forge.ai.PlayerControllerAi(game, p, new forge.ai.LobbyPlayerAi(p.getName(), null)));
+    }
+
     public void aiPlaysHostSeatForTest() {
         PlayerControllerHuman pch = humanController();
         Game game = gameForTest();
@@ -1205,13 +1218,16 @@ public final class ArcanaForgeHost {
     /** Marks the old activation limit of a sacrifice ability that had none. */
     private static final String NO_LIMIT = "<none>";
     /**
-     * Holds the abilities back from Forge's payment: a life ability's threshold is raised out of reach; a sacrifice
-     * ability gets an activation limit of 0 for the moment (owner, Dec 5), so it can't be played. Keys "life:" / "sac:".
+     * Holds the abilities back from Forge's payment: each gets an activation limit of 0 for the moment (owner, Dec 5:
+     * sacrifice abilities; Dec 19: life abilities too), so it can't be played; one without restrictions has its life
+     * threshold raised out of reach instead. Keys "sac:" (limit) / "life:" (threshold).
      */
     private static Map<SpellAbility, String> withoutLifeMana(List<SpellAbility> lifeMana) {
         Map<SpellAbility, String> before = new java.util.HashMap<>();
         for (SpellAbility ma : lifeMana) {
-            if (sacrificesOther(ma) && ma.getRestrictions() != null) {
+            // Forge upgrade (Dec 19): Forge now reads AILifeThreshold only for AI players, so raising it no longer holds a
+            // life ability back from your payment; an activation limit of 0 does, for life and sacrifice abilities alike
+            if (ma.getRestrictions() != null) {
                 String limit = ma.getRestrictions().getLimitToCheck();
                 before.put(ma, "sac:" + (limit == null ? NO_LIMIT : limit));
                 ma.getRestrictions().setLimitToCheck("0");
