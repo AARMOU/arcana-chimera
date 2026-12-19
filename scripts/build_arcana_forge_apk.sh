@@ -52,6 +52,7 @@ python3 "$(dirname "$0")/patch_forge_memory_release.py" "$FORGE"   # Dec 14: giv
 python3 "$(dirname "$0")/patch_forge_part_prompts.py" "$FORGE"   # Dec 14: questions say which part of a spell they are for
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks (owner, Dec 14: merged into main)
 python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: Forge upgrade, upstream calls newer than minSdk 26
+python3 "$(dirname "$0")/patch_forge_upstream_ai_speed.py" "$FORGE"   # Dec 19: Forge upgrade, upstream AI work on big boards (same decisions)
 python3 "$(dirname "$0")/check_min_api.py" --forge-diff "$FORGE" "$FORGE_SHA"   # owner, Dec 15: Chimera's Forge code must run on minSdk 26 too
 
 echo "== Forge libraries"

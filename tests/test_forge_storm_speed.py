@@ -326,3 +326,12 @@ def test_forge_upgrade_keeps_android_8_and_token_stacks():
     # the merged replacement survey keeps Forge's per-layer reuse and Chimera's early exit for other events
     storm = (ROOT / "scripts/patch_forge_storm_speed.py").read_text()
     assert "life gain, damage and draw storms" in storm
+
+
+def test_upstream_ai_work_is_kept_cheap_on_big_boards():
+    # Forge upgrade, Dec 19: the proof's 250-Cat four-player board went from 2.3 s to 6.8 s per AI turn on new Forge
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert s.index("patch_forge_min_api_upstream.py") < s.index("patch_forge_upstream_ai_speed.py") < s.index("mvn -B -q"), script
+    patch = (ROOT / "scripts/patch_forge_upstream_ai_speed.py").read_text()
+    assert "final SpellAbility engine = engine(ai);" in patch and "holdersIn(attacker.getGame(), ZoneType.Battlefield, true)" in patch
