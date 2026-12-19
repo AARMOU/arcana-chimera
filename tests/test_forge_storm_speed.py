@@ -337,13 +337,15 @@ def test_upstream_ai_work_is_kept_cheap_on_big_boards():
     assert "final SpellAbility engine = engine(ai);" in patch and "holdersIn(attacker.getGame(), ZoneType.Battlefield, true)" in patch
 
 
-def test_standard_format_is_built_in():
-    # Owner, Dec 19: Standard, best-of-1, against random legal AI decks or your own
+def test_sixty_card_formats_are_built_in():
+    # Owner, Dec 19: Standard, then the rest of the 60-card formats; best-of-1 against random legal AI decks or your own
     build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text()
-    assert build.index("patch_pass_new_game.py") < build.index("patch_standard_format.py")
-    assert "ChimeraStandard.kt" in build
-    kt = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraStandard.kt").read_text()
+    assert build.index("patch_pass_new_game.py") < build.index("patch_sixty_card_formats.py")
+    assert "ChimeraFormats.kt" in build
+    kt = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraFormats.kt").read_text()
     host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
-    assert 'RANDOM_AI_DECK = "@random:Standard"' in kt and 'RANDOM_STANDARD_DECK = "@random:Standard"' in host
+    assert 'RANDOM_DECK_PREFIX = "@random:"' in kt and 'RANDOM_DECK_PREFIX = "@random:"' in host
+    for f in ("Standard", "Pioneer", "Modern", "Legacy", "Vintage", "Pauper"):
+        assert f'"{f}"' in kt and f'"{f}"' in host
     export = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ForgeCatalogExport.java").read_text()
-    assert "standard-legal.txt" in export and "argentum/standard-legal.txt" in kt
+    assert "formats-legal.tsv" in export and "argentum/formats-legal.tsv" in kt and "vintage-restricted" in kt

@@ -84,21 +84,35 @@ public final class ForgeCatalogExport {
                 written++;
             }
         }
-        // Owner, Dec 19 (Standard games): every card name legal in Standard by Forge's own rules (sets and bans), for the
-        // app's deck checks (ChimeraStandard). Both the full name and the front face of a two-faced card are listed.
+        // Owner, Dec 19 (60-card formats): which formats each card is legal in by Forge's own rules (sets, bans,
+        // rarities), for the app's deck checks (ChimeraFormats). formats-legal.tsv: name, format letters
+        // (S Standard, P Pioneer, M Modern, L Legacy, V Vintage, U Pauper), copy limit (4, 1 when restricted in
+        // Vintage, "any" or a number when the card says so). Basic lands are left out (always legal, any number).
+        // Both the full name and the front face of a two-faced card are listed.
         int standardLegal = 0;
         try {
-            Predicate<PaperCard> standard = FModel.getFormats().getStandard().getFilterRules();
-            java.util.TreeSet<String> names = new java.util.TreeSet<>();
+            String[][] formats = {{"S", "Standard"}, {"P", "Pioneer"}, {"M", "Modern"}, {"L", "Legacy"}, {"V", "Vintage"}, {"U", "Pauper"}};
+            java.util.List<Predicate<PaperCard>> rules = new java.util.ArrayList<>();
+            for (String[] f : formats) rules.add(FModel.getFormats().get(f[1]).getFilterRules());
+            java.util.Set<String> restricted = new HashSet<>(FModel.getFormats().get("Vintage").getRestrictedCards());
+            java.util.TreeMap<String, String> rows = new java.util.TreeMap<>();
             for (PaperCard pc : StaticData.instance().getCommonCards().getUniqueCards()) {
-                if (pc.getRules().getType().isBasicLand() || !standard.test(pc)) continue;
-                names.add(pc.getName());
-                names.add(front(pc.getName()));
+                if (pc.getRules().getType().isBasicLand()) continue;
+                StringBuilder letters = new StringBuilder();
+                for (int i = 0; i < formats.length; i++) if (rules.get(i).test(pc)) letters.append(formats[i][0]);
+                if (letters.length() == 0) continue;
+                if (letters.indexOf("S") >= 0) standardLegal++;
+                Integer specific = forge.deck.DeckFormat.canHaveSpecificNumberInDeck(pc);
+                String limit = forge.deck.DeckFormat.canHaveAnyNumberOf(pc) ? "any" : specific != null ? String.valueOf(specific) : "4";
+                String row = letters + "\t" + limit + (restricted.contains(pc.getName()) ? "\tvintage-restricted" : "");
+                rows.put(pc.getName(), row);
+                rows.putIfAbsent(front(pc.getName()), row);
             }
-            Files.write(out.resolve("standard-legal.txt"), names);
-            standardLegal = names.size();
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<String, String> e : rows.entrySet()) lines.add(e.getKey() + "\t" + e.getValue());
+            Files.write(out.resolve("formats-legal.tsv"), lines);
         } catch (Exception e) {
-            System.out.println("FORGE CATALOG: no Standard list: " + e);
+            System.out.println("FORGE CATALOG: no format list: " + e);
         }
         System.out.println("FORGE CATALOG: " + standardLegal + " Standard-legal card names");
         System.out.println("FORGE CATALOG: " + written + " Forge cards added to Arcana's library (" + skipped + " already in it), "

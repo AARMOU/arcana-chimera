@@ -903,8 +903,8 @@ public final class SoakTest {
                 var m = java.util.regex.Pattern.compile("(\\d+)x?\\s+(.+)").matcher(line);
                 if (m.matches()) for (int i = 0; i < Integer.parseInt(m.group(1)); i++) cards.add(m.group(2));
             }
-            // Dec 19: a deck without a COMMANDER line is a 60-card Standard deck ("1 @random:Standard": Forge builds one)
-            if (commander == null && cards.size() < 60 && !cards.equals(List.of(ArcanaForgeHost.RANDOM_STANDARD_DECK)))
+            // Dec 19: a deck without a COMMANDER line is a 60-card deck ("1 @random:Modern": Forge builds one of that format)
+            if (commander == null && cards.size() < 60 && ArcanaForgeHost.randomDeckFormat(cards) == null)
                 throw new IllegalArgumentException(path + " has no COMMANDER line and is not a 60-card deck");
             out.add(new Deck(Path.of(path.trim()).getFileName().toString().replace(".txt", ""), commander, cards));
         }

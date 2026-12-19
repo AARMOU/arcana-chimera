@@ -14,7 +14,8 @@ import java.util.TreeMap;
  * Owner, Dec 19 (Standard, best-of-1, against random legal AI decks): builds N of the AI's random Standard decks the
  * way the host does (ArcanaForgeHost.standardAiDeck) and checks each against Forge's own Standard rules (sets, bans,
  * 60 cards, 4 copies). Prints STANDARDDECK lines; exits 1 if any deck is illegal or takes too long to build.
- * Usage: StandardDeckProbe FORGE_RES_DIR [count] [file to write the first deck to, "N Card" lines, for SoakTest]
+ * Usage: StandardDeckProbe FORGE_RES_DIR [count] [file to write the first deck to, "N Card" lines, for SoakTest] [format]
+ * (format: Standard, Pioneer, Modern, Legacy, Vintage or Pauper; default Standard)
  */
 public final class StandardDeckProbe {
     public static void main(String[] args) throws Exception {
@@ -22,13 +23,14 @@ public final class StandardDeckProbe {
         long t0 = System.currentTimeMillis();
         ArcanaForgeHost.initForge(args[0], null);
         System.out.println("STANDARDDECK Forge loaded in " + (System.currentTimeMillis() - t0) + " ms");
-        GameFormat standard = FModel.getFormats().getStandard();
+        String formatName = args.length > 3 ? args[3] : "Standard";
+        GameFormat standard = FModel.getFormats().get(formatName);
         int bad = 0, archetypes = 0;
         long slowest = 0;
         Map<String, Integer> names = new TreeMap<>();
         for (int i = 0; i < n; i++) {
             long t = System.currentTimeMillis();
-            ArcanaForgeHost.GeneratedDeck g = ArcanaForgeHost.standardAiDeck(new java.util.Random(1000 + i));
+            ArcanaForgeHost.GeneratedDeck g = ArcanaForgeHost.formatAiDeck(formatName, new java.util.Random(1000 + i));
             long ms = System.currentTimeMillis() - t;
             slowest = Math.max(slowest, ms);
             Deck d = g.deck();
@@ -49,13 +51,13 @@ public final class StandardDeckProbe {
             }
             System.out.println("STANDARDDECK " + (ok ? "ok  " : "BAD ") + g.name() + " | " + cards + " cards, " + lands
                     + " lands, " + ms + " ms" + (g.archetype() ? "" : " (color deck)")
-                    + (formatProblem != null ? " | Standard: " + formatProblem : "")
+                    + (formatProblem != null ? " | " + formatName + ": " + formatProblem : "")
                     + (sizeProblem != null ? " | deck: " + sizeProblem : ""));
         }
         System.out.println("STANDARDDECK " + names.size() + " different decks in " + n + ": " + names);
         boolean pass = bad == 0 && slowest < 15000;
-        System.out.println("STANDARDDECK RESULT " + (pass ? "PASS" : "FAIL") + ": " + (n - bad) + " of " + n + " legal ("
-                + archetypes + " from Forge's Standard archetypes), slowest " + slowest + " ms");
+        System.out.println("STANDARDDECK RESULT " + (pass ? "PASS" : "FAIL") + ": " + formatName + ", " + (n - bad) + " of " + n + " legal ("
+                + archetypes + " from Forge's " + formatName + " archetypes), slowest " + slowest + " ms");
         System.exit(pass ? 0 : 1);
     }
 }

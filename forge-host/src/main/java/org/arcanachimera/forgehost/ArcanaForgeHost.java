@@ -434,13 +434,12 @@ public final class ArcanaForgeHost {
             String dir = assetsDir.get(); // unpacks Forge's files the first time after an install (reports its own progress)
             if (!forgeLoaded) progress(0.35f, "Loading Forge's card rules…");
             initForge(dir, this);
-            // Owner, Dec 19: AI seats asking for a random Standard deck get one now (named for the name line below)
+            // Owner, Dec 19: AI seats asking for a random deck of a 60-card format get one now (named for the name line below)
             java.util.Map<Integer, GeneratedDeck> generated = new java.util.HashMap<>();
             for (int i = 0; i < pendingSeats.size(); i++) {
                 Seat x = guestSeats.getOrDefault(seatId(i), pendingSeats.get(i));
-                if (x.deck().size() == 1 && RANDOM_STANDARD_DECK.equals(x.deck().get(0))) {
-                    generated.put(i, standardAiDeck(new java.util.Random()));
-                }
+                String randomFormat = randomDeckFormat(x.deck());
+                if (randomFormat != null) generated.put(i, formatAiDeck(randomFormat, new java.util.Random()));
             }
             boolean commander = true;
             for (int i = 0; i < pendingSeats.size(); i++) {
@@ -623,6 +622,20 @@ public final class ArcanaForgeHost {
      * London mulligan), so no other switch is needed for Standard games.
      */
     public static final String RANDOM_STANDARD_DECK = "@random:Standard";
+    /**
+     * Owner, Dec 19 ("may as well incorporate the rest of the formats"): "@random:" + a 60-card format's name (Standard,
+     * Pioneer, Modern, Legacy, Vintage, Pauper): Forge builds a random legal deck of that format for the seat.
+     */
+    public static final String RANDOM_DECK_PREFIX = "@random:";
+    public static final java.util.List<String> SIXTY_CARD_FORMATS =
+            java.util.List.of("Standard", "Pioneer", "Modern", "Legacy", "Vintage", "Pauper");
+
+    /** The format a seat's random-deck marker asks for, or null when the seat brings its own deck. */
+    static String randomDeckFormat(List<String> deck) {
+        if (deck.size() != 1 || !deck.get(0).startsWith(RANDOM_DECK_PREFIX)) return null;
+        String f = deck.get(0).substring(RANDOM_DECK_PREFIX.length());
+        return SIXTY_CARD_FORMATS.contains(f) ? f : null;
+    }
 
     /** A deck Forge built for an AI seat: its name (shown as "AI · name") and whether it came from a real archetype. */
     public record GeneratedDeck(Deck deck, String name, boolean archetype) { }
@@ -636,14 +649,19 @@ public final class ArcanaForgeHost {
      * Standard rules (sets, bans, 60 cards, 4 copies) before it is used.
      */
     public static GeneratedDeck standardAiDeck(java.util.Random rng) {
-        final forge.game.GameFormat standard = forge.model.FModel.getFormats().getStandard();
+        return formatAiDeck("Standard", rng);
+    }
+
+    /** A random legal deck of a 60-card format for an AI seat, as for Standard above. */
+    public static GeneratedDeck formatAiDeck(String formatName, java.util.Random rng) {
+        final forge.game.GameFormat standard = forge.model.FModel.getFormats().get(formatName);
         synchronized (ARCHETYPES_LOCK) {
             // Forge loads its deck models only on desktop start-up; the phone loads cards lazily, so load Standard's here
             if (!forge.deck.CardArchetypeLDAGenerator.ldaArchetypes.containsKey(standard.getName())) {
                 try {
                     forge.deck.CardArchetypeLDAGenerator.initializeFormat(standard.getName());
                 } catch (RuntimeException e) {
-                    System.err.println("Chimera: Standard deck models not loaded: " + e);
+                    System.err.println("Chimera: " + formatName + " deck models not loaded: " + e);
                 }
             }
         }
@@ -663,7 +681,7 @@ public final class ArcanaForgeHost {
                 if (legalStandard(standard, d)) return new GeneratedDeck(d, deckTitle(d, null), false);
             } catch (RuntimeException ignored) { /* try other colours */ }
         }
-        throw new IllegalStateException("Forge could not build a Standard deck");
+        throw new IllegalStateException("Forge could not build a " + formatName + " deck");
     }
 
     private static boolean legalStandard(forge.game.GameFormat standard, Deck d) {
