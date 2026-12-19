@@ -434,6 +434,14 @@ public final class ArcanaForgeHost {
             String dir = assetsDir.get(); // unpacks Forge's files the first time after an install (reports its own progress)
             if (!forgeLoaded) progress(0.35f, "Loading Forge's card rules…");
             initForge(dir, this);
+            // Owner, Dec 19: AI seats asking for a random Standard deck get one now (named for the name line below)
+            java.util.Map<Integer, GeneratedDeck> generated = new java.util.HashMap<>();
+            for (int i = 0; i < pendingSeats.size(); i++) {
+                Seat x = guestSeats.getOrDefault(seatId(i), pendingSeats.get(i));
+                if (x.deck().size() == 1 && RANDOM_STANDARD_DECK.equals(x.deck().get(0))) {
+                    generated.put(i, standardAiDeck(new java.util.Random()));
+                }
+            }
             boolean commander = true;
             for (int i = 0; i < pendingSeats.size(); i++) {
                 Seat x = guestSeats.getOrDefault(seatId(i), pendingSeats.get(i));
@@ -446,7 +454,8 @@ public final class ArcanaForgeHost {
                 Seat x = guestSeats.getOrDefault(seatId(i), pendingSeats.get(i));
                 boolean person = i == 0;
                 for (ArcanaForgeHost v : views) if (v.me.equals(seatId(i))) person = true;
-                shown.add(seatDisplayName(x.name(), x.commander(), person));
+                // a random Standard deck is shown by its name the way a commander is: "AI · Sultai Reanimator"
+                shown.add(seatDisplayName(x.name(), generated.containsKey(i) ? generated.get(i).name() : x.commander(), person));
             }
             dedupeNames(shown);
             List<RegisteredPlayer> players = new ArrayList<>();
@@ -459,7 +468,7 @@ public final class ArcanaForgeHost {
                 for (ArcanaForgeHost v : views) if (v.me.equals(seatId(i))) person = v;
                 Map<String, Integer> counts = new LinkedHashMap<>();
                 for (String c : seat.deck()) counts.merge(c, 1, Integer::sum);
-                Deck d = deck(seat.name(), counts);
+                Deck d = generated.containsKey(i) ? generated.get(i).deck() : deck(seat.name(), counts);
                 if (commander) d.getOrCreate(forge.deck.DeckSection.Commander).add(card(seat.commander()), 1);
                 RegisteredPlayer rp = commander ? RegisteredPlayer.forCommander(d) : new RegisteredPlayer(d);
                 // Owner, Nov 13: the host's own player was Forge's default "Human" (or blank) in prompts and the winner line.
@@ -606,6 +615,95 @@ public final class ArcanaForgeHost {
         sink.accept(new JSONObject().put("type", "gameStarted").put("players", seen));
         applyStartBoard(match);
         match.startMatch(rules(commanderRulesForTest), null, players, you, guiGame());
+    }
+
+    /**
+     * Owner, Dec 19 (Standard, best-of-1): an AI seat whose deck is just this marker gets a fresh random Standard deck
+     * built by Forge (standardAiDeck). A seat without a commander already plays Forge's normal 60-card rules (20 life,
+     * London mulligan), so no other switch is needed for Standard games.
+     */
+    public static final String RANDOM_STANDARD_DECK = "@random:Standard";
+
+    /** A deck Forge built for an AI seat: its name (shown as "AI · name") and whether it came from a real archetype. */
+    public record GeneratedDeck(Deck deck, String name, boolean archetype) { }
+
+    private static final Object ARCHETYPES_LOCK = new Object();
+
+    /**
+     * A random Standard-legal deck for an AI seat. First choice: one of Forge's Standard archetypes (decks modelled on
+     * real tournament lists, Standard.lda.dat), with cards that have rotated or been banned passed over by Forge. If
+     * that can't give a legal 60, a random two-colour deck from today's Standard cards. Checked against Forge's own
+     * Standard rules (sets, bans, 60 cards, 4 copies) before it is used.
+     */
+    public static GeneratedDeck standardAiDeck(java.util.Random rng) {
+        final forge.game.GameFormat standard = forge.model.FModel.getFormats().getStandard();
+        synchronized (ARCHETYPES_LOCK) {
+            // Forge loads its deck models only on desktop start-up; the phone loads cards lazily, so load Standard's here
+            if (!forge.deck.CardArchetypeLDAGenerator.ldaArchetypes.containsKey(standard.getName())) {
+                try {
+                    forge.deck.CardArchetypeLDAGenerator.initializeFormat(standard.getName());
+                } catch (RuntimeException e) {
+                    System.err.println("Chimera: Standard deck models not loaded: " + e);
+                }
+            }
+        }
+        if (forge.deck.CardArchetypeLDAGenerator.ldaArchetypes.containsKey(standard.getName())) {
+            for (int attempt = 0; attempt < 6; attempt++) {
+                try {
+                    Deck d = forge.deck.DeckgenUtil.buildLDACArchetypeDeck(standard, true);
+                    if (legalStandard(standard, d)) return new GeneratedDeck(d, deckTitle(d, d.getName()), true);
+                } catch (RuntimeException ignored) { /* an archetype whose cards rotated away: try another */ }
+            }
+        }
+        final String[] colors = {"White", "Blue", "Black", "Red", "Green"};
+        for (int attempt = 0; attempt < 10; attempt++) {
+            int a = rng.nextInt(5), b = (a + 1 + rng.nextInt(4)) % 5;
+            try {
+                Deck d = forge.deck.DeckgenUtil.buildFormatColorDeck(java.util.Arrays.asList(colors[a], colors[b]), standard, true);
+                if (legalStandard(standard, d)) return new GeneratedDeck(d, deckTitle(d, null), false);
+            } catch (RuntimeException ignored) { /* try other colours */ }
+        }
+        throw new IllegalStateException("Forge could not build a Standard deck");
+    }
+
+    private static boolean legalStandard(forge.game.GameFormat standard, Deck d) {
+        return d != null && d.has(forge.deck.DeckSection.Main) && d.get(forge.deck.DeckSection.Main).countAll() >= 60
+                && standard.getDeckConformanceProblem(d) == null
+                && forge.deck.DeckFormat.Constructed.getDeckConformanceProblem(d) == null;
+    }
+
+    private static final String[] STYLES = {"Aggro", "Midrange", "Control", "Tempo", "Ramp", "Combo", "Tokens", "Landfall",
+            "Prowess", "Reanimator", "Burn"};
+    private static final java.util.Map<String, String> GUILDS = new java.util.HashMap<>();
+    static {
+        String[][] g = {{"W", "Mono-White"}, {"U", "Mono-Blue"}, {"B", "Mono-Black"}, {"R", "Mono-Red"}, {"G", "Mono-Green"},
+                {"WU", "Azorius"}, {"UB", "Dimir"}, {"BR", "Rakdos"}, {"RG", "Gruul"}, {"WG", "Selesnya"}, {"WB", "Orzhov"},
+                {"UR", "Izzet"}, {"BG", "Golgari"}, {"WR", "Boros"}, {"UG", "Simic"}, {"WUB", "Esper"}, {"UBR", "Grixis"},
+                {"BRG", "Jund"}, {"WRG", "Naya"}, {"WUG", "Bant"}, {"WBG", "Abzan"}, {"WUR", "Jeskai"}, {"UBG", "Sultai"},
+                {"WBR", "Mardu"}, {"URG", "Temur"}};
+        for (String[] x : g) GUILDS.put(x[0], x[1]);
+    }
+
+    /**
+     * A short name for an AI's Standard deck: its colours (from the cards it plays) and the style its archetype is
+     * known by, e.g. "Sultai Control", "Mono-Green Aggro". Forge's own archetype names carry the names of the players
+     * whose lists they were modelled on ("Dimir Aggro Arianne Generated Deck").
+     */
+    static String deckTitle(Deck d, String raw) {
+        StringBuilder colors = new StringBuilder();
+        int mask = 0;
+        for (java.util.Map.Entry<forge.item.PaperCard, Integer> e : d.get(forge.deck.DeckSection.Main)) {
+            if (!e.getKey().getRules().getType().isLand()) mask |= e.getKey().getRules().getColor().getColor();
+        }
+        for (char c : new char[]{'W', 'U', 'B', 'R', 'G'}) {
+            if ((mask & forge.card.MagicColor.fromName(c)) != 0) colors.append(c);
+        }
+        String shade = colors.length() >= 4 ? "Four-Color" : GUILDS.getOrDefault(colors.toString(), "Colorless");
+        String style = null;
+        String low = raw == null ? "" : raw.toLowerCase(java.util.Locale.ROOT);
+        for (String st : STYLES) if (low.contains(st.toLowerCase(java.util.Locale.ROOT))) { style = st; break; }
+        if (style == null && low.contains("red deck wins")) style = "Aggro";
+        return shade + " " + (style == null ? "Midrange" : style);
     }
 
     /**

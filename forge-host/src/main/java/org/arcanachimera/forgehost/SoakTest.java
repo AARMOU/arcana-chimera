@@ -66,6 +66,12 @@ public final class SoakTest {
                 boolean commanderGame = seats.stream().allMatch(x -> x.commander() != null && !x.commander().isEmpty());
                 if (commanderGame && !host.gameForTest().getRules().hasCommander())
                     return "FAIL RULES Commander game started without Forge's Commander variant (no command-zone return, no 21-damage loss)";
+                // Dec 19: a game without commanders is a 60-card Standard game: no Commander rules, 20 life each
+                if (!commanderGame) {
+                    if (host.gameForTest().getRules().hasCommander()) return "FAIL RULES 60-card game started under Commander rules";
+                    for (forge.game.player.Player p : host.gameForTest().getPlayers())
+                        if (p.getStartingLife() != 20) return "FAIL RULES 60-card game: " + p.getName() + " started at " + p.getStartingLife() + " life";
+                }
             }
             JSONObject d = m.optJSONObject("pendingDecision");
             if (d != null) {
@@ -897,7 +903,9 @@ public final class SoakTest {
                 var m = java.util.regex.Pattern.compile("(\\d+)x?\\s+(.+)").matcher(line);
                 if (m.matches()) for (int i = 0; i < Integer.parseInt(m.group(1)); i++) cards.add(m.group(2));
             }
-            if (commander == null) throw new IllegalArgumentException(path + " has no COMMANDER line");
+            // Dec 19: a deck without a COMMANDER line is a 60-card Standard deck ("1 @random:Standard": Forge builds one)
+            if (commander == null && cards.size() < 60 && !cards.equals(List.of(ArcanaForgeHost.RANDOM_STANDARD_DECK)))
+                throw new IllegalArgumentException(path + " has no COMMANDER line and is not a 60-card deck");
             out.add(new Deck(Path.of(path.trim()).getFileName().toString().replace(".txt", ""), commander, cards));
         }
         return out;

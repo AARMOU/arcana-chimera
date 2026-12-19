@@ -212,6 +212,17 @@ timeout 1500s java -Xmx6g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 timeout 1500s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.SoakTest "$FORGE/forge-gui/" "$ADECKS/repo/android/app/src/main/assets" \
   games="${SOAK_GAMES:-6}" seed="${SOAK_SEED:-1}" turns="${SOAK_TURNS:-12}" players="${SOAK_PLAYERS:-2-4}" ai="${SOAK_AI:-OFF}" humans="${SOAK_HUMANS:-1}"
+# STANDARD (owner, Dec 19: Standard, best-of-1, AI on random legal decks or on your own): Forge's random Standard decks
+# are legal (sets, bans, 60, 4 copies) and quick to build; then whole games, AI vs AI and a 60-card list vs a random deck.
+STD="$OUT/standard"; mkdir -p "$STD"; printf '1 @random:Standard\n' > "$STD/random.txt"
+timeout 900s java -Xmx1g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.StandardDeckProbe "$FORGE/forge-gui/" 30 "$STD/own.txt"
+timeout 1500s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.SoakTest "$FORGE/forge-gui/" "$ADECKS/repo/android/app/src/main/assets" \
+  games=3 seed=7 turns=40 players=2 decks="$STD/random.txt,$STD/random.txt" seat0=ai ai=LITE
+timeout 1500s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.SoakTest "$FORGE/forge-gui/" "$ADECKS/repo/android/app/src/main/assets" \
+  games=3 seed=11 turns=40 players=2 decks="$STD/own.txt,$STD/random.txt" ai=LITE
 # MULTIPLAYER SOAK: Wi-Fi/internet games, 2-4 people in one game (each a bot with its own view), AIs in the other
 # seats; on even seeds with 3+ people one friend leaves mid-game and the AI takes their seat.
 timeout 1500s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
