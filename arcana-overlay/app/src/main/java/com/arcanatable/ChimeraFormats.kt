@@ -1,7 +1,8 @@
 package com.arcanatable
 
 // CHIMERA OVERLAY (not Arcana source). Owner, Dec 19: 60-card formats, best-of-1, against the AI.
-// Standard first, then "may as well incorporate the rest of the formats": Pioneer, Modern, Legacy, Vintage, Pauper.
+// Standard first, then "may as well incorporate the rest of the formats": Pioneer, Modern, Legacy, Vintage, Pauper;
+// then "include historic as well".
 // A format switch on Home (Commander and the six); the deck lists, the Play screen and the deck checks follow it.
 // A 60-card deck is a saved deck labelled with its format (SavedDeck.tags), so saved decks keep their format.
 
@@ -20,10 +21,10 @@ internal object ChimeraFormats {
     const val COMMANDER = "Commander"
 
     /** The 60-card formats, in the order Home shows them (the same names as ArcanaForgeHost.SIXTY_CARD_FORMATS). */
-    val SIXTY = listOf("Standard", "Pioneer", "Modern", "Legacy", "Vintage", "Pauper")
+    val SIXTY = listOf("Standard", "Pioneer", "Historic", "Modern", "Legacy", "Vintage", "Pauper")
 
     /** Letters of formats-legal.tsv (ForgeCatalogExport). */
-    private val LETTER = mapOf("Standard" to 'S', "Pioneer" to 'P', "Modern" to 'M', "Legacy" to 'L', "Vintage" to 'V', "Pauper" to 'U')
+    private val LETTER = mapOf("Standard" to 'S', "Pioneer" to 'P', "Historic" to 'H', "Modern" to 'M', "Legacy" to 'L', "Vintage" to 'V', "Pauper" to 'U')
 
     /** Same text as ArcanaForgeHost.RANDOM_DECK_PREFIX: "@random:Modern" makes Forge build a random legal Modern deck. */
     const val RANDOM_DECK_PREFIX = "@random:"
@@ -48,8 +49,10 @@ internal object ChimeraFormats {
         private set
 
     private var loaded = false
+    private var appContext: Context? = null
 
     fun load(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
         if (loaded) return
         loaded = true
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_FORMAT, COMMANDER)
@@ -84,7 +87,9 @@ internal object ChimeraFormats {
 
     @Volatile private var table: Map<String, Legality>? = null
 
-    private fun legality(open: (String) -> InputStream?): Map<String, Legality> = table ?: synchronized(this) {
+    private val assetOpener: (String) -> InputStream? = { path -> appContext?.let { c -> runCatching { c.assets.open(path) }.getOrNull() } }
+
+    private fun legality(open: (String) -> InputStream? = assetOpener): Map<String, Legality> = table ?: synchronized(this) {
         table ?: (runCatching {
             open("argentum/formats-legal.tsv")?.bufferedReader()?.useLines { lines ->
                 lines.mapNotNull { line ->
@@ -100,16 +105,19 @@ internal object ChimeraFormats {
     private val BASICS = setOf("plains", "island", "swamp", "mountain", "forest", "wastes",
         "snow-covered plains", "snow-covered island", "snow-covered swamp", "snow-covered mountain", "snow-covered forest")
 
+    private class Finding(val message: String, val cards: List<String> = emptyList())
+
     /**
-     * Why a main deck can't be played in [format]: fewer than 60 cards, more copies of a card than allowed (4, or 1 for
-     * Vintage's restricted cards; basics and cards that say so excepted), cards not legal in the format.
+     * Why a deck can't be played in [format]: fewer than 60 main-deck cards, more copies of a card than allowed across
+     * the main deck and sideboard (4, or 1 for Vintage's restricted cards; basics and cards that say so excepted), cards
+     * not legal in the format.
      */
-    fun problems(format: String, cards: List<String>, open: (String) -> InputStream?): List<String> {
-        val out = mutableListOf<String>()
-        if (cards.size < 60) out += "A $format deck needs at least 60 cards; this one has ${cards.size}."
+    private fun check(format: String, main: List<String>, sideboard: List<String>, open: (String) -> InputStream?): List<Finding> {
+        val out = mutableListOf<Finding>()
+        if (main.size < 60) out += Finding("A $format deck needs at least 60 cards; this one has ${main.size}.")
         val legal = legality(open)
         val letter = LETTER[format]
-        val counts = cards.groupingBy { it.trim() }.eachCount()
+        val counts = (main + sideboard).groupingBy { it.trim() }.eachCount()
         val tooMany = counts.filter { (name, n) ->
             val key = name.lowercase(Locale.ROOT)
             if (key in BASICS) false else {
@@ -122,16 +130,46 @@ internal object ChimeraFormats {
                 n > max
             }
         }
-        if (tooMany.isNotEmpty()) out += "Too many copies: " + tooMany.entries.joinToString { "${it.key} ×${it.value}" } + "."
+        if (tooMany.isNotEmpty()) out += Finding("Too many copies: " + tooMany.entries.joinToString { "${it.key} ×${it.value}" } + ".", tooMany.keys.toList())
         if (legal.isNotEmpty() && letter != null) {
             val notLegal = counts.keys.filter { name ->
                 val key = name.lowercase(Locale.ROOT)
                 key !in BASICS && legal[key]?.formats?.contains(letter) != true
             }
-            if (notLegal.isNotEmpty()) out += "Not legal in $format: " + notLegal.take(8).joinToString() +
-                (if (notLegal.size > 8) " and ${notLegal.size - 8} more" else "") + "."
+            if (notLegal.isNotEmpty()) out += Finding("Not legal in $format: " + notLegal.take(8).joinToString() +
+                (if (notLegal.size > 8) " and ${notLegal.size - 8} more" else "") + ".", notLegal)
         }
         return out
+    }
+
+    /** The game-start check: messages for a main deck that can't be played in [format]. */
+    fun problems(format: String, cards: List<String>, open: (String) -> InputStream?): List<String> =
+        check(format, cards, emptyList(), open).map { it.message }
+
+    /** Whether the deck builder's library shows this card on Home's format (always on Commander). */
+    fun allows(name: String): Boolean {
+        if (!on) return true
+        val legal = legality()
+        if (legal.isEmpty()) return true
+        val key = name.lowercase(Locale.ROOT)
+        return key in BASICS || legal[key]?.formats?.contains(LETTER[format] ?: return true) == true
+    }
+
+    /** The deck builder's checks on Home's 60-card format (in place of the Commander checks). */
+    fun validateDraft(deck: DeckDraft, catalog: SupportedCardCatalog): List<DeckIssue> {
+        val issues = mutableListOf<DeckIssue>()
+        if (deck.commanders.isNotEmpty()) issues += DeckIssue(IssueLevel.ERROR,
+            "$format decks have no commander: move ${deck.commanders.joinToString()} into the deck.", deck.commanders)
+        deck.companion?.let { issues += DeckIssue(IssueLevel.WARNING, "Companions are saved with the deck but can't be used in Arcana games yet.", listOf(it)) }
+        val main = deck.main.flatMap { l -> List(l.count) { l.name } } + deck.commanders
+        val side = deck.sideboard.flatMap { l -> List(l.count) { l.name } }
+        if (side.size > 15) issues += DeckIssue(IssueLevel.ERROR, "A sideboard has at most 15 cards; this one has ${side.size}.")
+        else if (side.isNotEmpty()) issues += DeckIssue(IssueLevel.WARNING, "Best-of-1 games play the main deck; the sideboard is kept with the deck.")
+        check(format, main, side, assetOpener).forEach { issues += DeckIssue(IssueLevel.ERROR, it.message, it.cards) }
+        val unsupported = (main + side).distinctBy { it.lowercase(Locale.ROOT) }.filter { catalog.find(it) == null }
+        if (unsupported.isNotEmpty()) issues += DeckIssue(IssueLevel.ERROR,
+            "${unsupported.size} card${if (unsupported.size == 1) " isn't" else "s aren't"} in this build's card library, so Arcana can't play ${if (unsupported.size == 1) "it" else "them"}.", unsupported)
+        return issues
     }
 
     // ---- The game: you against one AI ----

@@ -138,4 +138,65 @@ sub("TableController.kt",
                         chimeraAiDeckIds.getOrNull(0), levels.firstOrNull() ?: com.arcanatable.engine.ai.AiDifficulty.DEFAULT, savedDecks)
                     else preparedSetup.copy(ai = chosen.first(), extraAis = chosen.drop(1))''')
 
-print(f"{NAME}: 60-card formats wired into Home, Play, deck lists, import and game start")
+# ---- The deck builder on a 60-card format (owner, Dec 19: "update the deck builder") ----
+# Checks: 60+ cards, copy limits across deck and sideboard, legality, sideboard of up to 15, no commander.
+sub("DeckBuilder.kt",
+    "fun validateCommanderDeck(deck: DeckDraft, catalog: SupportedCardCatalog): List<DeckIssue> {\n",
+    "fun validateCommanderDeck(deck: DeckDraft, catalog: SupportedCardCatalog): List<DeckIssue> {\n"
+    "    if (ChimeraFormats.on) return ChimeraFormats.validateDraft(deck, catalog) // Chimera: Home is on a 60-card format\n")
+# A deck saved in the builder keeps its labels and gains Home's format when it has no commander (a new deck had none).
+sub("DeckBuilderScreen.kt",
+    "deck.copy(tags = previous?.tags.orEmpty(),",
+    "deck.copy(tags = ChimeraFormats.tagsFor(deck.commander, previous?.tags.orEmpty()),")
+# Deck tiles and the editor's header count to 60 instead of 100.
+sub("DeckBuilderScreen.kt",
+    '.ifBlank { "No commander yet" }',
+    '.ifBlank { if (ChimeraFormats.on) ChimeraFormats.format else "No commander yet" }')
+sub("DeckBuilderScreen.kt",
+    '"${summary?.cards ?: "…"}/100"',
+    'if (ChimeraFormats.on) "${summary?.cards ?: "…"} cards" else "${summary?.cards ?: "…"}/100"')
+sub("DeckBuilderScreen.kt",
+    '" cards · no max" else "/100"}',
+    '" cards · no max" else if (ChimeraFormats.on) " cards · ${ChimeraFormats.format}" else "/100"}')
+# The library: no commander picking, and only cards legal in Home's format.
+sub("DeckBuilderScreen.kt",
+    "mutableStateOf(draft.commanders.isEmpty())",
+    "mutableStateOf(draft.commanders.isEmpty() && !ChimeraFormats.on)")
+sub("DeckBuilderScreen.kt",
+    '            StudioFilterChip("DeckBuilderScreen.FilterChip.6",',
+    '            if (!ChimeraFormats.on) StudioFilterChip("DeckBuilderScreen.FilterChip.6",')
+sub("DeckBuilderScreen.kt",
+    "            val cards = r.cards.distinctBy { it.name }.let { cs -> if (rulebreakFit) cs.filter { ChimeraRulebreaker.fits(rulebreak, it, identity) } else cs }",
+    "            val cards = r.cards.distinctBy { it.name }.let { cs -> if (rulebreakFit) cs.filter { ChimeraRulebreaker.fits(rulebreak, it, identity) } else cs }\n"
+    "                .filter { ChimeraFormats.allows(it.name) } // Chimera: on a 60-card format, only cards legal in it")
+sub("DeckBuilderScreen.kt",
+    "canCommand = CardLibrary.isCommanderEligible(card),",
+    "canCommand = CardLibrary.isCommanderEligible(card) && !ChimeraFormats.on,")
+# The deck pane's headings.
+sub("DeckBuilderScreen.kt",
+    '"COMMANDER", color = CounterGold',
+    'if (ChimeraFormats.on) "${ChimeraFormats.format.uppercase()} · 60+ CARDS · UP TO 4 OF A CARD" else "COMMANDER", color = CounterGold')
+sub("DeckBuilderScreen.kt",
+    'if (draft.commanders.isEmpty()) StudioText("DeckBuilderScreen.Text.94"',
+    'if (draft.commanders.isEmpty() && !ChimeraFormats.on) StudioText("DeckBuilderScreen.Text.94"')
+sub("DeckBuilderScreen.kt",
+    '(not in the 100)", color',
+    '${if (ChimeraFormats.on) "(up to 15; best-of-1 plays the main deck)" else "(not in the 100)"}", color')
+sub("DeckBuilderScreen.kt",
+    "(considering; not in the 100)",
+    "(considering; ${if (ChimeraFormats.on) \"not in the deck\" else \"not in the 100\"})")
+# The deck list shows the current format's decks; edits keep the other formats' decks.
+sub("TableOverlays.kt",
+    """            decks = savedDecks,
+            loadCatalog = { loadSupportCatalog() },
+            onDecksChanged = { updated -> savedDecks = updated; saveSavedDecks(context, updated) },""",
+    """            decks = savedDecks.filter(ChimeraFormats::inFormat),
+            loadCatalog = { loadSupportCatalog() },
+            onDecksChanged = { updated ->
+                // Chimera (owner, Dec 19): the list shows Home's format; decks of other formats are kept as they were
+                val names = updated.map { it.name.lowercase() }.toSet()
+                val merged = updated + savedDecks.filter { !ChimeraFormats.inFormat(it) && it.name.lowercase() !in names }
+                savedDecks = merged; saveSavedDecks(context, merged)
+            },""")
+
+print(f"{NAME}: 60-card formats wired into Home, Play, deck lists, import, the deck builder and game start")

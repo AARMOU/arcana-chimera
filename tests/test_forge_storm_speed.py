@@ -345,7 +345,19 @@ def test_sixty_card_formats_are_built_in():
     kt = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraFormats.kt").read_text()
     host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
     assert 'RANDOM_DECK_PREFIX = "@random:"' in kt and 'RANDOM_DECK_PREFIX = "@random:"' in host
-    for f in ("Standard", "Pioneer", "Modern", "Legacy", "Vintage", "Pauper"):
+    for f in ("Standard", "Pioneer", "Historic", "Modern", "Legacy", "Vintage", "Pauper"):
         assert f'"{f}"' in kt and f'"{f}"' in host
     export = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ForgeCatalogExport.java").read_text()
     assert "formats-legal.tsv" in export and "argentum/formats-legal.tsv" in kt and "vintage-restricted" in kt
+
+
+def test_deck_builder_follows_the_format():
+    # Owner, Dec 19: "update the deck builder": 60-card checks, legal cards only, format kept when saving
+    patch = (ROOT / "scripts/patch_sixty_card_formats.py").read_text()
+    assert "ChimeraFormats.validateDraft(deck, catalog)" in patch
+    assert "ChimeraFormats.allows(it.name)" in patch
+    assert "ChimeraFormats.tagsFor(deck.commander, previous?.tags.orEmpty())" in patch
+    kt = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraFormats.kt").read_text()
+    assert "A sideboard has at most 15 cards" in kt and "fun validateDraft" in kt
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text()
+    assert 'java.util.List.of("Standard"' not in host  # minSdk 26

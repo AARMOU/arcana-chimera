@@ -624,11 +624,11 @@ public final class ArcanaForgeHost {
     public static final String RANDOM_STANDARD_DECK = "@random:Standard";
     /**
      * Owner, Dec 19 ("may as well incorporate the rest of the formats"): "@random:" + a 60-card format's name (Standard,
-     * Pioneer, Modern, Legacy, Vintage, Pauper): Forge builds a random legal deck of that format for the seat.
+     * Pioneer, Historic, Modern, Legacy, Vintage, Pauper): Forge builds a random legal deck of that format for the seat.
      */
     public static final String RANDOM_DECK_PREFIX = "@random:";
     public static final java.util.List<String> SIXTY_CARD_FORMATS =
-            java.util.List.of("Standard", "Pioneer", "Modern", "Legacy", "Vintage", "Pauper");
+            java.util.Collections.unmodifiableList(java.util.Arrays.asList("Standard", "Pioneer", "Historic", "Modern", "Legacy", "Vintage", "Pauper"));
 
     /** The format a seat's random-deck marker asks for, or null when the seat brings its own deck. */
     static String randomDeckFormat(List<String> deck) {

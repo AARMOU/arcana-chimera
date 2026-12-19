@@ -192,7 +192,7 @@ python3 "$ROOT/scripts/patch_card_marks.py" "$APP" # owner, Dec 5: counters, att
 python3 "$ROOT/scripts/patch_rulebreaker.py" "$APP" # owner, Dec 5: Rulebreaker in deck rules and checks
 python3 "$ROOT/scripts/patch_pass_new_game.py" "$APP" # owner, Dec 7: Pass to my turn never carries into the next game
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraFormats.kt" "$APP/src/main/java/com/arcanatable/"
-python3 "$ROOT/scripts/patch_sixty_card_formats.py" "$APP" # owner, Dec 19: Standard, Pioneer, Modern, Legacy, Vintage, Pauper; best-of-1 vs the AI
+python3 "$ROOT/scripts/patch_sixty_card_formats.py" "$APP" # owner, Dec 19: Standard, Pioneer, Historic, Modern, Legacy, Vintage, Pauper; best-of-1 vs the AI; deck builder
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

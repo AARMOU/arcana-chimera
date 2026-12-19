@@ -86,12 +86,12 @@ public final class ForgeCatalogExport {
         }
         // Owner, Dec 19 (60-card formats): which formats each card is legal in by Forge's own rules (sets, bans,
         // rarities), for the app's deck checks (ChimeraFormats). formats-legal.tsv: name, format letters
-        // (S Standard, P Pioneer, M Modern, L Legacy, V Vintage, U Pauper), copy limit (4, 1 when restricted in
+        // (S Standard, P Pioneer, H Historic, M Modern, L Legacy, V Vintage, U Pauper), copy limit (4, 1 when restricted in
         // Vintage, "any" or a number when the card says so). Basic lands are left out (always legal, any number).
         // Both the full name and the front face of a two-faced card are listed.
         int standardLegal = 0;
         try {
-            String[][] formats = {{"S", "Standard"}, {"P", "Pioneer"}, {"M", "Modern"}, {"L", "Legacy"}, {"V", "Vintage"}, {"U", "Pauper"}};
+            String[][] formats = {{"S", "Standard"}, {"P", "Pioneer"}, {"H", "Historic"}, {"M", "Modern"}, {"L", "Legacy"}, {"V", "Vintage"}, {"U", "Pauper"}};
             java.util.List<Predicate<PaperCard>> rules = new java.util.ArrayList<>();
             for (String[] f : formats) rules.add(FModel.getFormats().get(f[1]).getFilterRules());
             java.util.Set<String> restricted = new HashSet<>(FModel.getFormats().get("Vintage").getRestrictedCards());
