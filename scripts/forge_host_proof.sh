@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds pinned Forge plus Chimera's forge-host and runs the milestone 1 proof (Forge behind Argentum's messages).
 set -euo pipefail
-FORGE_SHA="${FORGE_SHA:-583714b8bfbd9cb04f8bc39ad95861190caf7691}"
+FORGE_SHA="${FORGE_SHA:-d5ae75d13e3d9611fbb1400476b5732e0b16f349}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FORGE="${FORGE_DIR:-$ROOT/third_party/forge}"
 if [ ! -d "$FORGE/.git" ]; then
@@ -28,6 +28,7 @@ python3 "$(dirname "$0")/patch_forge_static_passes.py" "$FORGE"   # Dec 14: fewe
 python3 "$(dirname "$0")/patch_forge_memory_release.py" "$FORGE"   # Dec 14: give back memory the game no longer needs (same game)
 python3 "$(dirname "$0")/patch_forge_part_prompts.py" "$FORGE"   # Dec 14: questions say which part of a spell they are for
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks (owner, Dec 14: merged into main)
+python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: Forge upgrade, upstream calls newer than minSdk 26
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"

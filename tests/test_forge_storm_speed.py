@@ -216,8 +216,10 @@ def test_spells_stack_options_skip_the_whole_board_passes_only_when_no_stack_sta
         s = (ROOT / script).read_text()
         assert s.index("patch_forge_ai_eval_wait.py") < s.index("patch_forge_stack_statics_speed.py") < s.index("mvn -B -q"), script
     patch = (ROOT / "scripts/patch_forge_stack_statics_speed.py").read_text()
-    assert "chimeraStackStaticsReach" in patch and "chimeraCheckStackSkip" in patch
-    assert "layer.compareTo(StaticAbilityLayer.ABILITIES) < 0" in patch
+    # Forge upgrade (Dec 19): Forge's own check (#12520) decides the skip; Chimera keeps counting it and comparing it
+    # against the full passes under -Dchimera.checkStatics=true
+    assert "hasStaticAbilityAffectingCard" in patch and "chimeraCheckStackSkip" in patch
+    assert "CHIMERA_STACK_SKIPS.incrementAndGet()" in patch and "chimeraStackStaticsReach" not in patch
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "-Dchimera.checkStatics=true" in proof.split("StackStaticsAudit")[0].rsplit("timeout", 1)[1]
     audit = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/StackStaticsAudit.java").read_text()
@@ -271,7 +273,10 @@ def test_named_statics_no_longer_force_the_ai_passes():
         s = (ROOT / script).read_text()
         assert s.index("patch_forge_storm_guard_memory.py") < s.index("patch_forge_stack_statics_named.py") < s.index("mvn -B -q"), script
     patch = (ROOT / "scripts/patch_forge_stack_statics_named.py").read_text()
-    assert "chimeraDefinedReaches" in patch and '"Self", "Enchanted", "Equipped", "AttachedBy Self"' in patch
+    # Forge upgrade (Dec 19): superseded by Forge #12520, which asks what each static affects; the script changes nothing
+    assert "PATCHES = [\n]" in patch and "#12520" in patch
+    stack = (ROOT / "scripts/patch_forge_stack_statics_speed.py").read_text()
+    assert "hasStaticAbilityAffectingCard" in stack
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "StackStaticsAudit" in proof and "TokenPictureAudit" in proof
 
@@ -304,3 +309,20 @@ def test_waiting_notes_are_short_and_a_lost_question_is_sent_again():
     assert '"WIFI_NOTE"' in host.split("private void diag(")[1].split("\n    }\n")[0]
     proof = (ROOT / "scripts/forge_host_proof.sh").read_text()
     assert "-Dchimera.test.dropQuestion=2" in proof
+
+
+def test_forge_upgrade_keeps_android_8_and_token_stacks():
+    # Owner, Dec 19 ("I want the fixes and patches now"): Forge moved past 2.0.16
+    for script in ("scripts/build_arcana_forge_apk.sh", "scripts/forge_host_proof.sh"):
+        s = (ROOT / script).read_text()
+        assert "d5ae75d13e3d9611fbb1400476b5732e0b16f349" in s, script
+        assert s.index("patch_forge_token_stacks.py") < s.index("patch_forge_min_api_upstream.py") < s.index("mvn -B -q"), script
+    api = (ROOT / "scripts/patch_forge_min_api_upstream.py").read_text()
+    assert "CardEdition.java" in api and "SetExclusions.java" in api and "ForgePreferences.java" in api
+    # Forge's new static pre-check scans the board for abilities: token stacks must stay leaders there, or every spell
+    # and every token entering would turn each stack back into cards
+    stacks = (ROOT / "scripts/patch_forge_token_stacks.py").read_text()
+    assert "ChimeraStacks.leadersOnly(() -> game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES))" in stacks
+    # the merged replacement survey keeps Forge's per-layer reuse and Chimera's early exit for other events
+    storm = (ROOT / "scripts/patch_forge_storm_speed.py").read_text()
+    assert "life gain, damage and draw storms" in storm

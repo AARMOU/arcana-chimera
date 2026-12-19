@@ -3,7 +3,7 @@
 # Arcana source is staged read-only from a pinned public commit into ignored third_party/; nothing is pushed to Arcana.
 set -euo pipefail
 ARCANA_SHA="${ARCANA_SHA:-f6a149cb202587e5aa8128191beb630a7d94935d}"
-FORGE_SHA="${FORGE_SHA:-583714b8bfbd9cb04f8bc39ad95861190caf7691}"
+FORGE_SHA="${FORGE_SHA:-d5ae75d13e3d9611fbb1400476b5732e0b16f349}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Verify host-survival patch invariants before downloading and compiling Forge.
 python3 -m unittest discover -s "$ROOT/tests" -p "test_chimera_host_survival.py" -v
@@ -51,6 +51,7 @@ python3 "$(dirname "$0")/patch_forge_static_passes.py" "$FORGE"   # Dec 14: fewe
 python3 "$(dirname "$0")/patch_forge_memory_release.py" "$FORGE"   # Dec 14: give back memory the game no longer needs (same game)
 python3 "$(dirname "$0")/patch_forge_part_prompts.py" "$FORGE"   # Dec 14: questions say which part of a spell they are for
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks (owner, Dec 14: merged into main)
+python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: Forge upgrade, upstream calls newer than minSdk 26
 python3 "$(dirname "$0")/check_min_api.py" --forge-diff "$FORGE" "$FORGE_SHA"   # owner, Dec 15: Chimera's Forge code must run on minSdk 26 too
 
 echo "== Forge libraries"

@@ -19,7 +19,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ARCANA = "f6a149cb202587e5aa8128191beb630a7d94935d"
-DEFAULT_FORGE = "583714b8bfbd9cb04f8bc39ad95861190caf7691"
+DEFAULT_FORGE = "d5ae75d13e3d9611fbb1400476b5732e0b16f349"
 
 
 def git(path: Path, *arguments: str) -> str:
