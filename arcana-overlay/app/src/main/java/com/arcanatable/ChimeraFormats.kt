@@ -240,26 +240,74 @@ internal object ChimeraFormats {
         return best?.key?.let { checkName(it) }
     }
 
-    // ---- The game: you against one AI ----
+    // ---- Games: you against one to three AIs, and multiplayer rooms (owner, Dec 20: "all the newly added formats
+    // available in multiplayer") ----
+
+    /** The cards of a saved deck of [format] (at least 60), or null when it isn't one. */
+    private fun cardsOf(deck: SavedDeck?, format: String): List<String>? =
+        deck?.takeIf { formatOf(it) == format }?.let { d -> parseDeckList(d.text).flatMap { e -> List(e.count) { e.name } } }?.takeIf { it.size >= 60 }
 
     /**
-     * Your deck against one AI in the current format. The AI plays the deck of that format picked for it on the Play
-     * screen, or else a random legal deck of the format that Forge builds when the game starts.
+     * An AI seat of [format]: the saved deck picked for it ("saved:<name>"), shown as "AI · <deck name>", or else a
+     * random legal deck of the format that Forge builds when the game starts (ArcanaForgeHost, "@random:<format>").
      */
+    fun aiSeat(format: String, deckId: String?, difficulty: AiDifficulty, savedDecks: List<SavedDeck>): LocalSeat {
+        val deck = deckId?.takeIf { it.startsWith("saved:") }?.removePrefix("saved:")?.let { n -> savedDecks.firstOrNull { it.name == n } }
+        val cards = cardsOf(deck, format)
+        return if (deck != null && cards != null) LocalSeat("AI · ${deck.name}", cards, null, difficulty)
+        else LocalSeat("AI", listOf(RANDOM_DECK_PREFIX + format), null, difficulty)
+    }
+
+    /** Your deck against [aiCount] AIs (1–3) in the current format, each with the deck picked for its seat on Play. */
     fun offlineSetup(
         base: OfflineSetup,
         playerName: String,
         yourCards: List<String>,
-        aiDeckId: String?,
-        difficulty: AiDifficulty,
+        aiDeckIds: List<String?>,
+        difficulties: List<AiDifficulty>,
         savedDecks: List<SavedDeck>,
+        aiCount: Int,
     ): OfflineSetup {
-        val chosen = aiDeckId?.takeIf { it.startsWith("saved:") }?.removePrefix("saved:")
-            ?.let { name -> savedDecks.firstOrNull { it.name == name && formatOf(it) == format } }
-        val aiCards = chosen?.let { deck -> parseDeckList(deck.text).flatMap { e -> List(e.count) { e.name } } }
-            ?.takeIf { it.size >= 60 } ?: listOf(RANDOM_DECK_PREFIX + format)
-        val ai = LocalSeat("AI", aiCards, null, difficulty)
-        return OfflineSetup(LocalSeat(playerName, yourCards, null), ai, emptyList(),
-            chosen?.name ?: "a random $format deck", emptyList())
+        val ais = (0 until aiCount.coerceIn(1, 3)).map { i ->
+            aiSeat(format, aiDeckIds.getOrNull(i), difficulties.getOrElse(i) { AiDifficulty.DEFAULT }, savedDecks)
+        }
+        val first = ais.first()
+        return OfflineSetup(LocalSeat(playerName, yourCards, null), first, emptyList(),
+            if (first.name.startsWith("AI · ")) first.name.removePrefix("AI · ") else "a random $format deck", ais.drop(1))
+    }
+
+    /** Room AI seats before the host picks decks: a random deck of the room's format each. */
+    fun roomAis(format: String): List<LocalSeat> = List(3) { LocalSeat("AI", listOf(RANDOM_DECK_PREFIX + format), null) }
+
+    /** What the room lobby offers for an AI seat's deck in a room of [format]. */
+    fun roomAiDecks(format: String, savedDecks: List<SavedDeck>): List<Pair<String, String>> =
+        listOf("random" to "Random $format deck") + savedDecks.filter { formatOf(it) == format }.map { "saved:${it.name}" to it.name }
+
+    /** A room AI seat for [deckId] ("random" or "saved:<name>"); an error with the reason when the deck can't be used. */
+    fun roomAiSeat(format: String, deckId: String, savedDecks: List<SavedDeck>, open: (String) -> InputStream? = assetOpener): LocalSeat {
+        if (deckId == "random") return LocalSeat("AI", listOf(RANDOM_DECK_PREFIX + format), null)
+        val seat = aiSeat(format, deckId, AiDifficulty.DEFAULT, savedDecks)
+        if (seat.name == "AI") error("that isn't a $format deck.")
+        problems(format, seat.deck, open).takeIf { it.isNotEmpty() }?.let { error(it.joinToString(" ")) }
+        return seat
+    }
+
+    /** A deck link imported for a room AI seat of [format]: (main deck cards) → the seat, or an error with the reason. */
+    fun linkedAiSeat(format: String, cards: List<String>, title: String, open: (String) -> InputStream? = assetOpener): LocalSeat {
+        if (cards.size < 60) error("a $format deck needs at least 60 cards; found ${cards.size}.")
+        problems(format, cards, open).takeIf { it.isNotEmpty() }?.let { error(it.joinToString(" ")) }
+        return LocalSeat("AI · $title", cards, null)
+    }
+
+    /**
+     * Why your deck can't open or join a room of [roomFormat], or null when it can. A room plays one format, fixed when
+     * it opens: Commander decks in a Commander room, legal decks of that format in a 60-card room.
+     */
+    fun deckProblem(roomFormat: String, cards: List<String>, commander: String?, open: (String) -> InputStream? = assetOpener): String? {
+        if (roomFormat == COMMANDER)
+            return if (commander.isNullOrBlank()) "This room plays Commander. On Home, switch the format to Commander and choose a Commander deck." else null
+        if (!commander.isNullOrBlank() || cards.size < 60)
+            return "This room plays $roomFormat. On Home, switch the format to $roomFormat and choose a $roomFormat deck."
+        return problems(roomFormat, cards, open).takeIf { it.isNotEmpty() }?.let { "Your deck can't be played in $roomFormat: ${it.joinToString(" ")}" }
     }
 }

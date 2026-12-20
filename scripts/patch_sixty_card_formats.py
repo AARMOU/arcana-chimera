@@ -8,8 +8,9 @@ Wires ChimeraFormats.kt (overlay) into Arcana:
 - Deck lists (Home's deck picker and the AI deck chips) show only the current format's decks; a 60-card deck is a
   saved deck labelled with its format. Precons are Commander decks and stay on Commander.
 - Import and the deck builder label a deck without a commander with Home's 60-card format.
-- Play on a 60-card format: you against one AI, offline. The AI plays your chosen deck of that format or a random legal
-  one that Forge builds when the game starts ("@random:<format>", ArcanaForgeHost). Multiplayer stays Commander for now.
+- Play on a 60-card format: you against one to three AIs, offline. The AI plays your chosen deck of that format or a random legal
+  one that Forge builds when the game starts ("@random:<format>", ArcanaForgeHost). Up to three AIs (Dec 20); rooms with
+  friends: patch_multiplayer_formats.py.
 - Before the game starts, the deck is checked: at least 60 cards, copy limits (4; 1 for Vintage's restricted cards;
   basics and "any number" cards aside), every card legal in the format (assets/argentum/formats-legal.tsv, written by
   ForgeCatalogExport from Forge's own format rules).
@@ -66,27 +67,11 @@ sub("HomeScreen.kt",
 
 # ---- Play screen on a 60-card format: you against one AI, offline ----
 sub("HomeScreen.kt",
-    '''                    if (ReleaseFeatures.multiplayerPreviewEnabled) {
-                        DeckChip("3 players", aiCount == 2) { onAiCount(2) }''',
-    '''                    if (ReleaseFeatures.multiplayerPreviewEnabled && !ChimeraFormats.on) { // 60-card formats: 1 against 1
-                        DeckChip("3 players", aiCount == 2) { onAiCount(2) }''')
-sub("HomeScreen.kt",
-    "                for (aiSeat in 0 until aiCount.coerceIn(1, 3)) {",
-    "                for (aiSeat in 0 until (if (ChimeraFormats.on) 1 else aiCount.coerceIn(1, 3))) {")
-sub("HomeScreen.kt",
     '                        DeckChip("Random", selected == null) { onAiDeckForSeat(aiSeat, null) }',
     '                        DeckChip(if (ChimeraFormats.on) "Random ${ChimeraFormats.format} deck" else "Random", selected == null) { onAiDeckForSeat(aiSeat, null) }')
-sub("HomeScreen.kt",
-    '''                for (seat in 0 until aiCount.coerceIn(1, 3)) {
-                    AiDifficultySlider(''',
-    '''                for (seat in 0 until (if (ChimeraFormats.on) 1 else aiCount.coerceIn(1, 3))) {
-                    AiDifficultySlider(''')
-sub("HomeScreen.kt",
-    '            PlayOption("Multiplayer", ',
-    '            if (!ChimeraFormats.on) PlayOption("Multiplayer", ')
-sub("HomeScreen.kt",
-    'friendMode == 7 -> "JOIN ONLINE LOBBY"; aiCount > 1 ->',
-    'friendMode == 7 -> "JOIN ONLINE LOBBY"; aiCount > 1 && !ChimeraFormats.on ->')
+sub("HomeScreen.kt", # owner, Dec 20: multiplayer on every format; the room plays Home's format
+    '            PlayOption("Multiplayer", "Host or join 2–4 player Commander over the internet or Wi-Fi.",',
+    '            PlayOption("Multiplayer", "Host or join 2–4 player ${ChimeraFormats.format} over the internet or Wi-Fi.",')
 
 # ---- Deck lists follow the format; a switch brings back that format's last deck ----
 sub("TableOverlays.kt",
@@ -146,7 +131,7 @@ sub("TableController.kt",
 sub("TableController.kt",
     "                val setup = preparedSetup.copy(ai = chosen.first(), extraAis = chosen.drop(1))",
     '''                val setup = if (ChimeraFormats.on) ChimeraFormats.offlineSetup(preparedSetup, lobbyPlayerName.ifBlank { "You" }, names,
-                        chimeraAiDeckIds.getOrNull(0), levels.firstOrNull() ?: com.arcanatable.engine.ai.AiDifficulty.DEFAULT, savedDecks)
+                        chimeraAiDeckIds, levels, savedDecks, offlineAiCount) // owner, Dec 20: one to three AIs
                     else preparedSetup.copy(ai = chosen.first(), extraAis = chosen.drop(1))''')
 
 # ---- The deck builder on a 60-card format (owner, Dec 19: "update the deck builder") ----

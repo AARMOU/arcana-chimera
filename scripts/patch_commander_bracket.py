@@ -69,7 +69,7 @@ sub("ArgentumWaitingLobby.kt",
     '''                    .put("commander", if (kind == "waiting") JSONObject.NULL else seat.commander ?: JSONObject.NULL))''',
     '''                    .put("commander", if (kind == "waiting") JSONObject.NULL else seat.commander ?: JSONObject.NULL)
                     // owner, Dec 19: power level per seat; 0 = unknown (open seat, or an engine without the lists)
-                    .put("bracket", if (kind == "waiting") 0 else runCatching {
+                    .put("bracket", if (kind == "waiting" || seat.commander == null) 0 else runCatching {
                         com.arcanatable.ChimeraBracket.of(seat.deck + listOfNotNull(seat.commander))?.bracket ?: 0
                     }.getOrDefault(0)))''')
 

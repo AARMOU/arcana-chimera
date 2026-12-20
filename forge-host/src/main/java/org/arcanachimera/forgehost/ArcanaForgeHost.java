@@ -441,11 +441,17 @@ public final class ArcanaForgeHost {
                 String randomFormat = randomDeckFormat(x.deck());
                 if (randomFormat != null) generated.put(i, formatAiDeck(randomFormat, new java.util.Random()));
             }
-            boolean commander = true;
+            int withCommander = 0;
             for (int i = 0; i < pendingSeats.size(); i++) {
                 Seat x = guestSeats.getOrDefault(seatId(i), pendingSeats.get(i));
-                if (x.commander() == null || x.commander().isEmpty()) commander = false;
+                if (x.commander() != null && !x.commander().isEmpty()) withCommander++;
             }
+            boolean commander = withCommander == pendingSeats.size();
+            // Owner, Dec 20 (every format in multiplayer): one table, one format. A Commander deck among 60-card decks
+            // would quietly play without Commander rules, so refuse it (the app checks each deck against the room first).
+            if (withCommander > 0 && !commander)
+                throw new IllegalStateException("every player needs a deck of the same format (" + withCommander + " of "
+                        + pendingSeats.size() + " brought a Commander deck)");
             // Owner, Nov 23: "it just says AI Player and it's hard to tell who is who when attacking": every player is
             // shown by their commander, e.g. "AI · Ghalta"; a person keeps a name they set themselves.
             List<String> shown = new ArrayList<>();

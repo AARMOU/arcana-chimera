@@ -197,6 +197,7 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraBracket.kt" "$
 python3 "$ROOT/scripts/patch_commander_bracket.py" "$APP" # owner, Dec 19: Commander bracket in the deck builder and room seats
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraJudge.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_rules_judge.py" "$APP" # owner, Dec 19: rules judge (why a card left play) in the game log
+python3 "$ROOT/scripts/patch_multiplayer_formats.py" "$APP" # owner, Dec 20: every format in multiplayer rooms
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
