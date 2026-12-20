@@ -94,7 +94,9 @@ sub("TableOverlays.kt",
     '''            ChimeraFormats.load(context)
             androidx.compose.runtime.LaunchedEffect(ChimeraFormats.switches) {
                 // Chimera (owner, Dec 19): Home's format switch puts that format's last deck back
-                if (ChimeraFormats.switches > 0) { val id = ChimeraFormats.deckAfterSwitch; activeDeckId = id; saveActiveDeck(context, id) }
+                // Owner, Dec 20 ("doesn't keep the last deck used after a game"): once per switch, not every time Home comes back
+                val (fresh, id) = ChimeraFormats.takeSwitch()
+                if (fresh) { activeDeckId = id; saveActiveDeck(context, id) }
             }
             val deckChoices = remember(savedDecks, premadeDecks, preconDecks, ChimeraFormats.on) {''')
 sub("TableOverlays.kt",

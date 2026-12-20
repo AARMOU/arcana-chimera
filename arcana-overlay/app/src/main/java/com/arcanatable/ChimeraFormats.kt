@@ -48,6 +48,16 @@ internal object ChimeraFormats {
     var deckAfterSwitch: String? = null
         private set
 
+    private var appliedSwitches = 0
+
+    /**
+     * For Home: (true, that format's last deck) the first time after a switch, then (false, null). Owner, Dec 20: Home's
+     * effect re-ran whenever Home came back (after every game) and put back the deck from the moment of the switch,
+     * often none, so the deck you'd picked since was lost.
+     */
+    fun takeSwitch(): Pair<Boolean, String?> =
+        if (appliedSwitches < switches) { appliedSwitches = switches; true to deckAfterSwitch } else false to null
+
     private var loaded = false
     private var appContext: Context? = null
 
