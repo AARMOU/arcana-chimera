@@ -1930,6 +1930,7 @@ public final class ArcanaForgeHost {
                     add(forge.game.GameLogEntryType.ZONE_CHANGE, controller + " created " + token, false, fid);
                     return;
                 }
+                if ((from == ZoneType.Battlefield && to != ZoneType.Stack && to != ZoneType.None) || to == ZoneType.Command) why(c, from, to);
                 if (from == ZoneType.None || from == ZoneType.Stack || to == ZoneType.Stack) return; // casts and resolutions: the cast line
                 if (from == ZoneType.Battlefield && (to == ZoneType.Graveyard || to == ZoneType.Exile)) return; // Forge logs these
                 if (from == ZoneType.Library && to != ZoneType.Battlefield && to != ZoneType.Exile) return; // draws, tutors, mills (Forge logs mills)
@@ -1949,6 +1950,104 @@ public final class ArcanaForgeHost {
                 };
                 if (text != null) add(forge.game.GameLogEntryType.ZONE_CHANGE, text, false, fid);
             } catch (RuntimeException ignored) { }
+        }
+
+        // ---- Owner, Dec 19 (rules judge): why a card left the battlefield, worked out while Forge moves it ----
+        // Each reason goes into the details of the log line it belongs to, as "⚖ <sentence> ⟦<rule>|<topic>⟧"; the app shows
+        // it with the rulebook's text for that rule (ChimeraJudge). Only public information: what left play, and why.
+        private final java.util.ArrayList<Object[]> whys = new ArrayList<>(); // {Integer log position, String line}
+
+        static java.util.List<Object[]> whys(Game game) {
+            java.lang.ref.WeakReference<ChimeraLog> ref = WRITERS.get(game);
+            ChimeraLog log = ref == null ? null : ref.get();
+            if (log == null) return java.util.Collections.emptyList();
+            synchronized (log.whys) { return new ArrayList<>(log.whys); }
+        }
+
+        private void why(forge.game.card.CardView c, ZoneType from, ZoneType to) {
+            try {
+                String line = reason(c, from, to);
+                if (line == null) return;
+                int at = game.getGameLog().size();
+                synchronized (whys) {
+                    whys.add(new Object[] { at, line });
+                    if (whys.size() > 3000) whys.subList(0, 1000).clear();
+                }
+            } catch (RuntimeException ignored) { }
+        }
+
+        private static String judge(String text, String rule, String topic) { return "⚖ " + text + " ⟦" + rule + "|" + topic + "⟧"; }
+
+        private String reason(forge.game.card.CardView c, ZoneType from, ZoneType to) {
+            String name = c.isFaceDown() ? "A face-down card" : c.getName();
+            java.util.Set<String> calls = new java.util.HashSet<>(); // "GameAction.destroy", "GameAction.checkStateEffects" ...
+            boolean costPaid = false; // inside one of Forge's cost parts (CostSacrifice, CostExile, CostReturn...)
+            for (StackTraceElement f : Thread.currentThread().getStackTrace()) {
+                String cls = f.getClassName();
+                if (!cls.startsWith("forge.game.")) continue;
+                if (cls.startsWith("forge.game.cost.Cost") && !cls.equals("forge.game.cost.CostAdjustment")) costPaid = true;
+                calls.add(cls.substring(cls.lastIndexOf('.') + 1) + "." + f.getMethodName());
+            }
+            String where = to == ZoneType.Graveyard ? "the graveyard" : zone(to);
+            if (to == ZoneType.Command) {
+                if (from != ZoneType.Graveyard && from != ZoneType.Exile && from != ZoneType.Battlefield) return null;
+                return judge(name + " went to the command zone. When a commander is put into a graveyard or exile, its owner may move it to the command zone; " +
+                        "it costs {2} more for each time it was cast from there before.", "903.9a", "commander");
+            }
+            if (calls.contains("GameAction.checkStateEffects") && !game.getStack().isResolving()) {
+                Card lki = null;
+                for (Card x : game.getLastStateBattlefield()) if (x.getId() == c.getId()) { lki = x; break; }
+                if (lki == null) return judge(name + " was put into " + where + " by a state-based action: the game checks these each time a player would get priority.", "704.3", "state-based actions");
+                if (lki.isCreature() && lki.getNetToughness() <= 0)
+                    return judge(name + " had toughness " + lki.getNetToughness() + ". A creature with toughness 0 or less is put into its owner's graveyard " +
+                            "as a state-based action. It isn't destroyed, so indestructible and regeneration don't save it.", "704.5f", "toughness");
+                if (lki.isPlaneswalker() && lki.getCounters(forge.game.card.CounterEnumType.LOYALTY) <= 0)
+                    return judge(name + " had no loyalty counters left. A planeswalker with 0 loyalty is put into its owner's graveyard as a state-based action.", "704.5i", "loyalty");
+                if (lki.isAura() && !lki.isEnchanting())
+                    return judge(name + " is an Aura that was no longer attached to something it could enchant, so it was put into its owner's graveyard " +
+                            "as a state-based action.", "704.5m", "aura");
+                if (lki.getType().isLegendary()) {
+                    for (Card other : game.getLastStateBattlefield())
+                        if (other.getId() != lki.getId() && other.getController() == lki.getController() && other.getType().isLegendary() && other.getName().equals(lki.getName()))
+                            return judge(name + " is legendary and " + name(lki.getController()) + " controlled another with the same name. They kept one and " +
+                                    "put the rest into the graveyard (the \"legend rule\"). This isn't destroying or sacrificing.", "704.5j", "legend rule");
+                }
+                if (lki.isSaga())
+                    return judge(name + " reached its final chapter and that ability left the stack, so it was sacrificed as a state-based action.", "714.4", "saga");
+                if (lki.isBattle())
+                    return judge(name + " had no defense counters left, so it was put into its owner's graveyard as a state-based action.", "704.5v", "battle");
+                // Forge's last-known copy can predate this turn's damage; the card's view still holds it
+                int damage = Math.max(lki.getDamage(), c.getDamage());
+                if (lki.isCreature() && damage > 0 && damage >= lki.getNetToughness())
+                    return judge(name + " had " + damage + " damage marked on it and toughness " + lki.getNetToughness() + ": lethal damage, so it was " +
+                            "destroyed as a state-based action. Damage stays marked until the cleanup step.", "704.5g", "lethal damage");
+                if (lki.isCreature() && (damage > 0 || calls.contains("GameAction.destroy")))
+                    return judge(name + " was dealt damage by a source with deathtouch. Any amount of damage from deathtouch is enough, so it was destroyed " +
+                            "as a state-based action.", "704.5h", "deathtouch");
+                return judge(name + " was put into " + where + " by a state-based action.", "704", "state-based actions");
+            }
+            // Forge's destroy() moves the card through sacrificeDestroy(), so "destroyed" is checked first
+            String verb = calls.contains("GameAction.destroy") ? "destroyed"
+                    : calls.contains("GameAction.sacrifice") || calls.contains("GameAction.sacrificeDestroy") ? "sacrificed"
+                    : to == ZoneType.Exile ? "exiled"
+                    : to == ZoneType.Hand ? "returned to its owner's hand"
+                    : to == ZoneType.Library ? "put into its owner's library"
+                    : "put into " + where;
+            String topic = verb.equals("sacrificed") ? "sacrifice" : verb.equals("destroyed") ? "destroy" : verb.equals("exiled") ? "exile" : "";
+            if (costPaid) {
+                return judge(name + " was " + verb + " to pay a cost. Costs are paid while a spell is cast or an ability is activated, " +
+                        "before anyone can respond, so it was gone even if the spell or ability was later countered.", "601.2h", topic.isEmpty() ? "cost" : topic);
+            }
+            if (game.getStack().isResolving()) {
+                SpellAbility sa = game.getStack().getResolvingAbility();
+                Card src = sa == null ? null : sa.getHostCard();
+                if (src != null) {
+                    String by = src.getId() == c.getId() || src.getName().equals(c.getName()) ? "its own " + (sa.isSpell() ? "spell" : "ability")
+                            : src.getName() + (sa.getActivatingPlayer() == null ? "" : " (" + name(sa.getActivatingPlayer()) + "'s " + (sa.isSpell() ? "spell" : sa.isTrigger() ? "triggered ability" : "ability") + ")");
+                    return judge(name + " was " + verb + " by " + by + " as it resolved.", "608.2", topic.isEmpty() ? "resolving" : topic);
+                }
+            }
+            return null; // anything else (combat steps, phases): Forge's own lines already say what happened
         }
 
         /** From the life ledger: every life change with its cause. Several viewers' ledgers see the same event; once. */
@@ -2785,6 +2884,8 @@ public final class ArcanaForgeHost {
             shown.add(e); at.add(k);
         }
         int from = Math.max(0, shown.size() - 200);
+        java.util.List<Object[]> whys = ChimeraLog.whys(game);
+        int w = 0;
         for (int i = from; i < shown.size(); i++) {
             forge.game.GameLogEntry e = shown.get(i);
             int extra = repeats.getOrDefault(e, 0);
@@ -2799,6 +2900,9 @@ public final class ArcanaForgeHost {
             // the next shown one (mana, phases, damage, zone moves...), at most 30 lines.
             int end = i + 1 < shown.size() ? at.get(i + 1) : all.size();
             JSONArray details = new JSONArray();
+            // Owner, Dec 19 (rules judge): the reasons for what happened in this line's stretch of the log, first
+            while (w < whys.size() && (Integer) whys.get(w)[0] < at.get(i)) w++;
+            for (int v = w; v < whys.size() && (Integer) whys.get(v)[0] < end && details.length() < 8; v++) details.put((String) whys.get(v)[1]);
             for (int k = at.get(i) + 1; k < end && details.length() < 30; k++) {
                 forge.game.GameLogEntry d = all.get(k);
                 if (d != null && d.message() != null && !d.message().trim().isEmpty()) details.put(cachedLog(d)[1]);

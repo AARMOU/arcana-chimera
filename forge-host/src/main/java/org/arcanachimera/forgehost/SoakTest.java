@@ -502,6 +502,8 @@ public final class SoakTest {
                         for (int i = 0; log != null && i < log.length(); i++) {
                             JSONObject l = log.getJSONObject(i);
                             System.out.println("LOG " + (l.has("isYours") ? (l.optBoolean("isYours") ? "[you] " : "[opp] ") : "      ") + l.optString("description"));
+                            JSONArray d = l.optJSONArray("details"); // owner, Dec 19 (rules judge): the reasons under this line
+                            for (int k = 0; d != null && k < d.length(); k++) if (d.optString(k).startsWith("⚖")) System.out.println("JUDGE   " + d.optString(k));
                         }
                     }
                     if (turn > turnLimit && me.equals(ArcanaForgeHost.HUMAN_ID)) {

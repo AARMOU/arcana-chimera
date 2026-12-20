@@ -437,6 +437,10 @@ public final class PromptScenarios {
                 if (first != null) {
                     List<String> bears = battlefield(state, ArcanaForgeHost.AI_ID, "Grizzly Bears");
                     if (bears.size() == 1 && bears.get(0).equals(first)) {
+                        // Owner, Dec 19 (rules judge): the log says why the second Bears died, lethal damage (704.5g)
+                        String why = judgeLine(state, "Grizzly Bears");
+                        if (why == null || !why.contains("704.5g") || !why.contains("2 damage"))
+                            return "FAIL: no lethal-damage reason for the dead Bears in the game log; judge lines: " + judgeLines(state);
                         // Forge's player messages (e.g. "this creature must be blocked") reach Arcana (phone, Nov 8 09:51)
                         String probe = "Forge message probe " + System.nanoTime();
                         s.host.guiForTest().message(probe);
@@ -516,6 +520,22 @@ public final class PromptScenarios {
     }
 
     // ------------------------------------------------------------------ E. the stack (audit, Nov 8)
+
+    /** Rules-judge lines ("⚖ ...") in the game log's details. */
+    static List<String> judgeLines(JSONObject state) {
+        List<String> out = new ArrayList<>();
+        JSONArray log = state.optJSONArray("gameLog");
+        for (int i = 0; log != null && i < log.length(); i++) {
+            JSONArray d = log.getJSONObject(i).optJSONArray("details");
+            for (int k = 0; d != null && k < d.length(); k++) if (d.optString(k).startsWith("⚖")) out.add(d.optString(k));
+        }
+        return out;
+    }
+
+    static String judgeLine(JSONObject state, String card) {
+        for (String l : judgeLines(state)) if (l.startsWith("⚖ " + card + " ")) return l;
+        return null;
+    }
 
     private static int life(JSONObject state, String id) {
         for (Object o : state.getJSONArray("players")) { JSONObject p = (JSONObject) o; if (p.optString("playerId").equals(id)) return p.optInt("life"); }
