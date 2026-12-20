@@ -74,6 +74,7 @@ internal object ChimeraCrashLog {
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_START_CRASH, true).commit()
             }
         }
+        runCatching {
             val at = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
             val trace = error?.let { Log.getStackTraceString(it).take(6_000) } ?: note.orEmpty()
             val entry = "$at · $where · ${memoryLine()}\n$trace"
