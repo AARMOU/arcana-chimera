@@ -191,4 +191,27 @@ sub("TableWifi.kt",
     '''            message = "Could not submit your Commander deck to the online host."''',
     '''            message = "Could not submit your deck to the online host."''')
 
+# ---- Owner, Dec 20 ("only the maximum allowed players per format"): Commander rooms 2–4, 60-card rooms 1 on 1 ----
+sub("TableWifi.kt",
+    "    val count = wifiMultiSeatCount.coerceIn(2, 4)",
+    "    val count = wifiMultiSeatCount.coerceIn(2, ChimeraFormats.maxPlayers())", count=2)
+sub("TableWifi.kt",
+    "                        (2..4).forEach { size ->",
+    "                        (2..ChimeraFormats.maxPlayers()).forEach { size ->")
+sub("TableWifi.kt",
+    "                    (1 until wifiMultiSeatCount).forEach { seat ->",
+    "                    (1 until wifiMultiSeatCount.coerceAtMost(ChimeraFormats.maxPlayers())).forEach { seat ->")
+sub("TableWifi.kt",
+    "                enabled = (1 until wifiMultiSeatCount).any(wifiMultiFriendSlots::contains),",
+    "                enabled = (1 until wifiMultiSeatCount.coerceAtMost(ChimeraFormats.maxPlayers())).any(wifiMultiFriendSlots::contains),")
+sub("TableWifi.kt",
+    '''if (wifiMultiOnline) "Host online Commander" else "Host Wi-Fi Commander"''',
+    '''(if (wifiMultiOnline) "Host online " else "Host Wi-Fi ") + ChimeraFormats.format''')
+sub("TableWifi.kt",
+    '''if (wifiMultiOnline) "Choose 2–4 seats.''',
+    '''if (ChimeraFormats.maxPlayers() == 2) "${ChimeraFormats.format} is played 1 on 1: you and one friend." else if (wifiMultiOnline) "Choose 2–4 seats.''')
+sub("ArgentumWaitingLobby.kt",
+    "        !started && newCount in 2..4 && aiOptions.size >= newCount - 1 &&",
+    "        !started && newCount in 2..ChimeraFormats.maxPlayers(format) && aiOptions.size >= newCount - 1 &&")
+
 print(f"{NAME}: ok")

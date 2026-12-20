@@ -37,6 +37,12 @@ internal object ChimeraFormats {
     var format: String by mutableStateOf(COMMANDER)
         private set
 
+    /**
+     * Owner, Dec 20 ("I only want the maximum allowed players per format"): the most players a game of [format] seats.
+     * Commander: 4 (Arcana's table). The 60-card formats are two-player formats: 1 on 1, against the AI or a friend.
+     */
+    fun maxPlayers(format: String = this.format): Int = if (format == COMMANDER) 4 else 2
+
     /** True while Home is on a 60-card format. */
     val on: Boolean get() = format != COMMANDER
 
@@ -258,7 +264,7 @@ internal object ChimeraFormats {
         else LocalSeat("AI", listOf(RANDOM_DECK_PREFIX + format), null, difficulty)
     }
 
-    /** Your deck against [aiCount] AIs (1–3) in the current format, each with the deck picked for its seat on Play. */
+    /** Your deck against [aiCount] AIs (at most [maxPlayers] - 1) in the current format, each with its seat's deck from Play. */
     fun offlineSetup(
         base: OfflineSetup,
         playerName: String,
@@ -268,7 +274,7 @@ internal object ChimeraFormats {
         savedDecks: List<SavedDeck>,
         aiCount: Int,
     ): OfflineSetup {
-        val ais = (0 until aiCount.coerceIn(1, 3)).map { i ->
+        val ais = (0 until aiCount.coerceIn(1, maxPlayers(format) - 1)).map { i ->
             aiSeat(format, aiDeckIds.getOrNull(i), difficulties.getOrElse(i) { AiDifficulty.DEFAULT }, savedDecks)
         }
         val first = ais.first()

@@ -66,12 +66,33 @@ sub("HomeScreen.kt",
     'deck?.name ?: if (ChimeraFormats.on) "Import a ${ChimeraFormats.format} deck to play" else "Import your deck to play"')
 
 # ---- Play screen on a 60-card format: you against one AI, offline ----
+# Owner, Dec 20 ("only the maximum allowed players per format"): Commander up to 4 players, 60-card formats 1 on 1
+sub("HomeScreen.kt",
+    '''                    DeckChip("2 · you vs AI", aiCount == 1) { onAiCount(1) }
+                    if (ReleaseFeatures.multiplayerPreviewEnabled) {
+                        DeckChip("3 players", aiCount == 2) { onAiCount(2) }
+                        DeckChip("4 players", aiCount == 3) { onAiCount(3) }''',
+    '''                    DeckChip("2 · you vs AI", aiCount == 1 || ChimeraFormats.maxPlayers() == 2) { onAiCount(1) }
+                    if (ReleaseFeatures.multiplayerPreviewEnabled && ChimeraFormats.maxPlayers() > 2) {
+                        DeckChip("3 players", aiCount == 2) { onAiCount(2) }
+                        DeckChip("4 players", aiCount == 3) { onAiCount(3) }''')
+sub("HomeScreen.kt",
+    "                for (aiSeat in 0 until aiCount.coerceIn(1, 3)) {",
+    "                for (aiSeat in 0 until aiCount.coerceIn(1, ChimeraFormats.maxPlayers() - 1)) {")
+sub("HomeScreen.kt",
+    '''                for (seat in 0 until aiCount.coerceIn(1, 3)) {
+                    AiDifficultySlider(''',
+    '''                for (seat in 0 until aiCount.coerceIn(1, ChimeraFormats.maxPlayers() - 1)) {
+                    AiDifficultySlider(''')
+sub("HomeScreen.kt",
+    'friendMode == 7 -> "JOIN ONLINE LOBBY"; aiCount > 1 ->',
+    'friendMode == 7 -> "JOIN ONLINE LOBBY"; aiCount > 1 && ChimeraFormats.maxPlayers() > 2 ->')
 sub("HomeScreen.kt",
     '                        DeckChip("Random", selected == null) { onAiDeckForSeat(aiSeat, null) }',
     '                        DeckChip(if (ChimeraFormats.on) "Random ${ChimeraFormats.format} deck" else "Random", selected == null) { onAiDeckForSeat(aiSeat, null) }')
 sub("HomeScreen.kt", # owner, Dec 20: multiplayer on every format; the room plays Home's format
     '            PlayOption("Multiplayer", "Host or join 2–4 player Commander over the internet or Wi-Fi.",',
-    '            PlayOption("Multiplayer", "Host or join 2–4 player ${ChimeraFormats.format} over the internet or Wi-Fi.",')
+    '            PlayOption("Multiplayer", if (ChimeraFormats.maxPlayers() == 2) "Play ${ChimeraFormats.format} 1 on 1 against a friend, over the internet or Wi-Fi." else "Host or join 2–4 player ${ChimeraFormats.format} over the internet or Wi-Fi.",')
 
 # ---- Deck lists follow the format; a switch brings back that format's last deck ----
 sub("TableOverlays.kt",

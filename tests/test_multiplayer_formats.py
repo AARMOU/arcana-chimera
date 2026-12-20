@@ -13,7 +13,7 @@ def test_build_runs_it_after_the_formats_patch():
     assert BUILD.index("patch_sixty_card_formats.py") < BUILD.index("patch_multiplayer_formats.py")
 
 
-def test_play_no_longer_limits_sixty_card_formats_to_one_ai():
+def test_multiplayer_option_and_ai_setup_follow_the_format():
     assert "60-card formats: 1 against 1" not in SIXTY
     assert "if (!ChimeraFormats.on) PlayOption(\"Multiplayer\"" not in SIXTY
     assert "chimeraAiDeckIds, levels, savedDecks, offlineAiCount" in SIXTY
@@ -34,3 +34,13 @@ def test_a_room_is_one_format():
 def test_no_bracket_for_sixty_card_seats():
     bracket = (ROOT / "scripts/patch_commander_bracket.py").read_text()
     assert 'if (kind == "waiting" || seat.commander == null) 0' in bracket
+
+
+def test_players_capped_per_format():
+    # Owner, Dec 20: "I only want the maximum allowed players per format": Commander 2-4, 60-card formats 1 on 1
+    assert "fun maxPlayers(format: String = this.format): Int = if (format == COMMANDER) 4 else 2" in KT
+    assert "aiCount.coerceIn(1, maxPlayers(format) - 1)" in KT
+    assert 'ChimeraFormats.maxPlayers() > 2) {\n                        DeckChip("3 players"' in SIXTY
+    assert "wifiMultiSeatCount.coerceIn(2, ChimeraFormats.maxPlayers())" in PATCH
+    assert "newCount in 2..ChimeraFormats.maxPlayers(format)" in PATCH
+    assert "60-card formats are played 1 on 1" in HOST

@@ -452,6 +452,9 @@ public final class ArcanaForgeHost {
             if (withCommander > 0 && !commander)
                 throw new IllegalStateException("every player needs a deck of the same format (" + withCommander + " of "
                         + pendingSeats.size() + " brought a Commander deck)");
+            // Owner, Dec 20 ("only the maximum allowed players per format"): the 60-card formats are two-player games
+            if (!commander && pendingSeats.size() > 2)
+                throw new IllegalStateException("60-card formats are played 1 on 1; this table has " + pendingSeats.size() + " players");
             // Owner, Nov 23: "it just says AI Player and it's hard to tell who is who when attacking": every player is
             // shown by their commander, e.g. "AI · Ghalta"; a person keeps a name they set themselves.
             List<String> shown = new ArrayList<>();
