@@ -38,10 +38,11 @@ internal object ChimeraFormats {
         private set
 
     /**
-     * Owner, Dec 20 ("I only want the maximum allowed players per format"): the most players a game of [format] seats.
-     * Commander: 4 (Arcana's table). The 60-card formats are two-player formats: 1 on 1, against the AI or a friend.
+     * Owner, Dec 20 ("I only want the maximum allowed players per format", then "Ffa sounds cool"): the most players a
+     * game of [format] seats. Commander: 4 (Arcana's table). The 60-card formats: 4 as casual Free-for-All (each player
+     * at 20 life, last one standing wins). Kept as one place to change if a format ever needs a different cap.
      */
-    fun maxPlayers(format: String = this.format): Int = if (format == COMMANDER) 4 else 2
+    fun maxPlayers(format: String = this.format): Int = 4
 
     /** True while Home is on a 60-card format. */
     val on: Boolean get() = format != COMMANDER

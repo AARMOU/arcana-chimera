@@ -209,7 +209,7 @@ sub("TableWifi.kt",
     '''(if (wifiMultiOnline) "Host online " else "Host Wi-Fi ") + ChimeraFormats.format''')
 sub("TableWifi.kt",
     '''if (wifiMultiOnline) "Choose 2–4 seats.''',
-    '''if (ChimeraFormats.maxPlayers() == 2) "${ChimeraFormats.format} is played 1 on 1: you and one friend." else if (wifiMultiOnline) "Choose 2–4 seats.''')
+    '''if (ChimeraFormats.on) "Choose 2–4 seats: 2 is 1 on 1, 3 or 4 is Free-for-All (20 life each, last one standing wins). " + (if (wifiMultiOnline) "Friends join with the room code." else "Friends must be on the same Wi-Fi.") else if (wifiMultiOnline) "Choose 2–4 seats.''')
 sub("ArgentumWaitingLobby.kt",
     "        !started && newCount in 2..4 && aiOptions.size >= newCount - 1 &&",
     "        !started && newCount in 2..ChimeraFormats.maxPlayers(format) && aiOptions.size >= newCount - 1 &&")

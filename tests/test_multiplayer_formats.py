@@ -36,11 +36,11 @@ def test_no_bracket_for_sixty_card_seats():
     assert 'if (kind == "waiting" || seat.commander == null) 0' in bracket
 
 
-def test_players_capped_per_format():
-    # Owner, Dec 20: "I only want the maximum allowed players per format": Commander 2-4, 60-card formats 1 on 1
-    assert "fun maxPlayers(format: String = this.format): Int = if (format == COMMANDER) 4 else 2" in KT
+def test_players_per_format():
+    # Owner, Dec 20: "only the maximum allowed players per format", then "Ffa sounds cool": every format up to 4
+    assert "fun maxPlayers(format: String = this.format): Int = 4" in KT
     assert "aiCount.coerceIn(1, maxPlayers(format) - 1)" in KT
-    assert 'ChimeraFormats.maxPlayers() > 2) {\n                        DeckChip("3 players"' in SIXTY
     assert "wifiMultiSeatCount.coerceIn(2, ChimeraFormats.maxPlayers())" in PATCH
     assert "newCount in 2..ChimeraFormats.maxPlayers(format)" in PATCH
-    assert "60-card formats are played 1 on 1" in HOST
+    assert "Free-for-All (20 life each, last one standing wins)" in PATCH
+    assert "tables seat at most 4 players" in HOST

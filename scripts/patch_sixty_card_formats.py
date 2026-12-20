@@ -92,7 +92,7 @@ sub("HomeScreen.kt",
     '                        DeckChip(if (ChimeraFormats.on) "Random ${ChimeraFormats.format} deck" else "Random", selected == null) { onAiDeckForSeat(aiSeat, null) }')
 sub("HomeScreen.kt", # owner, Dec 20: multiplayer on every format; the room plays Home's format
     '            PlayOption("Multiplayer", "Host or join 2–4 player Commander over the internet or Wi-Fi.",',
-    '            PlayOption("Multiplayer", if (ChimeraFormats.maxPlayers() == 2) "Play ${ChimeraFormats.format} 1 on 1 against a friend, over the internet or Wi-Fi." else "Host or join 2–4 player ${ChimeraFormats.format} over the internet or Wi-Fi.",')
+    '            PlayOption("Multiplayer", if (ChimeraFormats.on) "Host or join ${ChimeraFormats.format}: 1 on 1, or Free-for-All up to 4 players, over the internet or Wi-Fi." else "Host or join 2–4 player ${ChimeraFormats.format} over the internet or Wi-Fi.",')
 
 # ---- Deck lists follow the format; a switch brings back that format's last deck ----
 sub("TableOverlays.kt",
