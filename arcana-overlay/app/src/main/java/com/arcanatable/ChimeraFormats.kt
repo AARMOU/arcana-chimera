@@ -55,9 +55,16 @@ internal object ChimeraFormats {
         if (appContext == null) appContext = context.applicationContext
         if (loaded) return
         loaded = true
-        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_FORMAT, COMMANDER)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_FORMAT, COMMANDER)
         // Dec 19 Standard builds saved "standard" / "commander"
         format = SIXTY.firstOrNull { it.equals(saved, ignoreCase = true) } ?: COMMANDER
+        // Owner, Dec 19 ("when I open the app it closes in about three seconds every time"): after a crash in the first
+        // seconds of the last start, open on Commander, as before 60-card formats; the format menu switches back.
+        if (ChimeraCrashLog.crashedOnLastStart(context) && format != COMMANDER) {
+            format = COMMANDER
+            prefs.edit().putString(KEY_FORMAT, COMMANDER).apply()
+        }
     }
 
     /** Home's switch. Remembers the deck on Home for the format being left and brings back the new format's last deck. */
@@ -184,16 +191,32 @@ internal object ChimeraFormats {
 
     // ---- Home's picture for a 60-card deck (owner, Dec 19: "the main screen needs to show a card") ----
 
-    private fun manaValue(cost: String): Int = Regex("\\{([^}]*)}").findAll(cost).sumOf { m ->
-        val sym = m.groupValues[1]
-        sym.toIntOrNull() ?: if (sym.equals("X", true)) 0 else 1
+    /**
+     * "{2}{U}{U}" -> 4, "{X}{R}" -> 1. Read character by character: Android's regex engine rejects an unescaped "}" that
+     * the desktop accepts, and the Dec 19 pattern crashed the app on start whenever a 60-card deck was on Home.
+     */
+    private fun manaValue(cost: String): Int {
+        var total = 0
+        var i = 0
+        while (i < cost.length) {
+            if (cost[i] == '{') {
+                val end = cost.indexOf('}', i + 1)
+                if (end < 0) break
+                val sym = cost.substring(i + 1, end)
+                total += sym.toIntOrNull() ?: if (sym.equals("X", true) || sym.isEmpty()) 0 else 1
+                i = end + 1
+            } else i++
+        }
+        return total
     }
 
     /**
      * The card that stands for a 60-card deck on Home, where a Commander deck shows its commander: the non-land card
      * the deck plays most copies of, the highest mana value among those (in a list order tie, the first).
      */
-    fun faceCard(deck: SavedDeck, catalog: SupportedCardCatalog?): String? {
+    fun faceCard(deck: SavedDeck, catalog: SupportedCardCatalog?): String? = runCatching { pickFaceCard(deck, catalog) }.getOrNull()
+
+    private fun pickFaceCard(deck: SavedDeck, catalog: SupportedCardCatalog?): String? {
         val entries = parseDeckList(deck.text).filter { !it.commander }
         val counts = LinkedHashMap<String, Int>()
         for (e in entries) counts[e.name] = (counts[e.name] ?: 0) + e.count

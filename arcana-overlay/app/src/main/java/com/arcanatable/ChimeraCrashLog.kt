@@ -32,12 +32,52 @@ internal object ChimeraCrashLog {
         return (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())) / (1024 * 1024)
     }
 
+    /** When this process started (uptime), to tell a crash right after opening from one later on. */
+    private val processStart = android.os.SystemClock.elapsedRealtime()
+    private const val PREFS = "arcana_options"
+    private const val KEY_START_CRASH = "chimera_crashed_on_start"
+    private const val START_WINDOW_MS = 20_000L
+
+    /**
+     * Owner, Dec 19: true once after the app crashed within 20 s of opening, so the next start can avoid what it was
+     * doing (ChimeraFormats opens on Commander). Cleared by asking.
+     */
+    fun crashedOnLastStart(context: Context): Boolean = runCatching {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getBoolean(KEY_START_CRASH, false).also { if (it) prefs.edit().putBoolean(KEY_START_CRASH, false).apply() }
+    }.getOrDefault(false)
+
+    /**
+     * Owner, Dec 19 ("it keeps crashing before I can export it"): each crash also goes to Download/Arcana as a text file
+     * (the crash, then the diagnostic log), readable from My Files or a PC while the app won't stay open. Android 10+.
+     */
+    private fun saveToDownloads(context: Context, at: String, entry: String) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        val log = runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("diagnostic_events", "").orEmpty() }
+            .getOrDefault("").takeLast(400_000)
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "Arcana crash " + at.replace(':', '-').substringBefore('.') + ".txt")
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Arcana")
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+        resolver.openOutputStream(uri)?.use { out ->
+            out.write(("Arcana crash report\n\n" + entry + "\n\n===== Diagnostic log (newest last) =====\n" + log).toByteArray(Charsets.UTF_8))
+        }
+    }
+
     /** Records an uncaught crash or a stopped process. Never throws; small allocations only (it may run during OOM). */
     fun record(context: Context, where: String, error: Throwable?, note: String? = null) {
         runCatching {
+            if (error != null && where == "App" && android.os.SystemClock.elapsedRealtime() - processStart < START_WINDOW_MS) {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_START_CRASH, true).commit()
+            }
+        }
             val at = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
             val trace = error?.let { Log.getStackTraceString(it).take(6_000) } ?: note.orEmpty()
             val entry = "$at · $where · ${memoryLine()}\n$trace"
+            if (error != null) runCatching { saveToDownloads(context, at, entry) }
             val file = File(context.filesDir, FILE)
             RandomAccessFile(file, "rw").use { raf ->
                 raf.channel.lock().use {
