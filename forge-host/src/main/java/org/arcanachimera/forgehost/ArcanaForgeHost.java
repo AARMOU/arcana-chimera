@@ -2779,6 +2779,14 @@ public final class ArcanaForgeHost {
                 // Owner, Dec 16 ("Top of library effects do not work"): library cards this viewer may look at (Future Sight,
                 // Courser of Kruphix, Bolas's Citadel, a revealed top card...) go out one by one with their positions, which
                 // Arcana's Library button shows ("Top of your library") with the play/cast actions Forge offers for them.
+                // Owner, Dec 20 ("how it works when a player plays with their hand revealed"): another player's hand cards
+                // this viewer may see (Telepathy, Revelation, a card revealed from a hand...) go out too, as Forge decides;
+                // Arcana shows them under that player's REVEALED button. The zone stays not visible (the rest are hidden).
+                if (z == ZoneType.Hand && viewer != null && p != viewer) {
+                    for (Card c : in) {
+                        if (c.getView().canBeShownTo(viewer.getView())) { ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); }
+                    }
+                }
                 JSONArray positions = null;
                 if (z == ZoneType.Library && viewer != null) {
                     int at = 0;
