@@ -4428,6 +4428,9 @@ public final class ArcanaForgeHost {
                         else error(String.valueOf(args[0]));
                     }
                     scheduleEmit(); return null;
+                // Owner, Dec 20 (look at / reveal: Peek, Gitaxian Probe, a tutor's "reveal it"...): Forge shows this
+                // player cards with a message that needs no answer. It was dropped; now it goes to this view only.
+                case "reveal": revealed(args); return null;
                 case "isUiSetToSkipPhase": return skipPhase(args[0], (PhaseType) args[1]);
                 case "canPickStackTargets": return false; // a capability query, not a question: Forge then lists stack targets
                 case "getAbilityToPlay": { // Forge asks which of the card's abilities: the one the player chose
@@ -4445,13 +4448,75 @@ public final class ArcanaForgeHost {
                 case "toString": return "ArcanaForgeGui";
                 default: break;
             }
-            if (m.getReturnType() == void.class) return null;
+            if (m.getReturnType() == void.class) {
+                // Owner, Dec 20: a reveal was dropped here unnoticed (Peek showed nothing). A message that carries cards
+                // and isn't a screen refresh is something Arcana should show: say so, and make the soak test fail on it.
+                if (!DISPLAY_ONLY.contains(name) && carriesCards(args)) {
+                    notice("gui-" + name, "Forge showed you something Arcana can't display yet (" + name + ").");
+                    defaultedPrompts.add("dropped " + name);
+                }
+                return null;
+            }
             if (PRICING.get()) throw new AskedWhilePricing();
             Object asked = question(name, args == null ? new Object[0] : args);
             if (asked != NOT_HANDLED) return asked;
             notice("gui-" + name, "Forge asked something Arcana can't show yet (" + name + "); Forge's default was used.");
             return defaultAnswer(m, args);
         }));
+    }
+
+    /**
+     * Forge's no-answer screen calls that only refresh or highlight what the board already shows (Arcana redraws from the
+     * state it sends). Anything else that carries cards is information for the player: see guiGame().
+     */
+    static final java.util.Set<String> DISPLAY_ONLY = java.util.Collections.unmodifiableSet(new java.util.HashSet<>(java.util.Arrays.asList(
+            "setCard", "updateCard", "updateCards", "updateCardsNetSafe", "refreshCardDetails", "refreshField", "setPanelSelection",
+            "setSelection", "showAffectedCards", "hideAffectedCards", "showRevealedCards", "hideRevealedCards", "updateZones",
+            "updateStack", "notifyStackAddition", "notifyStackRemoval", "showCombat", "openZones", "showFlipOntoBattlefield",
+            "endFlipOntoBattlefield", "handleLandPlayed", "updateDependencies", "onSnapshotRestored", "applyDelta",
+            "handleGameEvent", "handleGameEvents", "updatePhase", "updateTurn", "updateLives", "updateManaPool", "updateShards",
+            "updatePlayerControl", "setCurrentPlayer", "setGameView", "showManaPool", "hideManaPool")));
+
+    /** Whether a call's arguments include cards (a card, or a list/collection/map of them). */
+    static boolean carriesCards(Object[] args) {
+        if (args == null) return false;
+        for (Object a : args) {
+            if (a instanceof forge.game.card.CardView) return true;
+            Iterable<?> it = a instanceof java.util.Map<?, ?> map ? map.values() : a instanceof Iterable<?> i ? i : null;
+            if (it != null) for (Object o : it) { if (o instanceof forge.game.card.CardView) return true; break; }
+        }
+        return false;
+    }
+
+    /** Every reveal sent to the app, for tests: "message: card, card". */
+    public final List<String> revealsForTest = java.util.Collections.synchronizedList(new ArrayList<>());
+
+    /**
+     * Forge's reveal(message, items) for this view's player: {"type":"chimeraRevealCards","title":..,"cards":[card..]}.
+     * Forge shows the cards to this player while it runs (tempShowCards), so their faces go out; anything that isn't a card
+     * (a word, a number) goes in "items". Nothing is waited on: the game goes on and Arcana shows the cards in a window.
+     */
+    private void revealed(Object[] args) {
+        try {
+            String title = args.length > 0 && args[0] != null ? String.valueOf(args[0]).trim() : "Revealed";
+            List<?> items = args.length > 1 && args[1] instanceof List<?> l ? l : java.util.Collections.emptyList();
+            Game game = match == null ? null : match.getGame();
+            JSONArray cards = new JSONArray(), other = new JSONArray();
+            List<String> names = new ArrayList<>();
+            for (Object o : items) {
+                Card c = o instanceof forge.game.card.CardView v && game != null ? game.findById(v.getId()) : o instanceof Card k ? k : null;
+                if (c != null) {
+                    cards.put(card(c, c.getZone() == null ? null : c.getZone().getZoneType()));
+                    names.add(c.isFaceDown() ? "a face-down card" : c.getName());
+                } else if (o != null) {
+                    other.put(String.valueOf(o)); names.add(String.valueOf(o));
+                }
+            }
+            revealsForTest.add(title + ": " + String.join(", ", names));
+            sink.accept(new JSONObject().put("type", "chimeraRevealCards").put("title", title).put("cards", cards).put("items", other));
+        } catch (Exception e) {
+            error("Forge showed you some cards but Arcana couldn't display them: " + describe(e));
+        }
     }
 
     /** Stop only where Arcana normally stops: main phases and combat declarations. */
