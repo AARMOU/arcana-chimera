@@ -3,7 +3,8 @@
 then "may as well incorporate the rest of the formats": Pioneer, Modern, Legacy, Vintage, Pauper.
 
 Wires ChimeraFormats.kt (overlay) into Arcana:
-- Home: a format switch above YOUR DECK (Commander and the six). Each format remembers its own last deck.
+- Home: one oval above YOUR DECK showing the format; tapping it opens the list (Commander and the 60-card formats).
+  Each format remembers its own last deck. A 60-card deck shows its face card's art where a commander's would be.
 - Deck lists (Home's deck picker and the AI deck chips) show only the current format's decks; a 60-card deck is a
   saved deck labelled with its format. Precons are Commander decks and stay on Commander.
 - Import and the deck builder label a deck without a commander with Home's 60-card format.
@@ -42,9 +43,17 @@ sub("HomeScreen.kt",
                     // Chimera (owner, Dec 19): Commander or a 60-card format. The deck here, the deck lists and Play follow it.
                     val chimeraFormatContext = androidx.compose.ui.platform.LocalContext.current
                     ChimeraFormats.load(chimeraFormatContext)
-                    FlowRow(Modifier.padding(bottom = 12.dp).testTag("home-format"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf(ChimeraFormats.COMMANDER) + ChimeraFormats.SIXTY).forEach { f ->
-                            DeckChip(f.uppercase(), ChimeraFormats.format == f) { if (!argentumActive) ChimeraFormats.choose(chimeraFormatContext, f, deck?.id) }
+                    // one oval showing the format; tapping it opens the list (owner, Dec 19: "a menu that appears")
+                    var chimeraFormatMenu by remember { mutableStateOf(false) }
+                    Box(Modifier.padding(bottom = 12.dp).testTag("home-format")) {
+                        DeckChip("${ChimeraFormats.format.uppercase()}  ▾", true) { if (!argentumActive) chimeraFormatMenu = true }
+                        androidx.compose.material3.DropdownMenu(expanded = chimeraFormatMenu, onDismissRequest = { chimeraFormatMenu = false }) {
+                            (listOf(ChimeraFormats.COMMANDER) + ChimeraFormats.SIXTY).forEach { f ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(f, fontWeight = if (f == ChimeraFormats.format) FontWeight.Black else FontWeight.Normal,
+                                        color = if (f == ChimeraFormats.format) Mint else SoftWhite) },
+                                    onClick = { chimeraFormatMenu = false; ChimeraFormats.choose(chimeraFormatContext, f, deck?.id) })
+                            }
                         }
                     }
                     StudioText("HomeScreen.Text.11", "Home and setup", false, "YOUR DECK",''')
@@ -189,6 +198,15 @@ sub("DeckBuilderScreen.kt",
 sub("DeckBuilderScreen.kt",
     'errors.isEmpty() && warnings.isEmpty() -> "✓ Commander-legal and every card is in this build\'s library"',
     'errors.isEmpty() && warnings.isEmpty() -> "✓ ${if (ChimeraFormats.on) ChimeraFormats.format else "Commander"}-legal and every card is in this build\'s library"')
+# Home's picture for a 60-card deck: its face card (ChimeraFormats.faceCard) where a Commander deck shows its commander.
+sub("TableOverlays.kt",
+    "            val commanderName = activeDeck?.commander\n",
+    """            val chimeraFaceCard by androidx.compose.runtime.produceState<String?>(null, activeDeck?.id, ChimeraFormats.on, savedDecks) {
+                value = if (!ChimeraFormats.on) null else savedDecks.firstOrNull { it.name == activeDeck?.id && ChimeraFormats.inFormat(it) }
+                    ?.let { d -> ChimeraFormats.faceCard(d, loadSupportCatalog()) }
+            }
+            val commanderName = activeDeck?.commander ?: chimeraFaceCard
+""")
 # The deck list shows the current format's decks; edits keep the other formats' decks.
 sub("TableOverlays.kt",
     """            decks = savedDecks,

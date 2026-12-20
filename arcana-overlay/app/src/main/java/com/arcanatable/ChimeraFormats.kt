@@ -182,6 +182,31 @@ internal object ChimeraFormats {
         return issues
     }
 
+    // ---- Home's picture for a 60-card deck (owner, Dec 19: "the main screen needs to show a card") ----
+
+    private fun manaValue(cost: String): Int = Regex("\\{([^}]*)}").findAll(cost).sumOf { m ->
+        val sym = m.groupValues[1]
+        sym.toIntOrNull() ?: if (sym.equals("X", true)) 0 else 1
+    }
+
+    /**
+     * The card that stands for a 60-card deck on Home, where a Commander deck shows its commander: the non-land card
+     * the deck plays most copies of, the highest mana value among those (in a list order tie, the first).
+     */
+    fun faceCard(deck: SavedDeck, catalog: SupportedCardCatalog?): String? {
+        val entries = parseDeckList(deck.text).filter { !it.commander }
+        val counts = LinkedHashMap<String, Int>()
+        for (e in entries) counts[e.name] = (counts[e.name] ?: 0) + e.count
+        val candidates = counts.entries.filter { (name, _) ->
+            val key = checkName(name).lowercase(Locale.ROOT)
+            key !in BASICS && catalog?.find(name)?.typeLine?.contains("Land", ignoreCase = true) != true
+        }
+        val best = candidates.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }
+            .thenBy { manaValue(catalog?.find(it.key)?.manaCost.orEmpty()) }
+            .thenByDescending { candidates.indexOf(it) })
+        return best?.key?.let { checkName(it) }
+    }
+
     // ---- The game: you against one AI ----
 
     /**
