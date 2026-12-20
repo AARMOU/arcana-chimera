@@ -185,6 +185,10 @@ sub("DeckBuilderScreen.kt",
 sub("DeckBuilderScreen.kt",
     "(considering; not in the 100)",
     "(considering; ${if (ChimeraFormats.on) \"not in the deck\" else \"not in the 100\"})")
+# The editor's verdict names the format it checked (it said "Commander-legal" on a Historic deck, owner Dec 19).
+sub("DeckBuilderScreen.kt",
+    'errors.isEmpty() && warnings.isEmpty() -> "✓ Commander-legal and every card is in this build\'s library"',
+    'errors.isEmpty() && warnings.isEmpty() -> "✓ ${if (ChimeraFormats.on) ChimeraFormats.format else "Commander"}-legal and every card is in this build\'s library"')
 # The deck list shows the current format's decks; edits keep the other formats' decks.
 sub("TableOverlays.kt",
     """            decks = savedDecks,

@@ -99,8 +99,15 @@ internal object ChimeraFormats {
                         parts.getOrNull(3) == "vintage-restricted")
                 }.toMap()
             }
-        }.getOrNull() ?: emptyMap()).also { table = it }
+        }.getOrNull() ?: emptyMap()).also { if (it.isNotEmpty()) table = it } // an unreadable list is retried next time
     }
+
+    /**
+     * The name a card is checked under: a two-faced card by its front face. Saved lists and Arena exports often write
+     * "Etali, Primal Conqueror // Etali, Primal Sickness", the editor and Forge's list say "Etali, Primal Conqueror"
+     * (owner, Dec 19: the game start called Etali illegal while the editor, rightly, didn't).
+     */
+    private fun checkName(name: String): String = name.substringBefore(" // ").trim()
 
     private val BASICS = setOf("plains", "island", "swamp", "mountain", "forest", "wastes",
         "snow-covered plains", "snow-covered island", "snow-covered swamp", "snow-covered mountain", "snow-covered forest")
@@ -117,7 +124,10 @@ internal object ChimeraFormats {
         if (main.size < 60) out += Finding("A $format deck needs at least 60 cards; this one has ${main.size}.")
         val legal = legality(open)
         val letter = LETTER[format]
-        val counts = (main + sideboard).groupingBy { it.trim() }.eachCount()
+        val counts = (main + sideboard).groupingBy { checkName(it) }.eachCount()
+        // the deck's own spellings, so the editor highlights the rows the cards are on
+        val spelled = (main + sideboard).groupBy { checkName(it) }.mapValues { (_, v) -> v.map { it.trim() }.distinct() }
+        fun rows(names: Collection<String>) = names.flatMap { spelled[it] ?: listOf(it) }
         val tooMany = counts.filter { (name, n) ->
             val key = name.lowercase(Locale.ROOT)
             if (key in BASICS) false else {
@@ -130,14 +140,14 @@ internal object ChimeraFormats {
                 n > max
             }
         }
-        if (tooMany.isNotEmpty()) out += Finding("Too many copies: " + tooMany.entries.joinToString { "${it.key} ×${it.value}" } + ".", tooMany.keys.toList())
+        if (tooMany.isNotEmpty()) out += Finding("Too many copies: " + tooMany.entries.joinToString { "${it.key} ×${it.value}" } + ".", rows(tooMany.keys))
         if (legal.isNotEmpty() && letter != null) {
             val notLegal = counts.keys.filter { name ->
                 val key = name.lowercase(Locale.ROOT)
                 key !in BASICS && legal[key]?.formats?.contains(letter) != true
             }
             if (notLegal.isNotEmpty()) out += Finding("Not legal in $format: " + notLegal.take(8).joinToString() +
-                (if (notLegal.size > 8) " and ${notLegal.size - 8} more" else "") + ".", notLegal)
+                (if (notLegal.size > 8) " and ${notLegal.size - 8} more" else "") + ".", rows(notLegal))
         }
         return out
     }
@@ -151,7 +161,7 @@ internal object ChimeraFormats {
         if (!on) return true
         val legal = legality()
         if (legal.isEmpty()) return true
-        val key = name.lowercase(Locale.ROOT)
+        val key = checkName(name).lowercase(Locale.ROOT)
         return key in BASICS || legal[key]?.formats?.contains(LETTER[format] ?: return true) == true
     }
 
