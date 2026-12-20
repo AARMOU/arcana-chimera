@@ -114,10 +114,39 @@ public final class ForgeCatalogExport {
         } catch (Exception e) {
             System.out.println("FORGE CATALOG: no format list: " + e);
         }
+        // Owner, Dec 19 (power level): Forge's Commander bracket lists, for the app's ChimeraBracket (deck builder and
+        // online rooms). commander-bracket.tsv: "G name" Game Changer, "D name" mass land denial, "T name" extra turn,
+        // "C name" chained extra turn, "late|early A B" a two-card combo. Same files CommanderBracketCalculator reads.
+        int bracketRows = 0;
+        try {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            String[][] lists = {
+                {"G", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_GAMECHANGERS_FILE},
+                {"D", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_MASS_LAND_DENIAL_FILE},
+                {"T", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_EXTRA_TURNS_FILE},
+                {"C", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_CHAINED_EXTRA_TURNS_FILE}};
+            for (String[] list : lists) {
+                for (String line : forge.util.FileUtil.readFile(list[1])) {
+                    String name = bracketLine(line);
+                    if (!name.isEmpty()) lines.add(list[0] + "\t" + name);
+                }
+            }
+            for (String line : forge.util.FileUtil.readFile(forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_COMBOS_FILE)) {
+                String[] parts = bracketLine(line).split("\\s*\\|\\s*");
+                if (parts.length >= 3) lines.add(parts[0].trim().toLowerCase(java.util.Locale.ROOT).replace("_game", "") + "\t" + parts[1].trim() + "\t" + parts[2].trim());
+            }
+            bracketRows = lines.size();
+            Files.write(out.resolve("commander-bracket.tsv"), lines);
+        } catch (Exception e) {
+            System.out.println("FORGE CATALOG: no bracket lists: " + e);
+        }
+        System.out.println("FORGE CATALOG: " + bracketRows + " Commander bracket rows");
         System.out.println("FORGE CATALOG: " + standardLegal + " Standard-legal card names");
         System.out.println("FORGE CATALOG: " + written + " Forge cards added to Arcana's library (" + skipped + " already in it), "
                 + pictured + " with pictures (" + images.size() + " Scryfall names)");
     }
+
+    private static String bracketLine(String line) { int i = line.indexOf('#'); return (i < 0 ? line : line.substring(0, i)).trim(); }
 
     private static String front(String name) { int i = name.indexOf(" // "); return i < 0 ? name : name.substring(0, i); }
 

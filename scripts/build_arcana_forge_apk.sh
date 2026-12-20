@@ -193,6 +193,8 @@ python3 "$ROOT/scripts/patch_rulebreaker.py" "$APP" # owner, Dec 5: Rulebreaker 
 python3 "$ROOT/scripts/patch_pass_new_game.py" "$APP" # owner, Dec 7: Pass to my turn never carries into the next game
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraFormats.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_sixty_card_formats.py" "$APP" # owner, Dec 19: Standard, Pioneer, Historic, Modern, Legacy, Vintage, Pauper; best-of-1 vs the AI; deck builder
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraBracket.kt" "$APP/src/main/java/com/arcanatable/"
+python3 "$ROOT/scripts/patch_commander_bracket.py" "$APP" # owner, Dec 19: Commander bracket in the deck builder and room seats
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

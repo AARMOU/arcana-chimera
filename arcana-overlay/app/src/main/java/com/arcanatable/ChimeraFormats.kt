@@ -94,7 +94,7 @@ internal object ChimeraFormats {
 
     @Volatile private var table: Map<String, Legality>? = null
 
-    private val assetOpener: (String) -> InputStream? = { path -> appContext?.let { c -> runCatching { c.assets.open(path) }.getOrNull() } }
+    internal val assetOpener: (String) -> InputStream? = { path -> appContext?.let { c -> runCatching { c.assets.open(path) }.getOrNull() } }
 
     private fun legality(open: (String) -> InputStream? = assetOpener): Map<String, Legality> = table ?: synchronized(this) {
         table ?: (runCatching {
