@@ -15,3 +15,13 @@ def test_home_applies_a_switch_once():
 
 def test_take_switch_consumes_it():
     assert "if (appliedSwitches < switches) { appliedSwitches = switches; true to deckAfterSwitch } else false to null" in KT
+
+
+def test_homes_deck_always_belongs_to_homes_format():
+    # Owner, Dec 20: switching to Commander after a 60-card format started a game at 20 life (no Commander deck picked)
+    assert "fun fitDeck(context: Context, activeId: String?, savedDecks: List<SavedDeck>): String?" in KT
+    assert "ChimeraFormats.fitDeck(context, activeDeckId, savedDecks)" in PATCH
+
+
+def test_commander_game_needs_your_commander_deck_when_ais_have_one():
+    assert "if (!ChimeraFormats.on && setup.you.commander == null && (listOf(setup.ai) + setup.extraAis).any { it.commander != null })" in PATCH

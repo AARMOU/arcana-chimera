@@ -104,6 +104,11 @@ sub("TableOverlays.kt",
                 val (fresh, id) = ChimeraFormats.takeSwitch()
                 if (fresh) { activeDeckId = id; saveActiveDeck(context, id) }
             }
+            // Owner, Dec 20 (Commander after a 60-card format started at 20 life): Home's deck always belongs to Home's format
+            androidx.compose.runtime.LaunchedEffect(ChimeraFormats.format, activeDeckId, savedDecks) {
+                val fitted = ChimeraFormats.fitDeck(context, activeDeckId, savedDecks)
+                if (fitted != activeDeckId) { activeDeckId = fitted; saveActiveDeck(context, fitted) }
+            }
             val deckChoices = remember(savedDecks, premadeDecks, preconDecks, ChimeraFormats.on) {''')
 sub("TableOverlays.kt",
     '                ReleaseFeatures.availableDecks(preconDecks.map { DeckChoice("precon:${it.id}", it.name, it.commander, builtIn = true, category = DeckChoiceCategory.PRECON) } +',
@@ -154,6 +159,18 @@ sub("TableController.kt",
     '''                val setup = if (ChimeraFormats.on) ChimeraFormats.offlineSetup(preparedSetup, lobbyPlayerName.ifBlank { "You" }, names,
                         chimeraAiDeckIds, levels, savedDecks, offlineAiCount) // owner, Dec 20: one to three AIs
                     else preparedSetup.copy(ai = chosen.first(), extraAis = chosen.drop(1))''')
+
+# Owner, Dec 20 (diagnostics 09:12, "Portal vs Red (Portal) (4 players)", everyone at 20 life on Commander): with no deck
+# picked, you and AI 1 got the beginner Portal duel while AIs 2-3 kept Commander precons, a table without Commander rules.
+# A Commander game needs your Commander deck whenever an AI has one; the Portal duel stays for a table of Portal decks.
+sub("TableController.kt",
+    '''                recordDiagnostic("Offline game prepared in ${System.currentTimeMillis() - started} ms: ${setup.you.commander ?: "Portal"}''',
+    '''                if (!ChimeraFormats.on && setup.you.commander == null && (listOf(setup.ai) + setup.extraAis).any { it.commander != null }) {
+                    message = "Choose your Commander deck on Home first (Change, or Import new). The AIs have Commander decks, so the game needs yours too."
+                    recordDiagnostic("Commander game not started: no Commander deck picked (AIs had Commander decks)", DiagnosticCategory.ACTION)
+                    return@launch
+                }
+                recordDiagnostic("Offline game prepared in ${System.currentTimeMillis() - started} ms: ${setup.you.commander ?: if (ChimeraFormats.on) "a ${ChimeraFormats.format} deck" else "Portal"}''')
 
 # ---- The deck builder on a 60-card format (owner, Dec 19: "update the deck builder") ----
 # Checks: 60+ cards, copy limits across deck and sideboard, legality, sideboard of up to 15, no commander.

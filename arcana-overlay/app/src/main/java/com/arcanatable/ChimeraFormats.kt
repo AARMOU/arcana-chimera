@@ -95,6 +95,30 @@ internal object ChimeraFormats {
         switches++
     }
 
+    /**
+     * Owner, Dec 20 ("when I swap from a 20-life format over to commander everyone's life is still at 20"): Home's deck
+     * must be a deck of Home's format. A 60-card deck left selected on Commander (or none) started a game without
+     * commanders: 20 life. Returns the deck Home should have: [activeId] when it fits (and it becomes this format's
+     * remembered deck), else this format's remembered deck if that fits, else null (no deck yet).
+     */
+    fun fitDeck(context: Context, activeId: String?, savedDecks: List<SavedDeck>): String? {
+        load(context)
+        fun fits(id: String?): Boolean = when {
+            id == null -> false
+            id.startsWith("precon:") || id.startsWith("builtin:") -> !on // built-in decks are Commander decks
+            id == "table" || id.startsWith("table") -> !on
+            else -> savedDecks.firstOrNull { it.name == id }?.let { formatOf(it) == (if (on) format else null) } ?: false
+        }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (fits(activeId)) {
+            if (prefs.getString(deckKey(format), null) != activeId) prefs.edit().putString(deckKey(format), activeId).apply()
+            return activeId
+        }
+        if (activeId != null && activeId.isNotEmpty() && savedDecks.none { it.name == activeId } && !activeId.contains(':'))
+            return activeId // a deck not loaded yet: leave it alone
+        return prefs.getString(deckKey(format), null)?.takeIf(::fits)
+    }
+
     /** The 60-card format a saved deck is labelled with, or null for a Commander deck. */
     fun formatOf(deck: SavedDeck): String? = SIXTY.firstOrNull { f -> deck.tags.any { it.equals(f, ignoreCase = true) } }
 
