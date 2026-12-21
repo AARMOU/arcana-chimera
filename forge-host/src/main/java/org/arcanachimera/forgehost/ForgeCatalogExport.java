@@ -84,9 +84,69 @@ public final class ForgeCatalogExport {
                 written++;
             }
         }
+        // Owner, Dec 19 (60-card formats): which formats each card is legal in by Forge's own rules (sets, bans,
+        // rarities), for the app's deck checks (ChimeraFormats). formats-legal.tsv: name, format letters
+        // (S Standard, P Pioneer, H Historic, M Modern, L Legacy, V Vintage, U Pauper), copy limit (4, 1 when restricted in
+        // Vintage, "any" or a number when the card says so). Basic lands are left out (always legal, any number).
+        // Both the full name and the front face of a two-faced card are listed.
+        int standardLegal = 0;
+        try {
+            String[][] formats = {{"S", "Standard"}, {"P", "Pioneer"}, {"H", "Historic"}, {"M", "Modern"}, {"L", "Legacy"}, {"V", "Vintage"}, {"U", "Pauper"}};
+            java.util.List<Predicate<PaperCard>> rules = new java.util.ArrayList<>();
+            for (String[] f : formats) rules.add(FModel.getFormats().get(f[1]).getFilterRules());
+            java.util.Set<String> restricted = new HashSet<>(FModel.getFormats().get("Vintage").getRestrictedCards());
+            java.util.TreeMap<String, String> rows = new java.util.TreeMap<>();
+            for (PaperCard pc : StaticData.instance().getCommonCards().getUniqueCards()) {
+                if (pc.getRules().getType().isBasicLand()) continue;
+                StringBuilder letters = new StringBuilder();
+                for (int i = 0; i < formats.length; i++) if (rules.get(i).test(pc)) letters.append(formats[i][0]);
+                if (letters.length() == 0) continue;
+                if (letters.indexOf("S") >= 0) standardLegal++;
+                Integer specific = forge.deck.DeckFormat.canHaveSpecificNumberInDeck(pc);
+                String limit = forge.deck.DeckFormat.canHaveAnyNumberOf(pc) ? "any" : specific != null ? String.valueOf(specific) : "4";
+                String row = letters + "\t" + limit + (restricted.contains(pc.getName()) ? "\tvintage-restricted" : "");
+                rows.put(pc.getName(), row);
+                rows.putIfAbsent(front(pc.getName()), row);
+            }
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<String, String> e : rows.entrySet()) lines.add(e.getKey() + "\t" + e.getValue());
+            Files.write(out.resolve("formats-legal.tsv"), lines);
+        } catch (Exception e) {
+            System.out.println("FORGE CATALOG: no format list: " + e);
+        }
+        // Owner, Dec 19 (power level): Forge's Commander bracket lists, for the app's ChimeraBracket (deck builder and
+        // online rooms). commander-bracket.tsv: "G name" Game Changer, "D name" mass land denial, "T name" extra turn,
+        // "C name" chained extra turn, "late|early A B" a two-card combo. Same files CommanderBracketCalculator reads.
+        int bracketRows = 0;
+        try {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            String[][] lists = {
+                {"G", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_GAMECHANGERS_FILE},
+                {"D", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_MASS_LAND_DENIAL_FILE},
+                {"T", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_EXTRA_TURNS_FILE},
+                {"C", forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_CHAINED_EXTRA_TURNS_FILE}};
+            for (String[] list : lists) {
+                for (String line : forge.util.FileUtil.readFile(list[1])) {
+                    String name = bracketLine(line);
+                    if (!name.isEmpty()) lines.add(list[0] + "\t" + name);
+                }
+            }
+            for (String line : forge.util.FileUtil.readFile(forge.localinstance.properties.ForgeConstants.COMMANDER_BRACKET_COMBOS_FILE)) {
+                String[] parts = bracketLine(line).split("\\s*\\|\\s*");
+                if (parts.length >= 3) lines.add(parts[0].trim().toLowerCase(java.util.Locale.ROOT).replace("_game", "") + "\t" + parts[1].trim() + "\t" + parts[2].trim());
+            }
+            bracketRows = lines.size();
+            Files.write(out.resolve("commander-bracket.tsv"), lines);
+        } catch (Exception e) {
+            System.out.println("FORGE CATALOG: no bracket lists: " + e);
+        }
+        System.out.println("FORGE CATALOG: " + bracketRows + " Commander bracket rows");
+        System.out.println("FORGE CATALOG: " + standardLegal + " Standard-legal card names");
         System.out.println("FORGE CATALOG: " + written + " Forge cards added to Arcana's library (" + skipped + " already in it), "
                 + pictured + " with pictures (" + images.size() + " Scryfall names)");
     }
+
+    private static String bracketLine(String line) { int i = line.indexOf('#'); return (i < 0 ? line : line.substring(0, i)).trim(); }
 
     private static String front(String name) { int i = name.indexOf(" // "); return i < 0 ? name : name.substring(0, i); }
 

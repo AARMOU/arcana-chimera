@@ -143,7 +143,7 @@ object ChimeraDeckImport {
             val id = number(chunk, "internalId") ?: continue
             val name = field(chunk, "name") ?: continue
             val qty = number(chunk, "quantity") ?: continue
-            if (!seen.add(id) || qty !in 1..99) continue
+            if (!seen.add(id) || qty !in 1..9999) continue // owner, Dec 5: Rulebreaker decks (Whtz) can have hundreds of basics
             when (number(chunk, "boardCategory")) {
                 0 -> d.commander += qty to name
                 3, null -> d.main += qty to name
@@ -173,7 +173,7 @@ object ChimeraDeckImport {
             val line = lines[i]
             heading.matchEntire(line)?.let { section = it.groupValues[1].lowercase(Locale.ROOT); i++; continue }
             val qty = line.toIntOrNull()
-            if (qty != null && qty in 1..99 && i + 1 < lines.size) {
+            if (qty != null && qty in 1..9999 && i + 1 < lines.size) {
                 val name = lines[i + 1]
                 if (name.length > 1 && name.toIntOrNull() == null && heading.matchEntire(name) == null && name.any { it.isLetter() }) {
                     entries += E(section, qty, name); i += 2; continue
@@ -238,7 +238,7 @@ object ChimeraDeckImport {
                 val qty = listOf("quantity", "count", "qty", "amount").firstNotNullOfOrNull { k -> node.opt(k)?.toString()?.toIntOrNull() }
                 val name = node.optString("name").ifBlank { null }
                     ?: node.optJSONObject("card")?.let { it.optJSONObject("oracleCard")?.optString("name")?.ifBlank { null } ?: it.optString("name").ifBlank { null } }
-                if (qty != null && name != null && qty in 1..99) {
+                if (qty != null && name != null && qty in 1..9999) {
                     val where = (listOf("board", "zone", "category", "section").firstNotNullOfOrNull { k -> node.optString(k).ifBlank { null } } ?: board ?: "").lowercase(Locale.ROOT)
                     val target = when { "commander" in where -> d.commander; "side" in where -> d.side; "maybe" in where || "considering" in where -> null; else -> d.main }
                     target?.add(qty to name)

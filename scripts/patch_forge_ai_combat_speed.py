@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""AI combat decisions on huge boards (owner, Dec 11 diagnostics). Applied after patch_forge_trigger_batching.py.
+
+Owner's report: after an Innkeeper storm (1,025 permanents), "Forge is still working" for 16+ minutes at the next AI
+turn. Forge's AI attack check (AiAttackController.doAssault) asks "can this block that?" for every attacker and every
+blocker, and each answer walked every card in play looking for "can't block" / combat damage statics: attackers x
+blockers x cards. Reproduced: 30 AI attackers against 1,212 Cats took 118 s.
+
+- StaticAbilitySources.begin/end + cardsWithMode/sources: while the AI's heuristics decide attacks
+  (AiController.declareAttackers, not its Monte Carlo rollouts, which change the game) or blocks
+  (declareBlockersFor), the cards holding statics of a mode are gathered once and reused. Each static's own
+  conditions are still checked on every call, and the answers are the same (each check is "does any static apply").
+  Used by StaticAbilityCantAttackBlock (cantBlock, cantBlockBy, canBlockTapped), StaticAbilityCombatDamageToughness,
+  StaticAbilityCombatDamageNegatePower and StaticAbilityAssignNoCombatDamage. Outside a scope, or for another game
+  (an AI simulation's copy), they walk every card as before. -Dchimera.checkStatics=true checks every reuse
+  against a fresh walk and stops the game if they ever differ. Same board: 118 s -> 5.5 s.
+- AiAttackController.doAssault: its two attackers x blockers loops now honour the AI's existing time budget
+  (AITimeoutTracker, 5 s per decision), like the rest of the attack code already did, so a board too big even for
+  this can't stall the game: the AI then attacks with what it had decided.
+
+- ComputerUtilMana.beginPricing/endPricing (owner, Dec 11, a Rocco board of 400 Treasures and Food: 90+ s per
+  update): while Arcana prices every ability you could use for one board, each player's mana sources are worked out
+  once and reused instead of asking every Treasure's mana ability again for each ability priced. With the host's
+  grouping of identical tokens, 200 Treasures + 200 Food went from 19.6 s to 0.45 s per update.
+  -Dchimera.checkKinds=true checks every reuse.
+
+Fail-closed: every anchor must match exactly once.
+
+Forge upgrade (Dec 19, owner: "I want the fixes and patches now"): anchors regenerated for upstream Forge d5ae75d13e; where Forge itself now fixes the same thing, Forge's fix is used and this keeps only what it adds.
+"""
+import sys
+from pathlib import Path
+
+NAME = "patch_forge_ai_combat_speed"
+forge = Path(sys.argv[1] if len(sys.argv) > 1 else "third_party/forge")
+
+
+def sub(path, old, new, count=1):
+    p = forge / path
+    s = p.read_text(encoding="utf-8")
+    if new in s:
+        return  # already applied
+    n = s.count(old)
+    if n != count:
+        sys.exit(f"{NAME}: {path}: expected {count} match(es), found {n}:\n{old[:160]}")
+    p.write_text(s.replace(old, new), encoding="utf-8")
+
+
+PATCHES = [
+    ('forge-ai/src/main/java/forge/ai/AiAttackController.java',
+     '        CardCollection accountedBlockers = new CardCollection(this.blockers);\n        while (!categorizedAttackers.isEmpty()) {\n            Card attacker = categorizedAttackers.get(0);\n            int cost = attackCosts.getOrDefault(attacker, 0);\n',
+     "        CardCollection accountedBlockers = new CardCollection(this.blockers);\n        while (!categorizedAttackers.isEmpty()) {\n            AITimeoutTracker.check();   // Chimera, Dec 11: this loop is attackers x blockers; keep it inside the AI's time budget\n            Card attacker = categorizedAttackers.get(0);\n            int cost = attackCosts.getOrDefault(attacker, 0);\n"),
+    ('forge-ai/src/main/java/forge/ai/AiAttackController.java',
+     '\n        for (Card blocker : this.blockers) {\n            if (blocker.canBlockAny()) {\n                for (Card attacker : this.attackers) {\n',
+     '\n        for (Card blocker : this.blockers) {\n            AITimeoutTracker.check();   // Chimera, Dec 11: likewise\n            if (blocker.canBlockAny()) {\n                for (Card attacker : this.attackers) {\n'),
+    ('forge-ai/src/main/java/forge/ai/AiController.java',
+     '            try {\n                // When player != defender, AI should declare blockers for its benefit.\n                block.assignBlockersForCombat(combat);\n            } catch (AITimeoutTracker.Expired e) {\n                // out of time: keep the blocks decided so far (each block is added atomically, so combat stays consistent)\n',
+     '            try {\n                // When player != defender, AI should declare blockers for its benefit.\n                // Chimera, Dec 11: nothing changes while the heuristics decide, so static sources are gathered once\n                forge.game.staticability.StaticAbilitySources.begin(game);\n                try {\n                    block.assignBlockersForCombat(combat);\n                } finally {\n                    forge.game.staticability.StaticAbilitySources.end(game);\n                }\n            } catch (AITimeoutTracker.Expired e) {\n                // out of time: keep the blocks decided so far (each block is added atomically, so combat stays consistent)\n'),
+    ('forge-ai/src/main/java/forge/ai/AiController.java',
+     '        try {\n            limit = AITimeoutTracker.arm(AITimeoutTracker.deadlineNanos(id, timeoutNanos), false);\n            lastAttackAggression = aiAtk.declareAttackers(combat);\n\n            aiAtk.reinforceWithBanding(combat);\n            // a creature for this attack commited\n            final Map<Card, GameEntity> committed = commitAttackers(attacker, combat);\n            refineAttackWithFlatMonteCarlo(attacker, combat);\n            restoreCommittedAttackers(combat, committed);\n        } catch (AITimeoutTracker.Expired e) {\n',
+     '        try {\n            limit = AITimeoutTracker.arm(AITimeoutTracker.deadlineNanos(id, timeoutNanos), false);\n            // Chimera, Dec 11: nothing changes while the heuristics decide, so static sources are gathered once\n            forge.game.staticability.StaticAbilitySources.begin(game);\n            try {\n                lastAttackAggression = aiAtk.declareAttackers(combat);\n                aiAtk.reinforceWithBanding(combat);\n            } finally {\n                forge.game.staticability.StaticAbilitySources.end(game);\n            }\n            // a creature for this attack commited\n            final Map<Card, GameEntity> committed = commitAttackers(attacker, combat);\n            refineAttackWithFlatMonteCarlo(attacker, combat);   // rollouts change the game: outside the scope\n            restoreCommittedAttackers(combat, committed);\n        } catch (AITimeoutTracker.Expired e) {\n'),
+    ('forge-ai/src/main/java/forge/ai/ComputerUtilMana.java',
+     '    }\n\n    public static CardCollection getAvailableManaSources(final Player ai, final boolean checkPlayable) {\n        final CardCollectionView list = CardCollection.combine(ai.getCardsIn(ZoneType.Battlefield), ai.getCardsIn(ZoneType.Hand),\n                ai.getCardsIn(ZoneType.Command));\n',
+     '    }\n\n    /**\n     * Chimera, Dec 11 (owner\'s Rocco board: 400 Treasures and Food, 90+ s per update): while Arcana prices every\n     * ability you could use for one board ({@link #beginPricing} ... {@link #endPricing}, nothing in the game changes),\n     * the mana sources each player has are worked out once and reused, instead of asking every Treasure\'s mana ability\n     * whether it can be played again for each ability priced. -Dchimera.checkKinds=true checks each reuse.\n     */\n    private static final ThreadLocal<java.util.Map<String, CardCollection>> PRICING = new ThreadLocal<>();\n    public static void beginPricing() { PRICING.set(new java.util.HashMap<>()); }\n    public static void endPricing() { PRICING.remove(); }\n\n    public static CardCollection getAvailableManaSources(final Player ai, final boolean checkPlayable) {\n        final java.util.Map<String, CardCollection> memo = PRICING.get();\n        if (memo == null) {\n            return availableManaSources(ai, checkPlayable);\n        }\n        final String key = ai.getId() + "/" + checkPlayable + "/" + System.identityHashCode(ai.getGame());\n        CardCollection known = memo.get(key);\n        if (known == null) {\n            known = availableManaSources(ai, checkPlayable);\n            memo.put(key, known);\n        } else if (Boolean.getBoolean("chimera.checkKinds") && !known.equals(availableManaSources(ai, checkPlayable))) {\n            throw new IllegalStateException("Chimera: reused mana sources went stale for " + ai);\n        }\n        return new CardCollection(known);   // callers may change their copy\n    }\n\n    private static CardCollection availableManaSources(final Player ai, final boolean checkPlayable) {\n        final CardCollectionView list = CardCollection.combine(ai.getCardsIn(ZoneType.Battlefield), ai.getCardsIn(ZoneType.Hand),\n                ai.getCardsIn(ZoneType.Command));\n'),
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilityAssignNoCombatDamage.java',
+     'import forge.game.card.Card;\nimport forge.game.card.CardCollection;\nimport forge.game.zone.ZoneType;\n\npublic class StaticAbilityAssignNoCombatDamage {\n\n    public static boolean assignNoCombatDamage(final Card card) {\n        CardCollection list = new CardCollection(card.getGame().getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES));\n        list.add(card);\n        for (final Card ca : list) {\n',
+     'import forge.game.card.Card;\nimport forge.game.card.CardCollection;\n\npublic class StaticAbilityAssignNoCombatDamage {\n\n    public static boolean assignNoCombatDamage(final Card card) {\n        CardCollection list = new CardCollection(StaticAbilitySources.sources(card.getGame(), StaticAbilityMode.AssignNoCombatDamage));   // Chimera: reused while the AI decides combat\n        list.add(card);\n        for (final Card ca : list) {\n'),
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilityCantAttackBlock.java',
+     '\n        CardCollection list = new CardCollection(blocker);\n        list.addAll(blocker.getGame().getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES));\n        for (final Card ca : list) {\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n',
+     '\n        CardCollection list = new CardCollection(blocker);\n        list.addAll(StaticAbilitySources.sources(blocker.getGame(), StaticAbilityMode.CantBlock));   // Chimera: reused while the AI decides combat\n        for (final Card ca : list) {\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n'),
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilityCantAttackBlock.java',
+     '    public static boolean canBlockTapped(final Card card)  {\n        final Game game = card.getGame();\n        for (final Card ca : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)) {\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                if (!stAb.checkConditions(StaticAbilityMode.BlockTapped)) {\n',
+     '    public static boolean canBlockTapped(final Card card)  {\n        final Game game = card.getGame();\n        for (final Card ca : StaticAbilitySources.sources(game, StaticAbilityMode.BlockTapped)) {   // Chimera: reused while the AI decides combat\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                if (!stAb.checkConditions(StaticAbilityMode.BlockTapped)) {\n'),
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilityCantAttackBlock.java',
+     '            list.add(blocker);\n        }\n        list.addAll(attacker.getGame().getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES));\n        for (final Card ca : list) {\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n',
+     '            list.add(blocker);\n        }\n        list.addAll(StaticAbilitySources.sources(attacker.getGame(), StaticAbilityMode.CantBlockBy));   // Chimera: reused while the AI decides combat\n        for (final Card ca : list) {\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n'),
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilityCombatDamageNegatePower.java',
+     'import forge.game.Game;\nimport forge.game.card.Card;\nimport forge.game.zone.ZoneType;\n\npublic class StaticAbilityCombatDamageNegatePower {\n    public static boolean combatDamageNegatePower(final Card card)  {\n        final Game game = card.getGame();\n        for (final Card ca : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)) {\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                if (!stAb.checkConditions(StaticAbilityMode.CombatDamageNegatePower)) {\n',
+     'import forge.game.Game;\nimport forge.game.card.Card;\n\npublic class StaticAbilityCombatDamageNegatePower {\n    public static boolean combatDamageNegatePower(final Card card)  {\n        final Game game = card.getGame();\n        for (final Card ca : StaticAbilitySources.sources(game, StaticAbilityMode.CombatDamageNegatePower)) {   // Chimera: reused while the AI decides combat\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                if (!stAb.checkConditions(StaticAbilityMode.CombatDamageNegatePower)) {\n'),
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilityCombatDamageToughness.java',
+     'import forge.game.Game;\nimport forge.game.card.Card;\nimport forge.game.zone.ZoneType;\n\npublic class StaticAbilityCombatDamageToughness {\n\n    public static boolean combatDamageToughness(final Card card)  {\n        final Game game = card.getGame();\n        for (final Card ca : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)) {\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                if (!stAb.checkConditions(StaticAbilityMode.CombatDamageToughness)) {\n',
+     'import forge.game.Game;\nimport forge.game.card.Card;\n\npublic class StaticAbilityCombatDamageToughness {\n\n    public static boolean combatDamageToughness(final Card card)  {\n        final Game game = card.getGame();\n        for (final Card ca : StaticAbilitySources.sources(game, StaticAbilityMode.CombatDamageToughness)) {   // Chimera: reused while the AI decides combat\n            for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                if (!stAb.checkConditions(StaticAbilityMode.CombatDamageToughness)) {\n'),
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilitySources.java',
+     'public final class StaticAbilitySources {\n    private StaticAbilitySources() { }\n\n    public static List<StaticAbility> withMode(final Game game, final StaticAbilityMode mode) {\n',
+     'public final class StaticAbilitySources {\n    private StaticAbilitySources() { }\n\n    /**\n     * Chimera, Dec 11 (speed only): while the AI decides its attacks or blocks, nothing in the game changes, but Forge\n     * asks "can this block that?" for every attacker and every blocker, and each answer walks every card in play for\n     * "can\'t block" / combat damage statics (an AI turn against 1,000 tokens took minutes). Inside {@link #begin}\n     * ... {@link #end}, the cards holding statics of a mode are gathered once per mode and reused; the statics\' own\n     * conditions are still checked on every call. Outside a scope (and for any other game, e.g. an AI simulation\'s\n     * copy) callers walk every card as before. -Dchimera.checkStatics=true checks each use against a fresh walk.\n     */\n    public static final boolean CHECK = Boolean.getBoolean("chimera.checkStatics");\n    private static final ThreadLocal<Scope> SCOPE = new ThreadLocal<>();\n\n    private static final class Scope {\n        final Game game;\n        final java.util.EnumMap<StaticAbilityMode, List<Card>> byMode = new java.util.EnumMap<>(StaticAbilityMode.class);\n        int depth = 1;\n        Scope(final Game game) { this.game = game; }\n    }\n\n    /** Start reusing static sources for this game on this thread (nestable; pair with {@link #end}). */\n    public static void begin(final Game game) {\n        final Scope s = SCOPE.get();\n        if (s != null && s.game == game) {\n            s.depth++;\n        } else if (s == null) {\n            SCOPE.set(new Scope(game));\n        }\n    }\n\n    public static void end(final Game game) {\n        final Scope s = SCOPE.get();\n        if (s != null && s.game == game && --s.depth == 0) {\n            SCOPE.remove();\n        }\n    }\n\n    /** Leave the scope for code that may change the game (an AI rollout); returns what {@link #resume} restores. */\n    public static Object suspend() {\n        final Scope s = SCOPE.get();\n        SCOPE.remove();\n        return s;\n    }\n\n    public static void resume(final Object token) {\n        if (token instanceof Scope s) {\n            s.byMode.clear();   // the game may have changed meanwhile\n            SCOPE.set(s);\n        }\n    }\n\n    /**\n     * The cards in the static ability source zones that hold a static of this mode, in the order\n     * {@code game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)} lists them; null outside a scope for this game.\n     */\n    public static List<Card> cardsWithMode(final Game game, final StaticAbilityMode mode) {\n        final Scope s = SCOPE.get();\n        if (s == null || s.game != game) {\n            return null;\n        }\n        List<Card> cards = s.byMode.get(mode);\n        if (cards == null) {\n            cards = new ArrayList<>();\n            for (final Card ca : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)) {\n                for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                    if (stAb.checkMode(mode)) {\n                        cards.add(ca);\n                        break;\n                    }\n                }\n            }\n            s.byMode.put(mode, cards);\n        }\n        if (CHECK) {\n            final List<Card> fresh = new ArrayList<>();\n            for (final Card ca : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES)) {\n                for (final StaticAbility stAb : ca.getStaticAbilities()) {\n                    if (stAb.checkMode(mode)) {\n                        fresh.add(ca);\n                        break;\n                    }\n                }\n            }\n            if (!fresh.equals(cards)) {\n                throw new IllegalStateException("Chimera static sources for " + mode + " went stale: " + cards + " vs " + fresh);\n            }\n        }\n        return cards;\n    }\n\n    /** {@link #cardsWithMode} in a scope, else every card in the static ability source zones (as callers did before). */\n    public static Iterable<Card> sources(final Game game, final StaticAbilityMode mode) {\n        final List<Card> cards = cardsWithMode(game, mode);\n        return cards != null ? cards : game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES);\n    }\n\n    public static List<StaticAbility> withMode(final Game game, final StaticAbilityMode mode) {\n'),
+]
+
+NEW_FILES = {
+}
+
+for path, old, new in PATCHES:
+    sub(path, old, new)
+for path, text in NEW_FILES.items():
+    target = forge / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists() or target.read_text(encoding="utf-8") != text:
+        target.write_text(text, encoding="utf-8")
+print(f"{NAME}: {len(PATCHES)} changes, {len(NEW_FILES)} new file(s)")
