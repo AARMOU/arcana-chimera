@@ -200,6 +200,8 @@ python3 "$ROOT/scripts/patch_rules_judge.py" "$APP" # owner, Dec 19: rules judge
 python3 "$ROOT/scripts/patch_multiplayer_formats.py" "$APP" # owner, Dec 20: every format in multiplayer rooms
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraRevealedCards.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_revealed_hands.py" "$APP" # owner, Dec 20: hands you may see (Telepathy) under REVEALED
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraNames.kt" "$APP/src/main/java/com/arcanatable/"
+python3 "$ROOT/scripts/patch_card_names.py" "$APP" # owner, Dec 20: accent-free card names (Lorien Revealed)
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

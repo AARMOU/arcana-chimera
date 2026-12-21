@@ -143,7 +143,7 @@ internal object ChimeraFormats {
                 lines.mapNotNull { line ->
                     val parts = line.split('\t')
                     if (parts.size < 3) null
-                    else parts[0].lowercase(Locale.ROOT) to Legality(parts[1], if (parts[2] == "any") null else parts[2].toIntOrNull() ?: 4,
+                    else cardKey(parts[0]) to Legality(parts[1], if (parts[2] == "any") null else parts[2].toIntOrNull() ?: 4,
                         parts.getOrNull(3) == "vintage-restricted")
                 }.toMap()
             }
@@ -177,7 +177,7 @@ internal object ChimeraFormats {
         val spelled = (main + sideboard).groupBy { checkName(it) }.mapValues { (_, v) -> v.map { it.trim() }.distinct() }
         fun rows(names: Collection<String>) = names.flatMap { spelled[it] ?: listOf(it) }
         val tooMany = counts.filter { (name, n) ->
-            val key = name.lowercase(Locale.ROOT)
+            val key = cardKey(name)
             if (key in BASICS) false else {
                 val l = legal[key]
                 val max = when {
@@ -191,7 +191,7 @@ internal object ChimeraFormats {
         if (tooMany.isNotEmpty()) out += Finding("Too many copies: " + tooMany.entries.joinToString { "${it.key} ×${it.value}" } + ".", rows(tooMany.keys))
         if (legal.isNotEmpty() && letter != null) {
             val notLegal = counts.keys.filter { name ->
-                val key = name.lowercase(Locale.ROOT)
+                val key = cardKey(name)
                 key !in BASICS && legal[key]?.formats?.contains(letter) != true
             }
             if (notLegal.isNotEmpty()) out += Finding("Not legal in $format: " + notLegal.take(8).joinToString() +
@@ -209,7 +209,7 @@ internal object ChimeraFormats {
         if (!on) return true
         val legal = legality()
         if (legal.isEmpty()) return true
-        val key = checkName(name).lowercase(Locale.ROOT)
+        val key = cardKey(checkName(name))
         return key in BASICS || legal[key]?.formats?.contains(LETTER[format] ?: return true) == true
     }
 
@@ -262,7 +262,7 @@ internal object ChimeraFormats {
         val counts = LinkedHashMap<String, Int>()
         for (e in entries) counts[e.name] = (counts[e.name] ?: 0) + e.count
         val candidates = counts.entries.filter { (name, _) ->
-            val key = checkName(name).lowercase(Locale.ROOT)
+            val key = cardKey(checkName(name))
             key !in BASICS && catalog?.find(name)?.typeLine?.contains("Land", ignoreCase = true) != true
         }
         val best = candidates.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }

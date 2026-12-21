@@ -61,7 +61,7 @@ object ChimeraBracket {
 
     @Volatile private var lists: Lists? = null
 
-    private fun key(name: String) = name.trim().lowercase(Locale.ROOT)
+    private fun key(name: String) = cardKey(name) // accents and all: Lórien = Lorien (owner, Dec 20)
 
     private fun parse(lines: Sequence<String>): Lists {
         val g = HashMap<String, String>(); val d = HashMap<String, String>(); val t = HashMap<String, String>(); val c = HashMap<String, String>()
