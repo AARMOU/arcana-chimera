@@ -3984,6 +3984,8 @@ public final class ArcanaForgeHost {
 
     private Map<forge.game.card.CardView, Integer> assignCombatDamage(forge.game.card.CardView attackerView, List<?> blockerViews,
             int damage, Object defenderView, boolean overrideOrder) throws Exception {
+        // Forge asks even when a zero-power Wall blocks several attackers. There is no damage to divide.
+        if (damage == 0) return java.util.Collections.emptyMap();
         Game game = match.getGame();
         Card attacker = game.findByView(attackerView);
         boolean trample = attacker != null && attacker.hasKeyword(forge.game.keyword.Keyword.TRAMPLE);

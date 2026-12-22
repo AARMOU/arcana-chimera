@@ -1812,7 +1812,7 @@ public final class PromptScenarios {
             for (int i = 0; i < 20; i++) {
                 m = s.next(30);
                 if (!interactive(m)) continue;
-                if (!s.errorCodes.isEmpty()) throw new IllegalStateException("Wall block refused: " + s.errorCodes);
+                if (!s.errorCodes.isEmpty()) throw new IllegalStateException("Error during Wall combat: " + s.errorCodes);
                 state = m.getJSONObject("state");
                 if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Wall of Glare").isEmpty()
                         && life(state, ArcanaForgeHost.HUMAN_ID) == 20) {
@@ -1821,6 +1821,8 @@ public final class PromptScenarios {
                 }
                 JSONObject d = m.optJSONObject("pendingDecision");
                 if (d != null) {
+                    if ("AssignDamageDecision".equals(d.optString("type")) && d.getInt("availablePower") == 0)
+                        throw new IllegalStateException("Asked to divide zero damage");
                     if (s.fresh(d)) s.answer(d, OneTurnProof.answer(d));
                     continue;
                 }
