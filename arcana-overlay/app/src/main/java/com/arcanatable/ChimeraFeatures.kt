@@ -372,6 +372,7 @@ internal fun TableController.ChimeraFeatureLayer() {
     if (ChimeraFeatures.historyOpen) HistoryWindow()
     if (ChimeraLegal.open) ChimeraLegalDialog()
     ChimeraRevealedCardsWindow() // owner, Dec 20: cards Forge showed you (Peek, a tutor's reveal...)
+    ChimeraKnownLibraryOpener() // owner, Dec 21: your top card tapped on your area or in the hand drawer
 }
 
 @Composable
