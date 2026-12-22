@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-krrik-extort")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-visibility", "Z-krrik-extort")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -49,7 +49,7 @@ public final class PromptScenarios {
                     : name.equals("Z-phyrexian-hand") ? lifePayment(false, "", 4, "K'rrik, Son of Yawgmoth", "Pay 6 life", 34)
                     : name.equals("Z-phyrexian-mana") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Mana only", 40)
                     : name.equals("Z-phyrexian-life") ? lifePayment(false, "", 7, "K'rrik, Son of Yawgmoth", "Always as much life", 34)
-                    : name.equals("Z-top-of-library") ? topOfLibrary() : name.equals("Z-hand-revealed") ? handRevealed() : name.equals("Z-peek-reveal") ? peekReveal() : name.equals("Z-revealed-top") ? revealedTop() : name.equals("Z-krrik-extort") ? krrikExtort() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("Z-top-of-library") ? topOfLibrary() : name.equals("Z-hand-revealed") ? handRevealed() : name.equals("Z-peek-reveal") ? peekReveal() : name.equals("Z-revealed-top") ? revealedTop() : name.equals("Z-visibility") ? visibility() : name.equals("Z-krrik-extort") ? krrikExtort() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1326,6 +1326,46 @@ public final class PromptScenarios {
             } finally { s.close(); }
         }
         return "PASS: Courser of Kruphix showed the AI's top card at place 0, nothing else; without it nothing";
+    }
+
+    /**
+     * Owner, Dec 21 (audit of what reaches the screen), what you may and may not see, as Forge rules it:
+     * your own face-down creature shows its face; the AI's doesn't; your card exiled face down with no permission to
+     * look doesn't either; each player's counters, Ring temptations and speed reach you.
+     */
+    private static String visibility() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "humanlife=20", "ailife=20",
+                "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanhand=Llanowar Elves",
+                "humanbattlefield=Forest;Hill Giant|FaceDown", "aibattlefield=Forest;Grizzly Bears|FaceDown",
+                "humanexile=Lightning Bolt|FaceDown", "humancounters=ENERGY=3,EXPERIENCE=1", "aicounters=POISON=4",
+                "humannumringtemptedyou=2", "humanspeed=2", "aihand="), "Llanowar Elves", 0, false);
+        try {
+            JSONObject m = s.next(60);
+            while (!interactive(m)) m = s.next(60);
+            JSONObject state = m.getJSONObject("state"), cards = state.getJSONObject("cards");
+            java.util.Map<String, java.util.List<String>> faceDown = new java.util.TreeMap<>();
+            for (String id : cards.keySet()) {
+                JSONObject c = cards.getJSONObject(id);
+                if (!c.optBoolean("isFaceDown")) continue;
+                String where = (c.optString("ownerId").equals(ArcanaForgeHost.HUMAN_ID) ? "you" : "ai") + "-" + c.optString("zoneType", c.optString("zone"));
+                faceDown.computeIfAbsent(where, k -> new ArrayList<>()).add(c.optString("name"));
+            }
+            String seen = faceDown.toString();
+            if (!seen.contains("Hill Giant")) return "FAIL: your own face-down creature should show its face: " + seen;
+            if (seen.contains("Grizzly Bears")) return "FAIL: the AI's face-down creature leaked: " + seen;
+            if (seen.contains("Lightning Bolt")) return "FAIL: your card exiled face down without permission showed its face: " + seen;
+            JSONArray players = state.getJSONArray("players");
+            String you = null, ai = null;
+            for (int i = 0; i < players.length(); i++) {
+                JSONObject p = players.getJSONObject(i);
+                String status = String.valueOf(p.optJSONObject("chimeraStatus"));
+                if (p.optString("playerId").equals(ArcanaForgeHost.HUMAN_ID)) you = status; else ai = status;
+            }
+            if (you == null || !you.contains("\"Energy\":3") || !you.contains("\"Experience\":1") || !you.contains("\"ringTempted\":2") || !you.contains("\"speed\":2"))
+                return "FAIL: your counters, Ring and speed should reach you: " + you;
+            if (ai == null || !ai.contains("\"Poison\":4")) return "FAIL: the AI's poison should reach you: " + ai;
+            return "PASS: face-down cards as Forge rules (" + seen + "); counters you " + you + ", AI " + ai;
+        } finally { s.close(); }
     }
 
     private static String topOfLibrary() throws Exception {

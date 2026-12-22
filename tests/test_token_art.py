@@ -13,7 +13,7 @@ def test_tokens_use_a_chosen_picture_then_forges_printing_then_the_name():
     for v in ("c", "src"):
         a = HOST.index(f"String img = {v}.isToken() ? chosenPicture(")
         b = HOST.index(f"if (img == null && {v}.isToken()) img = tokenPicture({v});", a)
-        c = HOST.index(f"if (img == null) img = picture({v}.getName()", b)
+        c = HOST.index("if (img == null) img = picture(", b)  # a face-down card you may see: its real face's name (Dec 21)
         assert a < b < c
     assert "ArcanaForgeHost.chosenPictures = java.util.function.BiFunction { name, seat -> ChimeraPictures.chosen(name, seat) }" in CORE
     assert "fun chosen(rawName: String, seatId: String?)" in PICS

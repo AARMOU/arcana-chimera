@@ -204,6 +204,8 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraNames.kt" "$AP
 python3 "$ROOT/scripts/patch_card_names.py" "$APP" # owner, Dec 20: accent-free card names (Lorien Revealed)
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraKnownLibrary.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_known_library.py" "$APP" # owner, Dec 21: known library cards (top card any time, revealed tops)
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPlayerStatus.kt" "$APP/src/main/java/com/arcanatable/"
+python3 "$ROOT/scripts/patch_player_status.py" "$APP" # owner, Dec 21: player counters, designations, command zone, day/night
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

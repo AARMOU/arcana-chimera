@@ -2807,7 +2807,8 @@ public final class ArcanaForgeHost {
                     .put("graveyardSize", p.getCardsIn(ZoneType.Graveyard).size()).put("exileSize", p.getCardsIn(ZoneType.Exile).size())
                     .put("landsPlayedThisTurn", p.getLandsPlayedThisTurn()).put("hasLost", p.hasLost()).put("poisonCounters", p.getPoisonCounters())
                     .put("maxHandSize", p.getMaxHandSize()).put("commanderDamage", commanderDamage(p)).put("activeEffects", new JSONArray())
-                    .put("manaPool", manaPool(p)).put("commanderTax", commanderTax(p))));
+                    .put("manaPool", manaPool(p)).put("commanderTax", commanderTax(p))
+                    .put("chimeraStatus", playerStatus(game, p))));
         }
         JSONArray stack = new JSONArray();
         List<forge.game.spellability.SpellAbilityStackInstance> items = new ArrayList<>();
@@ -2829,6 +2830,7 @@ public final class ArcanaForgeHost {
                 .put("priorityPlayerId", ph.getPriorityPlayer() == null ? JSONObject.NULL : playerId(ph.getPriorityPlayer()))
                 .put("turnNumber", ph.getTurn()).put("isGameOver", game.isGameOver()).put("winnerId", game.isGameOver() ? winnerId(game) : JSONObject.NULL)
                 .put("combat", JSONObject.NULL).put("gameLog", timedGameLog(game, viewer))
+                .put("chimeraDayNight", game.isDay() ? "Day" : game.isNight() ? "Night" : JSONObject.NULL)
                 .put("chimeraDefenders", defenders(stateCombat))
                 .put("chimeraAlways", new JSONArray(new java.util.TreeSet<>(alwaysNames.values()))), "state");
     }
@@ -3058,10 +3060,10 @@ public final class ArcanaForgeHost {
         // The picture: Arcana's mulligan screen shows only this field, and the table otherwise looks every card up
         // on Scryfall one at a time (owner, Nov 8 23:06: blank cards, no art on the mulligan screen).
         // Forge's internal effect objects ("Commander Effect") have no picture (owner, Nov 9 diagnostics).
-        if ((!card.optBoolean("isFaceDown") || c.getController() == youPlayer()) && !internalEffect(c)) {
+        if ((!card.optBoolean("isFaceDown") || faceUpFor(c)) && !internalEffect(c)) {
             String img = c.isToken() ? chosenPicture(c.getName(), c.getOwner() == null ? null : playerId(c.getOwner())) : null;
             if (img == null && c.isToken()) img = tokenPicture(c);
-            if (img == null) img = picture(c.getName(), c.getOwner() == null ? null : playerId(c.getOwner()));
+            if (img == null) img = picture(card.optBoolean("isFaceDown") ? card.optString("revealedName") : c.getName(), c.getOwner() == null ? null : playerId(c.getOwner()));
             if (img != null) card.put("imageUri", img);
         }
         return fill(card, "card");
@@ -3189,7 +3191,7 @@ public final class ArcanaForgeHost {
         // not just what is printed. Keywords as Forge has them (granted ones too: Equipment's flying, an anthem's
         // haste), with their full titles ("Protection from red", "Ward {2}"); the Auras and Equipment attached; and
         // the base power/toughness, so the table can tell a buffed creature from a shrunk one.
-        if (!c.isFaceDown() || c.getController() == youPlayer()) {
+        if (faceUpFor(c)) {
             try {
                 java.util.LinkedHashSet<String> kw = new java.util.LinkedHashSet<>(), titles = new java.util.LinkedHashSet<>();
                 for (forge.game.keyword.KeywordInterface ki : shownKeywords(c)) {
@@ -3207,11 +3209,62 @@ public final class ArcanaForgeHost {
         }
         if (c.getDamage() > 0) card.put("damage", c.getDamage());
         card.put("isToken", c.isToken()).put("isCommander", c.isCommander());
-        if (c.isFaceDown()) { // hidden from opponents: no name, text or cost
+        if (c.isFaceDown()) { // hidden unless Forge lets this player see its face: no name, text or cost
             card.put("isFaceDown", true);
-            PlayerControllerHuman you = humanController();
-            if (you == null || c.getController() != you.getPlayer()) card.put("name", "Face-down card").put("oracleText", "").put("manaCost", "").put("typeLine", "Creature");
+            if (!faceUpFor(c)) card.put("name", "Face-down card").put("oracleText", "").put("manaCost", "")
+                    .put("typeLine", c.isInZone(ZoneType.Battlefield) || c.isInZone(ZoneType.Stack) ? "Creature" : "Card");
+            else { // Owner, Dec 21: a face-down card this player may look at (their own morph, Gonti) shows its real face
+                forge.game.card.CardState face = c.getState(forge.card.CardStateName.Original);
+                String real = face == null ? "" : face.getName();
+                if (real != null && !real.isEmpty()) {
+                    card.put("name", real).put("revealedName", real)
+                            .put("oracleText", face.getOracleText() == null ? "" : face.getOracleText())
+                            .put("manaCost", face.getManaCost() == null ? "" : face.getManaCost().getShortString())
+                            .put("typeLine", "Face down · " + face.getType());
+                }
+            }
         }
+    }
+
+    /**
+     * Owner, Dec 21 (audit of what reaches the screen): a player's counters and designations, all public. Only poison was
+     * sent (and the app never showed it): energy, experience, rad, tickets..., the monarch, the initiative, the city's
+     * blessing, the Ring's temptations and speed now reach every player. {"counters":{"Energy":3},"designations":[..],
+     * "ringTempted":n,"speed":n}
+     */
+    private static JSONObject playerStatus(Game game, Player p) throws Exception {
+        JSONObject counters = new JSONObject();
+        try {
+            for (com.google.common.collect.Multiset.Entry<forge.game.card.CounterType> e : p.getCounters().entrySet()) {
+                if (e.getCount() <= 0 || e.getElement() == null) continue;
+                String name = e.getElement().getName();
+                if (name == null || name.isEmpty()) continue;
+                name = name.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + name.substring(1).toLowerCase(java.util.Locale.ROOT);
+                counters.put(name, e.getCount());
+            }
+        } catch (RuntimeException ignored) { }
+        if (p.getPoisonCounters() > 0) counters.put("Poison", p.getPoisonCounters());
+        JSONArray designations = new JSONArray();
+        if (game.getMonarch() == p) designations.put("Monarch");
+        if (game.getHasInitiative() == p) designations.put("Initiative");
+        if (p.hasBlessing()) designations.put("City's blessing");
+        return new JSONObject().put("counters", counters).put("designations", designations)
+                .put("ringTempted", p.getNumRingTemptedYou()).put("speed", p.getSpeed());
+    }
+
+    /**
+     * Owner, Dec 21 (audit of what reaches the screen): whether this view's player may see a face-down card's real face,
+     * by Forge's own rule (CardView.canFaceDownBeShownTo). Arcana used "you control it": that hid cards a rule lets you
+     * look at (Gonti, Lord of Luxury exiles an opponent's card face down for you) and showed you your own card that an
+     * opponent's effect exiled face down. Your face-down creatures and spells, foretold and hideaway cards still show.
+     */
+    private boolean faceUpFor(Card c) {
+        if (!c.isFaceDown()) return true;
+        PlayerControllerHuman you = humanController();
+        Player viewer = you == null ? null : you.getPlayer();
+        if (viewer == null) return false;
+        try { return c.getView().canFaceDownBeShownTo(viewer.getView()); }
+        catch (RuntimeException e) { return c.getController() == viewer && c.isInZone(ZoneType.Battlefield); }
     }
 
     /** "warp", "flashback", "more than meets the eye": Forge's alternative-cost name as a player would say it. */
