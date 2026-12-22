@@ -1,6 +1,9 @@
 package org.arcanachimera.forgehost;
 
 import forge.util.MyRandom;
+import forge.game.card.Card;
+import forge.game.player.Player;
+import forge.game.zone.ZoneType;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -185,12 +188,66 @@ public final class SoakTest {
         System.exit(failures.isEmpty() ? 0 : 1);
     }
 
+    /** Check the received payload against the hand holder and Forge grants at serialization time.
+     * Each array belongs to one snapshot. Keep no card names or references to games, and let
+     * discarded or superseded updates release their permissions. Nothing goes on the wire. */
+    static final class HandWatch implements ArcanaForgeHost.HandProbe {
+        private record Grant(String seat, String owner, Set<String> allowed) {}
+        private final Map<JSONArray, Grant> grants = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+        private final Set<String> reported = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+        @Override public void capture(String seat, Player viewer, String ownerId, Player holder, JSONArray ids) {
+            boolean shared = holder.sharesTeamWith(viewer) || holder.getControllingPlayer() == viewer;
+            Set<String> allowed = new HashSet<>();
+            for (Card c : holder.getCardsIn(ZoneType.Hand)) {
+                if (shared || c.mayPlayerLook(viewer)) allowed.add("f" + c.getId());
+                else if (c.getView().getController() != null && c.getView().canBeShownTo(viewer.getView())
+                        && reported.add("stale"))
+                    System.out.println("SOAK HAND rejected a public view of a private card, view zone=" + c.getView().getZone());
+            }
+            if (!allowed.isEmpty()) grants.put(ids, new Grant(seat, ownerId, allowed));
+        }
+
+        String check(String me, JSONObject state) {
+            JSONObject cards = state.getJSONObject("cards");
+            Set<String> listed = new HashSet<>();
+            for (Object z : state.getJSONArray("zones")) {
+                JSONObject zone = (JSONObject) z, id = zone.getJSONObject("zoneId");
+                if (!"Hand".equals(id.optString("zoneType"))) continue;
+                String owner = id.getString("ownerId");
+                JSONArray ids = zone.getJSONArray("cardIds");
+                boolean mine = owner.equals(me);
+                if (!mine && !Boolean.FALSE.equals(zone.opt("isVisible"))) return "FAIL MULTI visible hand zone for " + owner;
+                Grant grant = mine || ids.length() == 0 ? null : grants.get(ids);
+                for (Object key : ids) {
+                    String cid = (String) key;
+                    if (!mine && (grant == null || !me.equals(grant.seat()) || !owner.equals(grant.owner()) || !grant.allowed().contains(cid)))
+                        return "FAIL MULTI " + me + " received an unauthorized card from " + owner + "'s hand";
+                    JSONObject card = cards.optJSONObject(cid);
+                    if (card == null || !cid.equals(card.optString("id")) || !owner.equals(card.optString("ownerId")) || !listed.add(cid)
+                            || !"Hand".equals(card.getJSONObject("zone").optString("zoneType")))
+                        return "FAIL MULTI invalid hand entry for " + owner;
+                }
+                if (!mine && ids.length() > 0 && reported.add("granted"))
+                    System.out.println("SOAK HAND checked authorized reveal for " + me + " from " + owner + " (" + ids.length() + " cards)");
+            }
+            // A card object alone also exposes its identity even if the zone omitted its ID.
+            for (String cid : cards.keySet()) {
+                JSONObject zone = cards.getJSONObject(cid).optJSONObject("zone");
+                if (zone != null && "Hand".equals(zone.optString("zoneType")) && !listed.contains(cid))
+                    return "FAIL MULTI unlisted hand card in state.cards";
+            }
+            return null;
+        }
+    }
+
     /** One game: the bot plays seat 0; Forge AIs play the rest. */
     static final class Game {
         final long seed; Random rng; final List<Deck> decks; final int turnLimit; final String forgeDir;
         final ArcanaForgeHost.AiStrength ai;
         final LinkedBlockingQueue<JSONObject> inbox = new LinkedBlockingQueue<>();
         final ProtocolGuard guard = new ProtocolGuard();
+        HandWatch hands = new HandWatch();
         { guard.trackQuestions(); } // owner, Nov 12: a table that wipes an unanswered question is a failure
         final Set<String> answered = new HashSet<>();
         final Map<String, Integer> decisionTypes = new LinkedHashMap<>();
@@ -240,6 +297,7 @@ public final class SoakTest {
 
         String play() throws Exception {
             ArcanaForgeHost host = new ArcanaForgeHost(m -> { guard.observe(m); inbox.add(m); });
+            host.handProbeForTest = hands;
             host.aiStrength = ai;
             List<ArcanaForgeHost.Seat> seats = new ArrayList<>();
             for (int i = 0; i < decks.size(); i++) seats.add(new ArcanaForgeHost.Seat(i == 0 ? "Bot" : "AI " + i, decks.get(i).cards(), decks.get(i).commander()));
@@ -249,6 +307,7 @@ public final class SoakTest {
                 Game g = new Game(seed * 31 + i, new Random(seed * 31 + i), decks, turnLimit, ai, forgeDir);
                 g.me = i == 1 ? ArcanaForgeHost.AI_ID : ArcanaForgeHost.AI_ID + "-" + i;
                 g.rules.me = g.me;
+                g.hands = hands;
                 guests.add(g);
                 host.addGuest(g.me, new ArcanaForgeHost.Seat("Friend " + i, decks.get(i).cards(), decks.get(i).commander()),
                         m -> { g.guard.observe(m); g.inbox.add(m); });
@@ -528,14 +587,11 @@ public final class SoakTest {
             return null;
         }
 
-        /** Multiplayer: each person sees their own hand only, and is asked and offered actions as themselves. */
+        /** Multiplayer: each seat sees only permitted cards, questions and actions. */
         String privacy(JSONObject m, JSONObject st) {
             if (!st.optString("viewingPlayerId").equals(me)) return "FAIL MULTI " + me + " got the table as seen by " + st.optString("viewingPlayerId");
-            for (Object z : st.getJSONArray("zones")) {
-                JSONObject zone = (JSONObject) z, id = zone.getJSONObject("zoneId");
-                if (id.optString("zoneType").equals("Hand") && !id.optString("ownerId").equals(me) && zone.getJSONArray("cardIds").length() > 0)
-                    return "FAIL MULTI " + me + " can see " + id.optString("ownerId") + "'s hand";
-            }
+            String handProblem = hands.check(me, st);
+            if (handProblem != null) return handProblem;
             JSONObject d = m.optJSONObject("pendingDecision");
             if (d != null && !d.optString("playerId").equals(me)) return "FAIL MULTI " + me + " got " + d.optString("playerId") + "'s question: " + d.optString("prompt");
             JSONArray legal = m.optJSONArray("legalActions");

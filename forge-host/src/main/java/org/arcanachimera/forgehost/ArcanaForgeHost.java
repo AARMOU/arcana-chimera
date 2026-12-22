@@ -2783,8 +2783,16 @@ public final class ArcanaForgeHost {
                 // this viewer may see (Telepathy, Revelation, a card revealed from a hand...) go out too, as Forge decides;
                 // Arcana shows them under that player's REVEALED button. The zone stays not visible (the rest are hidden).
                 if (z == ZoneType.Hand && viewer != null && p != viewer) {
+                    HandProbe probe = primary.handProbeForTest;
+                    if (probe != null) probe.capture(me, viewer, pid, p, ids);
                     for (Card c : in) {
-                        if (c.getView().canBeShownTo(viewer.getView())) { ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); }
+                        // Forge treats a zoneless view as public. During a move, wait for the view to
+                        // agree with the hand before trusting its per-viewer permission.
+                        var view = c.getView();
+                        if (view.getZone() == ZoneType.Hand && p.getView().equals(view.getController())
+                                && view.canBeShownTo(viewer.getView())) {
+                            ids.put(cardId(c)); cards.put(cardId(c), card(c, z));
+                        }
                     }
                 }
                 JSONArray positions = null;
@@ -4042,6 +4050,10 @@ public final class ArcanaForgeHost {
     // ---------------------------------------------------------------- test hooks (headless proof only)
 
     private volatile String startBoardForTest;
+    // Snapshot permissions while building a hand. A queued table may outlive a temporary reveal.
+    interface HandProbe { void capture(String seat, Player viewer, String ownerId, Player holder, JSONArray ids); }
+    volatile HandProbe handProbeForTest;
+    JSONObject stateForTest(Player viewer) throws Exception { return state(gameForTest(), viewer); }
 
     /**
      * Test-only: the board to start from, as a Forge GameState script. Applied by Forge's own puzzle-mode start hook
