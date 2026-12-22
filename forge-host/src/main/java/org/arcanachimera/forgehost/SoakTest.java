@@ -474,7 +474,7 @@ public final class SoakTest {
                     turn = st.optInt("turnNumber");
                     String broken = rules.check(host, m, st, seats);
                     if (broken != null) return broken;
-                    String leak = privacy(m, st);
+                    String leak = privacy(host, m, st);
                     if (leak != null) return leak;
                     JSONArray evs = m.optJSONArray("events");
                     if (evs != null) for (int i = 0; i < evs.length(); i++) {
@@ -529,12 +529,17 @@ public final class SoakTest {
         }
 
         /** Multiplayer: each person sees their own hand only, and is asked and offered actions as themselves. */
-        String privacy(JSONObject m, JSONObject st) {
+        String privacy(ArcanaForgeHost host, JSONObject m, JSONObject st) {
             if (!st.optString("viewingPlayerId").equals(me)) return "FAIL MULTI " + me + " got the table as seen by " + st.optString("viewingPlayerId");
             for (Object z : st.getJSONArray("zones")) {
                 JSONObject zone = (JSONObject) z, id = zone.getJSONObject("zoneId");
-                if (id.optString("zoneType").equals("Hand") && !id.optString("ownerId").equals(me) && zone.getJSONArray("cardIds").length() > 0)
-                    return "FAIL MULTI " + me + " can see " + id.optString("ownerId") + "'s hand";
+                if (id.optString("zoneType").equals("Hand") && !id.optString("ownerId").equals(me)) {
+                    // Owner, Dec 21: a card Forge lets you see (Thoughtseize, Telepathy) is not a leak; anything else is
+                    JSONArray ids = zone.getJSONArray("cardIds");
+                    for (int i = 0; i < ids.length(); i++)
+                        if (!host.mayShowForTest(me, ids.optString(i)))
+                            return "FAIL MULTI " + me + " can see " + id.optString("ownerId") + "'s hand (" + ids.optString(i) + ", which Forge doesn't let them see)";
+                }
             }
             JSONObject d = m.optJSONObject("pendingDecision");
             if (d != null && !d.optString("playerId").equals(me)) return "FAIL MULTI " + me + " got " + d.optString("playerId") + "'s question: " + d.optString("prompt");

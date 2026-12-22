@@ -742,6 +742,9 @@ public final class ArcanaForgeHost {
     private static GameRules rules(boolean commander) {
         GameRules r = new GameRules(commander ? GameType.Commander : GameType.Constructed);
         if (commander) r.addAppliedVariant(GameType.Commander);
+        // Owner, Dec 21 (odd windows at the start of the game): Forge's "AI can't play these cards well" warning lists the
+        // AI's deck for deck builders; it reached the table as a reveal. Not a game event: off.
+        r.setWarnAboutAICards(false);
         return r;
     }
 
@@ -3333,6 +3336,17 @@ public final class ArcanaForgeHost {
         return null;
     }
 
+    /** Test-only: may the person seated as playerId see this card now, by Forge's own rules (Thoughtseize, Telepathy)? */
+    public boolean mayShowForTest(String playerId, String cardId) {
+        Game g = gameForTest();
+        if (g == null || cardId == null || !cardId.startsWith("f")) return false;
+        try {
+            Card c = g.findById(Integer.parseInt(cardId.substring(1)));
+            for (Player p : g.getPlayers()) if (playerId(p).equals(playerId)) return c != null && c.getView().canBeShownTo(p.getView());
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
     private String playerId(Player p) {
         if (p == null) return AI_ID;
         String id = seatIds.get(p.getRegisteredPlayer());
@@ -4541,6 +4555,9 @@ public final class ArcanaForgeHost {
         return false;
     }
 
+    private Object lastRevealSource;
+    private final java.util.Set<String> lastRevealIds = new java.util.HashSet<>();
+
     /** Every reveal sent to the app, for tests: "message: card, card". */
     public final List<String> revealsForTest = java.util.Collections.synchronizedList(new ArrayList<>());
 
@@ -4554,6 +4571,7 @@ public final class ArcanaForgeHost {
             String title = args.length > 0 && args[0] != null ? String.valueOf(args[0]).trim() : "Revealed";
             List<?> items = args.length > 1 && args[1] instanceof List<?> l ? l : java.util.Collections.emptyList();
             Game game = match == null ? null : match.getGame();
+            title = revealTitle(title, game);
             JSONArray cards = new JSONArray(), other = new JSONArray();
             List<String> names = new ArrayList<>();
             for (Object o : items) {
@@ -4565,11 +4583,45 @@ public final class ArcanaForgeHost {
                     other.put(String.valueOf(o)); names.add(String.valueOf(o));
                 }
             }
+            // Owner, Dec 21: Cultivate showed the Mountains from the library, then again on their way to the hand. One window per
+            // spell: cards this same resolving spell or ability already showed are not shown twice.
+            Object resolving = null;
+            try { resolving = game == null ? null : game.getStack().getResolvingAbility(); } catch (RuntimeException ignored) { }
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            for (int i = 0; i < cards.length(); i++) ids.add(cards.getJSONObject(i).optString("id"));
+            if (resolving == null || resolving != lastRevealSource) { lastRevealSource = resolving; lastRevealIds.clear(); }
+            else if (!ids.isEmpty() && other.length() == 0 && lastRevealIds.containsAll(ids)) return;
+            lastRevealIds.addAll(ids);
             revealsForTest.add(title + ": " + String.join(", ", names));
+            if (System.getenv("CHIMERA_REVEAL_LOG") != null) { StringBuilder st = new StringBuilder(); for (StackTraceElement e : new Throwable().getStackTrace()) { String k = e.getClassName(); if (k.startsWith("forge.game") && !k.contains("PlayerController")) { st.append(k.substring(k.lastIndexOf('.') + 1)).append(':').append(e.getLineNumber()).append(' '); if (st.length() > 160) break; } } System.out.println("REVEALLOG " + title + " :: " + names + " :: " + st); }
             sink.accept(new JSONObject().put("type", "chimeraRevealCards").put("title", title).put("cards", cards).put("items", other));
         } catch (Exception e) {
             error("Forge showed you some cards but Arcana couldn't display them: " + describe(e));
         }
+    }
+
+    /**
+     * Owner, Dec 21 ("odd descriptions"): Forge's generic "Looking at cards in AI · Bello's library" (also
+     * "Gamble - Looking at cards in your library") says neither what showed the cards nor that they were revealed.
+     * Becomes "AI · Bello's library · Cultivate" (shown as "Revealed · AI · Bello's library · Cultivate"): the zone Forge
+     * named, then the spell or ability doing it.
+     */
+    static String revealTitle(String title, Game game) {
+        final String look = "Looking at cards in ";
+        int at = title.indexOf(look);
+        if (at < 0) return title;
+        String where = title.substring(at + look.length()).trim(), source = title.substring(0, at).trim();
+        if (source.endsWith("-")) source = source.substring(0, source.length() - 1).trim();
+        if (source.isEmpty() && game != null) {
+            try {
+                SpellAbility sa = game.getStack().getResolvingAbility();
+                Card host = sa == null ? null : sa.getHostCard();
+                if (host != null && !host.isFaceDown()) source = host.getName();
+            } catch (RuntimeException ignored) { }
+        }
+        if (where.isEmpty()) where = "Hidden zone";
+        else if (where.startsWith("your ")) where = "Your " + where.substring(5);
+        return where + (source.isEmpty() ? "" : " \u00b7 " + source); // the app titles it "Revealed · ..."
     }
 
     /** Stop only where Arcana normally stops: main phases and combat declarations. */

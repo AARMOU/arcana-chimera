@@ -38,3 +38,12 @@ def test_build_runs_the_patch_after_known_library():
     build = (ROOT / "scripts/build_arcana_forge_apk.sh").read_text()
     assert build.index("patch_known_library.py") < build.index("patch_player_status.py")
     assert "ChimeraPlayerStatus.kt" in build
+
+
+def test_reveal_windows_say_what_and_skip_noise():
+    """Owner, Dec 21: odd reveal windows at game start and during play."""
+    assert "r.setWarnAboutAICards(false);" in HOST
+    assert "static String revealTitle(String title, Game game)" in HOST
+    assert "lastRevealIds.containsAll(ids)" in HOST
+    soak = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java").read_text()
+    assert "host.mayShowForTest(me, ids.optString(i))" in soak
