@@ -1248,9 +1248,66 @@ public final class PromptScenarios {
                     return "FAIL: the AI's hand zone should stay hidden with its real size: " + aiZone;
                 if (telepathy && !seen.equals(want)) return "FAIL: with Telepathy you should see the AI's hand " + want + ", got " + seen;
                 if (!telepathy && !seen.isEmpty()) return "FAIL: without Telepathy the AI's hand leaked: " + seen;
+                checkHandPrivacy(s.host, telepathy);
             } finally { s.close(); }
         }
-        return "PASS: Telepathy showed the AI's whole hand (zone still hidden); without it nothing was shown";
+        return "PASS: hidden, Telepathy, temporary single-card grant and revocation, stale view and injected leaks";
+    }
+
+    private static void checkHandPrivacy(ArcanaForgeHost host, boolean telepathy) throws Exception {
+        forge.game.player.Player viewer = null, other = null;
+        for (var p : host.gameForTest().getRegisteredPlayers()) {
+            if (p.getController() instanceof forge.player.PlayerControllerHuman) viewer = p;
+            else other = p;
+        }
+        if (viewer == null || other == null) throw new IllegalStateException("Missing hand test seats");
+        String me = ArcanaForgeHost.HUMAN_ID;
+        SoakTest.HandWatch watch = new SoakTest.HandWatch();
+        host.handProbeForTest = watch;
+        JSONObject state = host.stateForTest(viewer);
+        String problem = watch.check(me, state);
+        if (problem != null) throw new IllegalStateException(problem);
+        if (telepathy) return;
+
+        var hand = new ArrayList<>(other.getCardsIn(forge.game.zone.ZoneType.Hand));
+        var first = hand.get(0);
+        String one = "f" + first.getId(), hidden = "f" + hand.get(1).getId();
+        // Simulate an update during a zone transition. Forge considers a zoneless view public.
+        var view = first.getView();
+        var saved = view.getZone();
+        try {
+            view.set(forge.trackable.TrackableProperty.Zone, null);
+            if (!view.canBeShownTo(viewer.getView())) throw new IllegalStateException("Expected a public zoneless view");
+            JSONObject stale = host.stateForTest(viewer);
+            if (stale.getJSONObject("cards").has(one) || watch.check(me, stale) != null)
+                throw new IllegalStateException("A zoneless view exposed a private hand card");
+        } finally { view.set(forge.trackable.TrackableProperty.Zone, saved); }
+
+        JSONObject partial;
+        first.addMayLookTemp(viewer);
+        try { partial = host.stateForTest(viewer); }
+        finally { first.removeMayLookTemp(viewer); }
+        JSONObject revoked = host.stateForTest(viewer);
+        // Read the earlier update after revocation, as the soak bot can do.
+        if (watch.check(me, partial) != null || !partial.getJSONObject("cards").has(one)
+                || partial.getJSONObject("cards").has(hidden) || watch.check(me, revoked) != null
+                || revoked.getJSONObject("cards").has(one)) throw new IllegalStateException("Incorrect temporary hand reveal");
+        for (Object z : partial.getJSONArray("zones")) {
+            JSONObject zone = (JSONObject) z, id = zone.getJSONObject("zoneId");
+            if (!"Hand".equals(id.optString("zoneType")) || me.equals(id.optString("ownerId"))) continue;
+            JSONArray ids = zone.getJSONArray("cardIds");
+            if (ids.length() != 1 || !one.equals(ids.getString(0))) throw new IllegalStateException("Expected one visible card");
+            zone.put("isVisible", true);
+            if (watch.check(me, partial) == null) throw new IllegalStateException("Visible hand zone was accepted");
+            zone.put("isVisible", false);
+            ids.put(hidden);
+            String leak = watch.check(me, partial);
+            if (leak == null || !leak.contains("unauthorized")) throw new IllegalStateException("Extra hand ID was accepted");
+            revoked.getJSONObject("cards").put(one, partial.getJSONObject("cards").getJSONObject(one));
+            if (watch.check(me, revoked) == null) throw new IllegalStateException("Unlisted hand object was accepted");
+            return;
+        }
+        throw new IllegalStateException("Missing opponent hand");
     }
 
     /**
