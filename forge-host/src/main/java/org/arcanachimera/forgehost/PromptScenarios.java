@@ -1860,6 +1860,53 @@ public final class PromptScenarios {
     /** Your commander (Ayula) is Shocked: you must be asked to move it to the command zone, and be able to recast it. */
     // ------------------------------------------------------------------ L/M. refused blocks (phone, Nov 9 11:27)
 
+    /** Exercise the limits the phone sees, then block three identical attackers with one Wall. */
+    private static void checkMultipleBlocks() throws Exception {
+        Session s = new Session(String.join("\n",
+                "activeplayer=ai", "activephase=COMBAT_DECLARE_BLOCKERS", "removesummoningsickness=true",
+                "humanlife=20", "ailife=20", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Memnite;Two-Headed Giant of Foriys;Wall of Glare", "humanhand=",
+                "aibattlefield=Grizzly Bears|Attacking;Grizzly Bears|Attacking;Grizzly Bears|Attacking", "aihand="), "Wall of Glare");
+        try {
+            JSONObject m = s.next(60), state = m.getJSONObject("state");
+            JSONObject block = OneTurnProof.find(m.getJSONArray("legalActions"), "DeclareBlockers");
+            if (block == null) throw new IllegalStateException("No block prompt for Wall of Glare");
+            JSONObject caps = block.getJSONObject("blockerMaxBlockCounts");
+            String[] names = {"Memnite", "Two-Headed Giant of Foriys", "Wall of Glare"};
+            for (int i = 0; i < names.length; i++) {
+                String id = battlefield(state, ArcanaForgeHost.HUMAN_ID, names[i]).get(0);
+                if (caps.optInt(id) != i + 1) throw new IllegalStateException(names[i] + " block limit: " + caps);
+            }
+            List<String> attackers = battlefield(state, ArcanaForgeHost.AI_ID, "Grizzly Bears");
+            if (attackers.size() != 3) throw new IllegalStateException("Expected three Bears");
+            String wall = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Wall of Glare").get(0);
+            s.send(new JSONObject(block.getJSONObject("action").toString())
+                    .put("blockers", new JSONObject().put(wall, new JSONArray(attackers))));
+            for (int i = 0; i < 20; i++) {
+                m = s.next(30);
+                if (!interactive(m)) continue;
+                if (!s.errorCodes.isEmpty()) throw new IllegalStateException("Error during Wall combat: " + s.errorCodes);
+                state = m.getJSONObject("state");
+                if (battlefield(state, ArcanaForgeHost.HUMAN_ID, "Wall of Glare").isEmpty()
+                        && life(state, ArcanaForgeHost.HUMAN_ID) == 20) {
+                    System.out.println("  Block limits 1/2/3. Wall of Glare blocked three Bears, player took no damage.");
+                    return;
+                }
+                JSONObject d = m.optJSONObject("pendingDecision");
+                if (d != null) {
+                    if ("AssignDamageDecision".equals(d.optString("type")) && d.getInt("availablePower") == 0)
+                        throw new IllegalStateException("Asked to divide zero damage");
+                    if (s.fresh(d)) s.answer(d, OneTurnProof.answer(d));
+                    continue;
+                }
+                JSONObject pass = OneTurnProof.find(m.getJSONArray("legalActions"), "PassPriority");
+                if (pass == null) break;
+                s.send(pass.getJSONObject("action"));
+            }
+            throw new IllegalStateException("Wall of Glare did not absorb all three attacks");
+        } finally { s.close(); }
+    }
+
     /**
      * Arcana unlocks its block screen after a refused block only for Argentum's INVALID_ACTION code; with any other code
      * the declare-blockers step had no way forward ("frozen waiting for the AI"). L: one blocker for a menace attacker
@@ -1867,6 +1914,7 @@ public final class PromptScenarios {
      * every creature able to: no blockers is refused, then blocking is accepted.
      */
     private static String illegalBlock() throws Exception {
+        checkMultipleBlocks();
         return refusedThenFixed("Boggart Brute", "Grizzly Bears;Grizzly Bears", true, "can't be blocked by just 1 creature");
     }
 
