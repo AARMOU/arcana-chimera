@@ -4349,7 +4349,15 @@ public final class ArcanaForgeHost {
         forge.game.combat.Combat combat = (forge.game.combat.Combat) field(input, "combat");
         JSONArray valid = new JSONArray();
         JSONObject maxBlocks = new JSONObject();
-        for (Card c : me.getCreaturesInPlay()) if (forge.game.combat.CombatUtil.canBlock(c, combat)) { valid.put(cardId(c)); maxBlocks.put(cardId(c), 1); }
+        // Arcana truncates the chosen attackers to this count before submitting the block.
+        // Mirror CombatUtil.canBlockMoreCreatures. Forge still validates the entire declaration.
+        int attackers = combat.getAttackers().size();
+        for (Card c : me.getCreaturesInPlay()) {
+            if (!forge.game.combat.CombatUtil.canBlock(c, combat)) continue;
+            String id = cardId(c);
+            valid.put(id);
+            maxBlocks.put(id, c.canBlockAny() ? attackers : Math.min(attackers, 1 + c.canBlockAdditional()));
+        }
         return action("DeclareBlockers", "Declare blockers", new JSONObject().put("type", "DeclareBlockers").put("playerId", this.me).put("blockers", new JSONObject()))
                 .put("validBlockers", valid).put("blockerMaxBlockCounts", maxBlocks).put("mandatoryBlockerAssignments", new JSONObject());
     }
