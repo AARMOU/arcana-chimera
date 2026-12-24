@@ -1,0 +1,213 @@
+package probe;
+
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.concurrent.ConcurrentHashMap;
+import probe.Fixture.forge.card.CardStateName;
+import probe.Fixture.forge.util.collect.FCollectionView;
+import probe.Fixture.forge.game.ability.ApiType;
+
+/* Test boundaries for the extracted code. No decks, UI, mana solver or live game.
+ * One thread. Both implementations see the same object identities. */
+abstract class Fixture {
+    static int full, lists, alternatives, plays, prices, stateReads;
+    static void reset(){full=lists=alternatives=plays=prices=stateReads=0;}
+    record Counts(int full,int lists,int alternatives,int plays,int prices,int stateReads){}
+    static Counts counts(){return new Counts(full,lists,alternatives,plays,prices,stateReads);}
+    static class forge {
+        static class card {enum CardStateName {Original,Backside,FaceDown,Secondary,RightSplit,LeftSplit,EmptyRoom}}
+        static class util {static class collect {interface FCollectionView<T> extends Collection<T>{
+            T get(int index);int indexOf(Object value);
+        }}}
+        static class game {
+            static class ability {enum ApiType {Draw,Other,Counter,ChangeTargets,CopySpellAbility,ControlSpell,
+                Protection,ProtectionAll,Regenerate,PreventDamage,Fog,Phases,Destroy,DestroyAll,DealDamage,DamageAll,
+                Fight,GainControl,Charm,ChangeZone,ChangeZoneAll,Pump,PumpAll}}
+            static class spellability {
+                static class SpellPermanent extends SpellAbility {
+                    SpellPermanent(int id,Card c){super(id,c);spell=true;api=ApiType.Other;text="Cast";}
+                }
+                record SpellAbilityStackInstance(Player getActivatingPlayer,boolean targeted){}
+            }
+        }
+    }
+    static class FCollection<T> extends ArrayList<T> implements FCollectionView<T> {}
+    static class Lists {static <T> List<T> newArrayList(){return new ArrayList<>();}}
+    interface Multimap<K,V>{void putAll(K k,Iterable<V> v);}
+    enum ZoneType {None,Battlefield,Hand,Graveyard,Command,Exile}
+    enum Keyword {HIDDEN_AGENDA,DOUBLE_AGENDA}
+    interface KeywordInterface {List<SpellAbility> getAbilities();}
+    record Zone(ZoneType getZoneType){}
+    static class GameActionUtil {
+        static List<SpellAbility> getAlternativeCosts(SpellAbility sa,Player p,boolean ignored){
+            alternatives++;
+            return sa.extra==null?List.of():List.of(sa.extra);
+        }
+    }
+    static final class Player {
+        final int id;
+        final List<Card> cards=new ArrayList<>(),external=new ArrayList<>();
+        Player(int id){this.id=id;}
+        int getId(){return id;}
+        boolean canCastSorcery(){return false;}
+        List<Card> getCardsIn(ZoneType z){
+            List<Card> out=new ArrayList<>();
+            for(Card c:cards)if(c.zone==z && c.controller==this)out.add(c);
+            return out;
+        }
+        List<Card> getCardsActivatableInExternalZones(boolean ignored){return external;}
+    }
+    static final class CardState {
+        final Card card;
+        final List<SpellAbility> abilities=new ArrayList<>();
+        CardState(Card card){this.card=card;}
+        void updateSpellAbilities(FCollection<SpellAbility> out){
+            if(card.permanent!=null)out.add(card.permanent);
+        }
+        List<KeywordInterface> getCachedKeyword(Keyword k){return List.of();}
+        List<SpellAbility> getNonManaAbilities(){return abilities;}
+        Card getType(){return card;}
+        ObjectCost getManaCost(){return null;}
+        SpellAbility getManifestUp(){return null;}
+        SpellAbility getCloakUp(){return null;}
+        /*COLLECT*/
+    }
+    static class ObjectCost {boolean isNoCost(){return true;}}
+    static class Card {
+        int id;
+        String name="Clue Token";
+        ZoneType zone=ZoneType.Battlefield;
+        Player owner,controller;
+        final CardState currentState=new CardState(this);
+        SpellAbility permanent,draw;
+        final List<SpellAbility> granted=new ArrayList<>();
+        boolean token=true,artifact=true,tapped,face,phased,attached,counters,creature,hasAttachment,modal,alternate,bad;
+        int stack=1;
+        Card(int id,Player me){
+            this.id=id;owner=controller=me;me.cards.add(this);
+            permanent=new forge.game.spellability.SpellPermanent(300000+id,this);
+            draw=new SpellAbility(84000+id,this);
+            draw.params.put("AB","Draw"); draw.params.put("Cost","2 Sac<1/CARDNAME/this token>");
+            draw.params.put("NumCards","1"); draw.params.put("SpellDescription","Draw a card.");
+            currentState.abilities.add(draw);
+        }
+        int getId(){return id;}
+        int getChimeraStackCount(){return stack;}
+        String getName(){return name;}
+        Zone getZone(){return new Zone(zone);}
+        boolean isInZone(ZoneType t){return zone==t;}
+        boolean isInPlay(){return zone==ZoneType.Battlefield;}
+        Player getController(){return controller;}
+        Player getOwner(){return owner;}
+        boolean isArtifact(){return artifact;}
+        boolean isCreature(){return creature;}
+        boolean isFaceDown(){return face;}
+        boolean isToken(){return token;}
+        boolean isTapped(){return tapped;}
+        boolean isPhasedOut(){return phased;}
+        boolean isAttachedToEntity(){return attached;}
+        boolean hasSickness(){return false;}
+        boolean hasCounters(){return counters;}
+        boolean hasCardAttachments(){return hasAttachment;}
+        int getNetPower(){stateReads++;return 0;}
+        int getNetToughness(){return 0;}
+        List<String> getCounters(){return counters?List.of("one"):List.of();}
+        List<String> getAttachedCards(){return hasAttachment?List.of("aura"):List.of();}
+        String getPaperCard(){return name;}
+        CardStateName getCurrentStateName(){return face?CardStateName.FaceDown:CardStateName.Original;}
+        boolean isModal(){return modal;}
+        boolean isOnAdventure(){return false;}
+        boolean hasAlternateState(){return alternate;}
+        boolean isManifested(){return false;}
+        boolean isCloaked(){return false;}
+        boolean hasState(CardStateName state){return false;}
+        CardState getOriginalState(CardStateName state){return currentState;}
+        CardState getState(CardStateName state){return currentState;}
+        SpellAbility getUnlockAbility(CardStateName state){throw new AssertionError();}
+        String getKeywords(){return "";}
+        void updateSpellAbilities(List<SpellAbility> out,CardState s){
+            if(bad)throw new IllegalStateException("uncertain rules");
+            out.addAll(granted);
+        }
+        /*CARD*/
+    }
+    static class AbilitySub extends SpellAbility { AbilitySub(int id,Card c){super(id,c);} }
+    static class SpellAbility {
+        final int id;final Card card;
+        String text="{2}, Sacrifice this token: Draw a card.";
+        ApiType api=ApiType.Draw;
+        boolean spell,mana,land,affordable=true,intrinsic=true,playable=true;
+        SpellAbility subAbility,extra;
+        final Map<String,String> params=new HashMap<>();
+        final Map<String,SpellAbility> additionalAbilities=new HashMap<>();
+        final Map<String,List<AbilitySub>> additionalAbilityLists=new HashMap<>();
+        Player activatingPlayer;
+        SpellAbility(int id,Card c){this.id=id;card=c;}
+        boolean isManaAbility(){return mana;}
+        boolean isLandAbility(){return land;}
+        boolean isSpell(){return spell;}
+        boolean isActivatedAbility(){return !spell&&!land;}
+        boolean suppressed;
+        boolean isSuppressed(){return suppressed;}
+        String getDescription(){return text;}
+        boolean isIntrinsic(){return intrinsic;}
+        boolean isAdventure(){return false;}
+        boolean isTurnFaceUp(){return false;}
+        boolean canPlay(boolean ignored){plays++;return playable && !(spell && card.isInPlay());}
+        boolean isPossible(){return true;}
+        int getId(){return id;}
+        Card getHostCard(){return card;}
+        SpellAbility getSubAbility(){return subAbility;}
+        Map<String,String> getMapParams(){return params;}
+        boolean hasParam(String key){return params.containsKey(key);}
+        String getParamOrDefault(String k,String d){return params.getOrDefault(k,d);}
+        ApiType getApi(){return api;}
+        public String toString(){return text;}
+        /*ACTOR*/
+    }
+    static class JSONObject extends LinkedHashMap<String,Object>{
+        public JSONObject put(String k,Object v){super.put(k,v);return this;}
+        String optString(String k){return optString(k,"");}
+        String optString(String k,String d){return Objects.toString(get(k),d);}
+    }
+    static class JSONArray extends ArrayList<Object>{void put(Object a){add(a);}}
+    static final class Input {SpellAbility selected;boolean selectAbility(SpellAbility a){selected=a;return true;}}
+    static final class Controller {
+        final Player player;
+        final Input input=new Input();
+        Controller(Player p){player=p;}
+        Player getPlayer(){return player;}
+        Controller getInputQueue(){return this;}
+        Input getActualInput(Controller u){return input;}
+    }
+    record Phase(Player getPlayerTurn){}
+    static final class Game {
+        final Deque<forge.game.spellability.SpellAbilityStackInstance> stack=new ArrayDeque<>();
+        Phase turn;
+        Game(Player other){turn=new Phase(other);push(other,false);}
+        void push(Player who,boolean targeted){stack.push(new forge.game.spellability.SpellAbilityStackInstance(who,targeted));}
+        Deque<forge.game.spellability.SpellAbilityStackInstance> getStack(){return stack;}
+        Phase getPhaseHandler(){return turn;}
+    }
+    boolean targetsYours(forge.game.spellability.SpellAbilityStackInstance si,Player me){return si.targeted();}
+    final Map<String,SpellAbility> offered=new ConcurrentHashMap<>();
+    final Map<String,int[]> playableKinds=new HashMap<>();
+    final String me="offline-you";
+    final boolean priority=true;
+    boolean quietOpponentTurns=true,respondToOwnStack,practiceBoard;
+    final Controller you;
+    int chosenAbilityId;
+    SpellAbility castingNow;
+    final JSONArray legal=new JSONArray();
+    Fixture(Player p){you=new Controller(p);}
+    void reject(String s){}
+    void scheduleEmit(){}
+    String resources="old mana";
+    final Map<String,String> failedPayments=new ConcurrentHashMap<>();
+    String manaNow(Player p){return resources;}
+    abstract void markFailure(SpellAbility a);
+    abstract void menu()throws Exception;
+    abstract boolean quiet(Game game);
+    abstract boolean endStop();
+    abstract SpellAbility route(JSONObject action);
+}

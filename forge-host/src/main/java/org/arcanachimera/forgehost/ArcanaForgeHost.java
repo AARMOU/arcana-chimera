@@ -1227,10 +1227,42 @@ public final class ArcanaForgeHost {
         return new ArrayList<>(out);
     }
 
-    private List<SpellAbility> possibleAbilities(Card c, ZoneType z, Player me) {
-        String kind = z == ZoneType.Battlefield && c.isToken() && !c.isFaceDown() ? twinCard(c) : null;
+    // Experimental. Both shortcuts default off. Never reuse a card snapshot across a rules call.
+    private static final boolean FAST_TOKEN_KEYS = Boolean.getBoolean("chimera.fastTokenKeys");
+    private static final boolean FAST_CLUE_RESPONSE = Boolean.getBoolean("chimera.fastClueResponse");
+
+    // One scratch object per enumeration. CardState.getSpellAbilities builds a fresh collection.
+    private static final class TokenRead {
+        forge.util.collect.FCollectionView<SpellAbility> own;
+        final Player viewer;
+        String state;
+        int index;
+        boolean share;
+        TokenRead(Player viewer) { this.viewer = viewer; }
+
+        int capture(Card c) {
+            own = c.getSpellAbilities();
+            return own.size();
+        }
+    }
+
+    private List<SpellAbility> possibleAbilities(Card c, ZoneType z, Player me, TokenRead read) {
+        if (read != null) {
+            read.state = null;
+            read.share = false;
+        }
+        String kind = z == ZoneType.Battlefield && c.isToken() && !c.isFaceDown() ? twinCard(c, read) : null;
         int[] known = kind == null ? null : playableKinds.get(kind);
         if (known != null && !CHECK_KINDS) {
+            if (read != null && known.length <= 1) {
+                if (known.length == 0) return java.util.Collections.emptyList();
+                // Only one price will be requested. No playability or cost check intervenes.
+                SpellAbility sa = read.own.get(known[0]);
+                sa.setActivatingPlayer(me);
+                read.index = read.own.indexOf(sa);
+                if (read.index >= 0) read.state = kind;
+                return java.util.Collections.singletonList(sa);
+            }
             List<SpellAbility> own = new ArrayList<>(c.getSpellAbilities()), out = new ArrayList<>();
             for (int i : known) { SpellAbility sa = own.get(i); sa.setActivatingPlayer(me); out.add(sa); }
             return out;
@@ -1249,10 +1281,17 @@ public final class ArcanaForgeHost {
     }
 
     /** A token as far as which of its abilities can be played or paid for: twins give the same key. */
-    private static String twinCard(Card c) {
-        return c.getName() + "|" + c.getController().getId() + "|" + c.isTapped() + "|" + c.hasSickness() + "|" + c.isPhasedOut()
+    private static String twinCard(Card c, TokenRead read) {
+        String key = c.getName() + "|" + c.getController().getId() + "|" + c.isTapped() + "|" + c.hasSickness() + "|" + c.isPhasedOut()
                 + "|" + c.getCounters() + "|" + c.getNetPower() + "/" + c.getNetToughness() + "|" + c.getKeywords() + "|" + c.getAttachedCards().size()
-                + "|" + c.isAttachedToEntity() + "|" + c.getPaperCard() + "|" + c.getSpellAbilities().size() + "|" + c.getCurrentStateName();
+                + "|" + c.isAttachedToEntity() + "|" + c.getPaperCard() + "|" + (read == null ? c.getSpellAbilities().size() : read.capture(c))
+                + "|" + c.getCurrentStateName();
+        if (read == null) return key;
+        // The old key only counted abilities. A granted ability can replace the draw
+        // without changing that count. Unknown shapes must bypass both shared maps.
+        int slot = plainDrawSlot(c, read.viewer, read.own);
+        read.share = slot >= 0;
+        return read.share ? key + "|draw@" + slot : null;
     }
 
     /** Abilities priced this update, by {@link #twinKind}. */
@@ -1261,9 +1300,12 @@ public final class ArcanaForgeHost {
     private static final boolean CHECK_KINDS = Boolean.getBoolean("chimera.checkKinds");
 
     /** A token and one of its abilities, as far as paying for it goes: twins give the same key. */
-    private static String twinKind(Card c, SpellAbility sa) {
+    private static String twinKind(Card c, SpellAbility sa, TokenRead read) {
+        if (read != null && !read.share) return null;
+        if (read != null && read.state != null) return read.state + "|" + read.index + "|" + sa;
         int index = c.getSpellAbilities().indexOf(sa);
-        return index < 0 ? null : twinCard(c) + "|" + index + "|" + sa;   // granted or alternative: priced one by one
+        String key = index < 0 ? null : twinCard(c, read);
+        return key == null ? null : key + "|" + index + "|" + sa;   // granted or alternative: priced one by one
     }
 
     private boolean affordable(SpellAbility sa, Player me) {
@@ -2147,6 +2189,45 @@ public final class ArcanaForgeHost {
         return false;
     }
 
+    // Match the standard live ability list, never the displayed name or count alone.
+    // A permanent spell cannot be cast from play. Reject other grants and extra states.
+    private static int plainDrawSlot(Card c, Player me, forge.util.collect.FCollectionView<SpellAbility> own) {
+        if (!c.isToken() || !c.isInPlay() || c.getController() != me || c.getOwner() != me
+                || !"Clue Token".equals(c.getName()) || !c.isArtifact() || c.isCreature()
+                || c.isFaceDown() || c.isPhasedOut() || c.isModal() || c.hasAlternateState()
+                || c.getCurrentStateName() != forge.card.CardStateName.Original
+                || c.hasCounters() || c.isAttachedToEntity() || c.hasCardAttachments()
+                || c.getChimeraStackCount() != 1 || own.isEmpty() || own.size() > 2) return -1;
+        int draw = -1;
+        for (int i = 0; i < own.size(); i++) {
+            SpellAbility sa = own.get(i);
+            if (sa.getHostCard() != c || sa.isSuppressed() || sa.getSubAbility() != null) return -1;
+            if (sa instanceof forge.game.spellability.SpellPermanent) continue;
+            if (draw >= 0 || !sa.isActivatedAbility() || sa.isManaAbility() || !sa.isIntrinsic()
+                    || sa.getApi() != forge.game.ability.ApiType.Draw) return -1;
+            // The exact c_a_clue_draw script. Extra timing, limit or cost fields use full checks.
+            Map<String, String> params = sa.getMapParams();
+            if (params.size() != 4 || !"Draw".equals(params.get("AB"))
+                    || !"2 Sac<1/CARDNAME/this token>".equals(params.get("Cost"))
+                    || !"1".equals(params.get("NumCards"))
+                    || !"Draw a card.".equals(params.get("SpellDescription"))) return -1;
+            draw = i;
+        }
+        return draw;
+    }
+
+    // Quiet opponent turns only. A cost-only copy of Draw is still Draw. Never use this
+    // in canActNow, where a Clue can be a reason to stop at the end of an opponent's turn.
+    private static boolean drawOnlyClue(Card c, Player me) {
+        if (!c.isToken() || !c.isInPlay() || !"Clue Token".equals(c.getName())) return false;
+        forge.util.collect.FCollectionView<SpellAbility> own = c.getSpellAbilities();
+        int slot = plainDrawSlot(c, me, own);
+        if (slot < 0 || isAnswer(own.get(slot))) return false;
+        // Preserve the actor assignment made by Card.getAllPossibleAbilities.
+        for (SpellAbility sa : own) sa.setActivatingPlayer(me);
+        return true;
+    }
+
     /**
      * Has this player a real answer right now? Owner, Dec 2: only stop for real answers, not for every ability on the
      * board. Counts: any spell they can cast and afford at this moment (on an AI turn that means instants and flash),
@@ -2155,12 +2236,14 @@ public final class ArcanaForgeHost {
      */
     private boolean canRespond(Player me) {
         try {
-            for (Card c : playSources(me))
-                    for (SpellAbility sa : c.getAllPossibleAbilities(me, true)) {
-                        if (sa.isLandAbility() || sa.isManaAbility()) continue;
-                        if (!sa.isSpell() && !isAnswer(sa)) continue;
-                        if (affordable(sa, me)) return true;
-                    }
+            for (Card c : playSources(me)) {
+                if (FAST_CLUE_RESPONSE && !CHECK_KINDS && drawOnlyClue(c, me)) continue;
+                for (SpellAbility sa : c.getAllPossibleAbilities(me, true)) {
+                    if (sa.isLandAbility() || sa.isManaAbility()) continue;
+                    if (!sa.isSpell() && !isAnswer(sa)) continue;
+                    if (affordable(sa, me)) return true;
+                }
+            }
         } catch (RuntimeException ignored) { return true; } // can't tell: show it rather than skip it
         return false;
     }
@@ -2526,9 +2609,12 @@ public final class ArcanaForgeHost {
             Player me = you.getPlayer();
             legal.put(action("PassPriority", "Pass priority", new JSONObject().put("type", "PassPriority").put("playerId", this.me)));
             {
+                TokenRead clue = FAST_TOKEN_KEYS ? new TokenRead(me) : null;
                 for (Card c : playSources(me)) {
                     ZoneType z = c.getZone() == null ? ZoneType.None : c.getZone().getZoneType();
-                    for (SpellAbility sa : possibleAbilities(c, z, me)) {
+                    TokenRead read = clue != null && z == ZoneType.Battlefield && c.isToken()
+                            && "Clue Token".equals(c.getName()) ? clue : null;
+                    for (SpellAbility sa : possibleAbilities(c, z, me, read)) {
                         // Mana abilities are offered too, so you can choose which lands/sources to tap and float mana;
                         // Forge's automatic payment then uses the floating mana first.
                         String type = sa.isLandAbility() ? "PlayLand" : sa.isSpell() ? "CastSpell" : "ActivateAbility";
@@ -2542,7 +2628,10 @@ public final class ArcanaForgeHost {
                         // Owner, Dec 11 (Rocco: 400 Treasures and Food, 90+ s per update): identical permanents (same
                         // card, same state, same controller) can pay for the same ability equally, so it is priced once
                         // per kind and the answer reused; each one is still offered with its own id.
-                        String kind = z == ZoneType.Battlefield && c.isToken() ? twinKind(c, sa) : null;
+                        String kind = z == ZoneType.Battlefield && c.isToken() ? twinKind(c, sa, read) : null;
+                        // Failed payments are keyed to this exact source and can expire when mana changes.
+                        if (read != null && kind != null && !failedPayments.isEmpty()
+                                && failedPayments.containsKey(payKey(sa))) kind = null;
                         Boolean known = kind == null ? null : pricedKinds.get(kind);
                         boolean affordable = sa.isLandAbility() || sa.isManaAbility() || (known != null ? known : affordable(sa, me));
                         if (kind != null && known == null) pricedKinds.put(kind, affordable);
