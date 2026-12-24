@@ -55,6 +55,93 @@ PATCHES = [
                     continue;
                 }
                 for (Trigger t : c.getTriggers()) {"""),
+    # AI combat source reuse (Goose, Dec 23; owner: on by default). The existing combat scope owns the lists and clears
+    # them on resume. Turn off with -Dchimera.aiKeywordSources=false. Audit with -Dchimera.checkStatics=true.
+    ("forge-game/src/main/java/forge/game/staticability/StaticAbilitySources.java",
+     '    private static final class Scope {\n',
+     '''    private static final boolean AI_KEYWORD_SOURCES =
+            !"false".equalsIgnoreCase(System.getProperty("chimera.aiKeywordSources"));
+
+    /** One controller's completed search, valid only within the existing read-only combat scope. */
+    public static final class KeywordSources {
+        private List<Card> cards;
+
+        public List<Card> cards() { return cards; }
+
+        // A positive answer may have short-circuited. Only a full pass can publish a list.
+        public void complete(final List<Card> found) {
+            if (cards == null) cards = Collections.unmodifiableList(found);
+        }
+    }
+
+    public static KeywordSources keywordSources(final Player controller) {
+        if (!AI_KEYWORD_SOURCES) return null;
+        final Scope s = SCOPE.get();
+        if (s == null || s.game != controller.getGame()) return null;
+        // Never substitute a leader-only list in a read that could unpack real tokens.
+        final boolean stacks = forge.game.ChimeraStacks.enabled();
+        if (stacks && !forge.game.ChimeraStacks.isLeadersOnly()) {
+            s.keywords = null;
+            return null;
+        }
+        final long stamp = s.game.getTimestamp();
+        if (s.keywords == null || s.keywordStamp != stamp || s.keywordStacks != stacks) {
+            s.keywords = new java.util.IdentityHashMap<>();
+            s.keywordStamp = stamp;
+            s.keywordStacks = stacks;
+        }
+        return s.keywords.computeIfAbsent(controller, ignored -> new KeywordSources());
+    }
+
+    private static final class Scope {
+        java.util.IdentityHashMap<Player, KeywordSources> keywords;
+        long keywordStamp;
+        boolean keywordStacks;
+'''),
+    ("forge-game/src/main/java/forge/game/staticability/StaticAbilitySources.java",
+     '            s.inZone.clear();\n            SCOPE.set(s);',
+     '            s.inZone.clear();\n            s.keywords = null;\n            SCOPE.set(s);'),
+    ("forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java",
+     '    \tfinal Player controller = combatant.getController();\n    \tfor (Card c : controller.getCardsIn(ZoneType.Battlefield)) {\n',
+     '''        final Player controller = combatant.getController();
+        final forge.game.staticability.StaticAbilitySources.KeywordSources scope =
+                forge.game.staticability.StaticAbilitySources.keywordSources(controller);
+        final List<Card> known = scope == null ? null : scope.cards();
+        final List<Card> found = scope != null && known == null ? new java.util.ArrayList<>() : null;
+        // In audit mode use the original traversal and compare the source prefix as it is read.
+        // Target checks and payment predictions must never run twice just to validate a search.
+        final boolean audit = known != null && forge.game.staticability.StaticAbilitySources.CHECK;
+        final Iterable<Card> sources = known != null && !audit ? known : controller.getCardsIn(ZoneType.Battlefield);
+        int checked = 0;
+        for (Card c : sources) {
+            boolean seen = false;
+'''),
+    ("forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java",
+     '\t            // keyword match first, canPayCost last\n',
+     '''                // Record once per source, before matching the requested keyword or a specific target.
+                // Keep every ability check below live, including self, combat status and available mana.
+                if (!seen) {
+                    if (found != null) found.add(c);
+                    if (audit && (checked >= known.size() || known.get(checked++) != c)) {
+                        throw new IllegalStateException("Chimera combat keyword source identity or order changed");
+                    }
+                    seen = true;
+                }
+                // keyword match first, canPayCost last
+'''),
+    ("forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java",
+     '\t            if (ComputerUtilCost.canPayCost(ability, controller, false)) {\n\t                return true;\n\t            }\n\t        }\n    \t}\n\n        return false;\n',
+     '''                if (ComputerUtilCost.canPayCost(ability, controller, false)) {
+                    return true;
+                }
+            }
+        }
+        if (audit && checked != known.size()) {
+            throw new IllegalStateException("Chimera combat keyword source count changed");
+        }
+        if (found != null) scope.complete(found);
+        return false;
+'''),
 ]
 
 for path, old, new in PATCHES:
