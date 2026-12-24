@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Arcana · Token lab</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#091418;--paper:#102328;--rule:#2a4146;--txt:#f6f4e9;--soft:#adbfbe;--sea:#7fe4c8;--gold:#ffcd87;--deep:#092b29}
+body{margin:0;font:16px/1.45 system-ui,sans-serif;color:var(--txt);background:radial-gradient(85% 32rem at 50% -2rem,#15363b,transparent),var(--bg);font-variant-numeric:tabular-nums}
+main{width:min(100% - 32px,790px);margin:auto;padding:20px 0 48px}
+header,.h,.modes,.stat,.target,.group,.bts,.fold{display:flex;align-items:center;gap:10px;justify-content:space-between}
+header{margin-bottom:18px}
+.brand{display:flex;align-items:center;gap:9px;letter-spacing:.16em;font-weight:750;font-size:.76rem;color:var(--sea)}
+h1,h2,p{margin:0}h1{font-size:clamp(1.6rem,5vw,2.2rem);line-height:1.15;letter-spacing:-.045em;font-weight:650;margin:0 0 14px}
+h2{font-size:1.06rem;letter-spacing:-.02em;line-height:1.3}
+button,input,summary{font:inherit;touch-action:manipulation}
+button,input{min-height:46px;border-radius:11px;border:1px solid #385157;color:var(--txt);padding:10px 14px;min-width:0}
+button{background:#1a353a;cursor:pointer;font-weight:650;font-size:.92rem;transition:background .12s}
+button:active:enabled{transform:translateY(1px)}
+button:hover:enabled{border-color:var(--sea)}
+button:disabled{cursor:default;opacity:.45}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+input{width:100%;background:#0a1b20;font-weight:550;font-variant-numeric:tabular-nums}
+button.main{background:var(--sea);border-color:var(--sea);color:#062a25}
+.flat{color:var(--soft);padding:6px 10px;min-height:42px;background:transparent;border-color:#365055}
+.modes{background:#09171b;border:1px solid var(--rule);border-radius:14px;padding:4px;gap:4px}
+.modes button{flex:1 1 0;background:transparent;color:var(--soft);font-size:.93rem;border:1px solid transparent;padding:9px 3px;min-height:44px}
+.modes button[aria-pressed=true]{background:#25464a;color:#e6fff5;border-color:#446468}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:13px;align-items:start;margin:14px 0}
+.col{display:grid;gap:13px;min-width:0}
+.panel,details{background:var(--paper);border:1px solid var(--rule);border-radius:18px;min-width:0;padding:19px}
+.hero{background:radial-gradient(12rem 14rem at 110% 0,#275553,transparent),linear-gradient(144deg,#183436 0%,#10252b 64%);border-color:#345356}
+.eyebrow,label,th,.pill{font-size:.69rem;letter-spacing:.115em;text-transform:uppercase;font-weight:700;color:var(--soft)}
+.eyebrow{color:var(--sea)}
+.hero .h{gap:2px}
+.hero .h>div{min-width:0;flex:1}
+.deck{flex:none;color:var(--sea);width:68px;height:76px;transform:rotate(9deg);margin-right:3px}
+#count{font-size:clamp(1.6rem,9.4vw,2.9rem);font-weight:610;letter-spacing:-.055em;line-height:1.18;overflow-wrap:anywhere}
+#count.medium{font-size:1.7rem}#count.long{font-size:1.27rem}
+.muted,small,details p{color:var(--soft);font-size:.86rem}
+#memory{font-size:.82rem;font-weight:540;margin-top:4px}
+hr{height:1px;border:none;background:var(--rule);margin:14px 0}
+.group{justify-content:flex-start;padding:6px 0;gap:8px;line-height:1.2;font-size:.9rem}
+.group b{margin-left:auto;overflow-wrap:anywhere;text-align:right;max-width:64%}
+.tick{border:1.5px solid currentColor;background:#1f4642;display:inline-block;width:13px;height:18px;border-radius:3px;color:var(--sea);flex:none;margin:0 4px}
+.tilt{transform:rotate(90deg);color:var(--gold);background:#3d3524}
+label{display:block;margin:16px 0 6px}
+.target{align-items:stretch;gap:8px}
+.target input{flex:1 1 35%}.target button{flex:1 0 auto;max-width:60%}
+.note{font-size:.87rem;line-height:1.45;margin-top:12px;color:var(--soft);overflow-wrap:anywhere}
+#message{color:var(--sea);min-height:2.8em}
+#message.bad{color:#ffbcab}
+.pill{padding:4px 8px;border-radius:7px;background:#213b3f;color:#d2e5de;white-space:nowrap}
+.stat{align-items:baseline;margin:12px 0 0}
+.stat span{color:var(--soft);font-size:.89rem;flex-shrink:0}
+.stat b{font-size:1.25rem;letter-spacing:-.026em;color:var(--gold);overflow-wrap:anywhere;text-align:right}
+.bts{gap:7px;margin-top:15px;align-items:stretch}
+.bts button{flex:1 1 0;padding:9px 4px}
+#turn{display:block;width:100%;margin-top:9px}
+details{padding:0 17px}
+summary{cursor:pointer;font-weight:620;font-size:.93rem;padding:15px 0;color:#d6e5df}
+details p{margin-bottom:13px;overflow-wrap:anywhere}
+details p strong{color:var(--txt)}
+details pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sea);font-size:.84em;line-height:1.65;margin-top:0;max-height:240px;overflow:auto}
+table{border-collapse:collapse;font-size:.83rem;width:100%;margin:10px 0 15px}
+th,td{text-align:right;vertical-align:bottom;padding:7px 4px;border-bottom:1px solid var(--rule)}
+th{letter-spacing:.05em;font-size:.67rem}
+td:first-child,th:first-child{text-align:left;padding-left:0}td:last-child,th:last-child{padding-right:0}
+footer{color:var(--soft);font-size:.77rem;padding:18px 2px 0;text-align:center}
+[hidden]{display:none!important}
+@media(max-width:700px){main{max-width:500px} .grid{grid-template-columns:minmax(0,1fr)} .panel{padding:16px} header{margin-bottom:8px} main{padding-top:10px}.deck{width:62px;height:69px} .hero .h{padding-top:3px} }
+@media(max-width:365px){main{width:calc(100% - 20px)}.modes button{font-size:.83rem}.deck{width:44px;height:52px}.target button{padding:8px 9px}.panel{padding:14px}th{letter-spacing:0;font-size:.63rem}td{font-size:.78rem}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="28" height="29" viewBox="0 0 32 34" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M16 2 30 10 16 18 2 10Z M2 16 16 24 30 16 M2 22 16 30 30 22"/><path d="M16 6 18 10 16 14 14 10Z" fill="currentColor"/></svg> ARCANA TABLE</div>
+<button class="flat" id="reset">↺ Reset</button>
+</header>
+<h1>Token lab</h1>
+<div class="modes" role="group" aria-label="Choose a fresh scenario">
+<button id="you" aria-pressed="true">Your Cats</button>
+<button id="baylen" aria-pressed="false">Baylen’s Cats</button>
+<button id="clue" aria-pressed="false">Clue test</button>
+</div>
+<noscript>This offline demo needs JavaScript. Open the saved file in a browser.</noscript>
+<div class="grid">
+<section class="col" aria-label="Token pile">
+<div class="panel hero">
+<div class="h">
+<div>
+<div class="eyebrow" id="kind">Your Cat tokens</div>
+<div id="count">6,734,898</div>
+<div class="muted" id="memory">1 pile · 1 ID range</div>
+</div>
+<svg class="deck" viewBox="0 0 80 90" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<g stroke="#6cb6a6" stroke-width="1.4"><rect x="5" y="14" width="53" height="71" rx="7" fill="#11302e" transform="rotate(-14 31 50)"/><rect x="13" y="9" width="53" height="71" rx="7" fill="#123739" transform="rotate(-7 39 44)"/></g>
+<rect x="21" y="4" width="53" height="71" rx="7" stroke="#ffda9e" stroke-width="1.5" fill="#183838"/><rect x="25" y="8" width="45" height="63" rx="4" stroke="#a9946e" stroke-width=".7"/>
+<path d="M47 12l2 3-2 3-2-3zM47 60l2 3-2 3-2-3z" fill="#ffda9e"/>
+<g stroke="#ffda9e" stroke-width="1.85">
+<path id="catIcon" d="M32 24 41 31Q47 29 53 31L62 24 61 42Q59 50 47 54 35 50 33 42Z M38 39 42 41 M56 39 52 41 M45 45h4l-2 2z M38 45l-9-2 M56 45l9-2 M38 48l-8 2 M56 48l8 2"/>
+<g id="glassIcon" hidden><circle cx="44" cy="36" r="11"/><path d="M52 44 61 53 M39 35q0-4 5-4"/></g>
+</g></svg>
+</div>
+<hr>
+<div id="groups" aria-live="polite"></div>
+<label for="id">Target token ID</label>
+<div class="target">
+<input id="id" inputmode="numeric" autocomplete="off" maxlength="120" spellcheck="false" aria-describedby="message">
+<button class="main" id="pick">Tap one</button>
+</div>
+<p class="note" id="message" role="status" aria-live="polite"></p>
+</div>
+<details id="ids"><summary>Inspect token IDs</summary>
+<pre id="spans"></pre><p>Each row stores the first and last ID together. Two ranges can belong to the same pile. A sacrificed ID stays gone.</p>
+</details>
+</section>
+<section class="col" aria-label="Observed effects">
+<div class="panel">
+<div class="h"><h2 id="watcher">Haliya</h2><span class="pill" id="badge">Turn 1</span></div>
+<p class="note" id="rule"></p>
+<div class="stat"><span id="pendingLabel">Triggers waiting</span><b id="pending">0</b></div>
+<div class="stat"><span id="resolvedLabel">Life gained</span><b id="resolved">0</b></div>
+<div id="resolver">
+<div class="bts"><button id="one">Resolve one</button><button id="rest">Resolve rest</button></div>
+<p class="muted" id="assume" style="margin-top:9px">Resolve rest assumes everyone passes on the remaining triggers.</p>
+</div>
+<div id="clueInfo" hidden><hr><p class="note" id="clueNote"></p></div>
+</div>
+<div class="panel" id="more">
+<h2>Try another batch</h2>
+<p class="note" id="batchText">Each batch enters together.</p>
+<label for="amount">Number of Cats</label>
+<div class="target"><input id="amount" inputmode="numeric" maxlength="120" autocomplete="off" value="6,734,898"><button id="add">Add batch</button></div>
+<button id="turn" class="flat">Next turn</button>
+<p class="note" id="turnHint"></p>
+</div>
+</section>
+</div>
+<details><summary>How does grouping work?</summary>
+<p>Identical tokens share an ID range. Tap a token in the middle to split its range, then untap it to join the ranges again. Sacrificing a Clue leaves a gap so the same ID cannot be used twice.</p>
+<p>Resolving the remaining life gains at once assumes all players pass and no other effect interrupts the sequence.</p>
+</details>
+<footer>Offline proof of concept<br>Switching scenarios resets the model. Only the effects shown are simulated.</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+// The browser uses BigInt end points throughout. An ID is stable even after its neighbors leave.
+class TokenLab {
+  constructor(scene,n) {
+    if (!["CAT_YOU","CAT_BAYLEN","CLUE"].includes(scene)) throw Error("Unknown scenario");
+    this.scene=scene; this.turn=1; this.talentUsed=false;
+    this.issued=0n; this.live=0n; this.pending=0n; this.resolved=0n; this.ranges=[];
+    if(scene==="CLUE") this._allocate(n,false);
+    else this.enter(n);
+  }
+  static _put(a,lo,hi,tapped,fresh) {
+    if(lo>hi) return;
+    const tail=a[a.length-1];
+    if(tail && tail.tapped===tapped && tail.fresh===fresh && tail.hi+1n===lo) tail.hi=hi;
+    else a.push({lo,hi,tapped,fresh});
+  }
+  _allocate(n,fresh) {
+    if(typeof n!=="bigint" || n<=0n) throw Error("Use a positive whole number.");
+    TokenLab._put(this.ranges,this.issued+1n,this.issued+n,false,fresh);
+    this.issued+=n; this.live+=n;
+  }
+  enter(n) {
+    if(this.scene==="CLUE") throw Error("This example uses existing Clues.");
+    this._allocate(n,true);
+    if(this.scene==="CAT_YOU") this.pending+=n;
+    else if(!this.talentUsed) {this.pending++; this.talentUsed=true;}
+  }
+  resolve(n) {
+    if(typeof n!=="bigint" || n<=0n || n>this.pending) throw Error("Too few pending triggers.");
+    this.pending-=n; this.resolved+=n;
+  }
+  newTurn() {
+    if(this.scene==="CLUE" || this.pending) throw Error("Resolve pending triggers first.");
+    const a=[];
+    for(const r of this.ranges) TokenLab._put(a,r.lo,r.hi,r.tapped,false);
+    this.ranges=a; this.turn++; this.talentUsed=false;
+  }
+  find(id) {return this.ranges.find(r=>r.lo<=id && id<=r.hi);}
+  choose(id) {
+    const t=typeof id==="bigint" && this.find(id);
+    if(!t) throw Error("Choose an ID that is still in play.");
+    const a=[];
+    for(const r of this.ranges) {
+      if(r!==t) {TokenLab._put(a,r.lo,r.hi,r.tapped,r.fresh); continue;}
+      TokenLab._put(a,t.lo,id-1n,t.tapped,t.fresh);
+      if(this.scene==="CLUE") {this.live--;this.resolved++;}
+      else TokenLab._put(a,id,id,!t.tapped,t.fresh);
+      TokenLab._put(a,id+1n,t.hi,t.tapped,t.fresh);
+    }
+    this.ranges=a;
+  }
+  piles() {
+    const groups=new Map();
+    for(const r of this.ranges) {
+      const k=(r.tapped?"T":"U")+(r.fresh?"F":"O");
+      groups.set(k,(groups.get(k)||0n)+r.hi-r.lo+1n);
+    }
+    return groups;
+  }
+  snapshot() {
+    const head=[this.live,this.issued,this.pending,this.resolved,this.turn,Number(this.talentUsed),this.piles().size];
+    return head.join("/")+this.ranges.map(r=>"|"+r.lo+"-"+r.hi+(r.tapped?"T":"U")+(r.fresh?"F":"O")).join("");
+  }
+}
+if(typeof module!=="undefined" && module.exports) module.exports=TokenLab;
+
+"use strict";
+const $=id=>document.getElementById(id);
+const txt=(id,s)=>{$(id).textContent=s;};
+const fmt=n=>n.toLocaleString("en-US");
+const plural=(n,name)=>fmt(n)+" "+name+(n===1||n===1n?"":"s");
+const big=id=>{
+  const v=$(id).value.trim();
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(v))throw Error("Use whole numbers, like 1,000.");
+  const n=BigInt(v.replaceAll(",",""));
+  if(n<1n) throw Error("Use a number greater than zero.");
+  return n;
+};
+let game;
+const clue=()=>game.scene==="CLUE", mine=()=>game.scene==="CAT_YOU";
+const clueCount=3n, base=999n;
+function status(s,bad=false){
+  txt("message",s);$("message").classList.toggle("bad",bad);
+}
+function select(){
+  const id=big("id");
+  const r=game.find(id);
+  if(!r) throw Error("That ID isn’t in play. Inspect token IDs to see what’s left.");
+  return [id,r];
+}
+function pickName(){
+  let name=clue()?"Sacrifice one":"Tap one";
+  if(!clue()){
+    try{if(select()[1].tapped) name="Untap one";}catch{}
+  }
+  txt("pick",game.live?name:"All gone");
+}
+function draw(){
+  $("catIcon").toggleAttribute("hidden",clue());$("glassIcon").toggleAttribute("hidden",!clue());
+  txt("kind",clue()?"Your remaining Clues":mine()?"Your Cat tokens":"Baylen’s Cat tokens");
+  const v=fmt(game.live);
+  $("count").className=v.length>14?"long":v.length>9?"medium":"";
+  txt("count",v);
+  const groups=game.piles();
+  txt("memory",plural(groups.size,"pile")+" · "+plural(game.ranges.length,"ID range"));
+  $("groups").replaceChildren();
+  for(const [key,size] of [...groups.entries()].sort((a,b)=>a[0]===b[0]?0:a[0]>b[0]?-1:1)){
+    const row=document.createElement("div"),icon=document.createElement("i"),name=document.createElement("span"),num=document.createElement("b");
+    const tapped=key[0]==="T", fresh=key[1]==="F";
+    icon.className=tapped?"tick tilt":"tick";
+    icon.setAttribute("aria-hidden","true");
+    name.textContent=clue()?"Available":(tapped?"Tapped":"Untapped")+(game.turn>1?(fresh?" · new":" · older"):"");
+    num.textContent=fmt(size);
+    row.className="group";row.append(icon,name,num);$("groups").append(row);
+  }
+  if(!game.live) txt("groups","All three Clues have left play.");
+  txt("spans",game.ranges.slice(0,80).map(r=>"#"+fmt(r.lo)+(r.hi>r.lo?" – #"+fmt(r.hi):"")+
+     "   "+(r.tapped?"Tapped":"Untapped")+(clue()?"":r.fresh?" · this turn":" · older")).join("\n")+
+     (game.ranges.length>80?"\nShowing the first 80 ranges.":"")||"No live IDs");
+  $("id").disabled=$("pick").disabled=!game.live;
+  pickName();
+  $("clueInfo").hidden=!clue();$("resolver").hidden=$("more").hidden=clue();
+  txt("watcher",clue()?"Clue sacrifices":mine()?"Haliya":"Caretaker’s Talent");
+  txt("badge",clue()?"Model":"Turn "+game.turn);
+  txt("rule",clue()?"Start with three existing Clues and 999 other permanents. Each sacrifice assumes you paid {2} and the draw resolved.":
+    mine()?"Your Haliya triggers once per Cat. Baylen’s Talent sees none of your Cats.":
+    "Baylen’s Talent triggers on the first qualifying batch each turn. Your Haliya sees none of Baylen’s Cats.");
+  txt("pendingLabel",clue()?"Total permanents":"Triggers waiting");
+  txt("pending",fmt(clue()?base+game.live:game.pending));
+  txt("resolvedLabel",mine()?"Life gained":clue()?"Cards drawn":"Baylen’s draws");
+  txt("resolved",fmt(game.resolved));
+  $("one").disabled=!game.pending;
+  $("rest").disabled=game.pending<2n;
+  $("turn").disabled=!!game.pending;
+  $("rest").hidden=$("assume").hidden=!mine();
+  txt("one",mine()?"Resolve one":"Resolve draw");
+  txt("batchText",mine()?"More Cats add more +1 life triggers. You can pause after any one of them.":
+    game.talentUsed?"Talent has triggered this turn. Add another batch to test its limit.":"Talent is ready. Add a batch to trigger it again.");
+  txt("turnHint",game.pending?"Resolve the pending triggers before moving to the next turn.":"Next turn resets trigger limits and marks existing tokens as older. Other turn steps are outside this model.");
+  txt("clueNote","The remaining Clues keep their original IDs. Try choosing the same ID twice.");
+}
+function start(scene){
+  game=new TokenLab(scene,scene==="CLUE"?clueCount:6734898n);
+  for(const [id,k] of [["you","CAT_YOU"],["baylen","CAT_BAYLEN"],["clue","CLUE"]])$(id).setAttribute("aria-pressed",String(scene===k));
+  $("id").value=clue()?"1":fmt((game.live+1n)/2n);
+  $("amount").value="6,734,898";
+  draw();
+  status(clue()?"Try sacrificing the three Clues one at a time.":"Tap the middle Cat. The rest stay together in one pile.");
+}
+function action(id,run){
+  $(id).addEventListener("click",()=>{
+    try{
+      const info=run();draw();status(info);
+      if(id==="add" || id==="turn") txt("turnHint",info+" "+$("turnHint").textContent);
+    }
+    catch(e){status(e.message,true);if(id==="add")txt("turnHint",e.message);}
+  });
+}
+$("you").onclick=()=>start("CAT_YOU");
+$("baylen").onclick=()=>start("CAT_BAYLEN");
+$("clue").onclick=()=>start("CLUE");
+$("reset").onclick=()=>start(game.scene);
+$("id").addEventListener("input",pickName);
+action("pick",()=>{
+  const [id,r]=select(),a=r.tapped;
+  game.choose(id);
+  if(clue()){
+    $("id").value=game.live?fmt(game.ranges[0].lo):"";
+    return "Clue #"+fmt(id)+" left play. "+fmt(base+game.live)+" permanents remain.";
+  }
+  $("id").value=fmt(id);
+  return (a?"Untapped":"Tapped")+" #"+fmt(id)+". "+
+    (game.ranges.length===1?"All IDs fit in one range again.":"Only this Cat changed. Its ID stayed the same.");
+});
+action("one",()=>{game.resolve(1n);return mine()?"Gained 1 life. "+plural(game.pending,"trigger")+" left.":"Baylen drew one card. Talent is spent this turn.";});
+action("rest",()=>{
+  const n=game.pending;game.resolve(n);return "Gained "+fmt(n)+" life with no responses.";
+});
+action("add",()=>{
+  const n=big("amount"),old=game.pending;
+  if((game.issued+n).toString().length>90)throw Error("Use a total of up to 90 digits in this demo.");
+  game.enter(n);$("amount").value=fmt(n);
+  return "Added "+plural(n,"Cat")+". "+plural(game.pending-old,"new trigger")+".";
+});
+action("turn",()=>{game.newTurn();return "Turn "+game.turn+". Older Cats keep their IDs.";});
+for(const [id,key] of [["id","pick"],["amount","add"]]){
+  $(id).addEventListener("keydown",e=>{if(e.key==="Enter")$(key).click();});
+}
+start("CAT_YOU");
+
+})();
+</script>
+</body>
+</html>
