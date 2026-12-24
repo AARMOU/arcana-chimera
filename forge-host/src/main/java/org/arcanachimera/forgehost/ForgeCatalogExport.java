@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * Writes Forge's cards that Arcana's own card library lacks, in Arcana's library-line shape, so Arcana's deck import,
+ * Writes Forge's complete unique common-card pool in Arcana's library-line shape, so Arcana's deck import,
  * deck editor search, deck checks and card details know every card Forge can play (owner, Nov 8: "severely hobbled
  * by the Argentum restrictions"). Read only by Arcana's catalog (DeckSupport) and picture lookup, never by Argentum's
  * engine, so the lines carry no Argentum card script. Run at APK build time; nothing is committed.

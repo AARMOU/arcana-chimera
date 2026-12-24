@@ -250,11 +250,11 @@ patch("DeckSupport.kt", [
         append(" (indexed, not gameplay-verified)")''',
      '''        append("Forge engine: all $totalCopies card(s) go to Forge, which reports any it doesn't have when the game starts")'''),
 ])
-# Deck import and editor: Arcana's catalog also reads forge-cards.* (Forge's cards Arcana's library lacks; written at
-# build time by ForgeCatalogExport), so search, import, deck checks and card details cover every Forge card.
+# Deck import and editor: Forge is authoritative for ordinary card membership. The full generated Forge catalog
+# replaces Argentum's legacy membership; Arcana custom definitions and explicit custom overrides remain.
 patch("DeckSupport.kt", [
     ('for ((base, custom) in listOf("all-cards" to false, "custom-cards" to true)) {',
-     'for ((base, custom) in listOf("all-cards" to false, "custom-cards" to true, "forge-cards" to false)) {'),
+     'for ((base, custom) in listOf("forge-cards" to false, "custom-cards" to true)) {'),
     ('ARGENTUM -> "Argentum library · not verified"', 'ARGENTUM -> "Forge"'),
     ('UNSUPPORTED -> "Not in Argentum"', 'UNSUPPORTED -> "Not in Forge"'),
 ])

@@ -53,6 +53,7 @@ python3 "$(dirname "$0")/patch_forge_part_prompts.py" "$FORGE"   # Dec 14: quest
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks (owner, Dec 14: merged into main)
 python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: Forge upgrade, upstream calls newer than minSdk 26
 python3 "$(dirname "$0")/patch_forge_upstream_ai_speed.py" "$FORGE"   # Dec 19: Forge upgrade, upstream AI work on big boards (same decisions)
+python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
 python3 "$(dirname "$0")/check_min_api.py" --forge-diff "$FORGE" "$FORGE_SHA"   # owner, Dec 15: Chimera's Forge code must run on minSdk 26 too
 
 echo "== Forge libraries"
@@ -93,6 +94,8 @@ cp "$LIBS"/*.jar "$APP/libs/forge/"
 mkdir -p "$APP/src/main/java/org/jupnp" && cp "$STUB" "$APP/src/main/java/org/jupnp/"
 cp "$WORK/forge-res.zip" "$APP/src/main/assets/forge-res.zip"
 python3 "$ROOT/scripts/patch_arcana_for_forge.py" "$APP" # owner: no Argentum card check; Forge decides
+python3 "$ROOT/scripts/patch_catalog_legality.py" "$APP" # Forge's catalog, Commander labels; the Commander filter leaves 60-card formats alone
+python3 -m unittest discover -s "$ROOT/tests" -p "test_catalog_legality.py" -v
 python3 "$ROOT/scripts/patch_commander_art_editor.py" "$APP" # Chimera: commander art picker and persistent previews
 echo "== Chimera official WotC Commander decklists (bundled offline; no Arcana writes)"
 mkdir -p "$APP/src/main/assets/precons"
@@ -106,7 +109,8 @@ python3 "$ROOT/scripts/patch_online_ai_decks.py" "$APP" # owner, Nov 13: CHANGE 
 python3 "$ROOT/scripts/patch_import_link_wording.py" "$APP" # owner, Nov 13: the import screen says it takes deck links
 python3 "$ROOT/scripts/patch_rematch_same_room.py" "$APP" # owner, Nov 13: PLAY AGAIN returns a host to the same room
 echo "== Card pictures for Forge's cards (Scryfall bulk data; skipped without network)"
-python3 "$ROOT/scripts/scryfall_images.py" "$WORK/scryfall-images.tsv" || : > "$WORK/scryfall-images.tsv"
+rm -f "$WORK/scryfall-catalog.jsonl"
+python3 "$ROOT/scripts/scryfall_images.py" "$WORK/scryfall-images.tsv" "$WORK/scryfall-catalog.jsonl" || { : > "$WORK/scryfall-images.tsv"; rm -f "$WORK/scryfall-catalog.jsonl"; }
 echo "== Forge's cards for Arcana's deck import and editor (ForgeCatalogExport)"
 (cd "$FORGE" && mvn -B -q dependency:copy -Dartifact=org.json:json:20240303 -DoutputDirectory="$WORK/jvm")
 mkdir -p "$WORK/jvm/classes"
@@ -115,8 +119,8 @@ javac --release 17 -encoding UTF-8 -nowarn -d "$WORK/jvm/classes" -cp "$LIBS/*:$
   "$ROOT/forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java" \
   "$ROOT/forge-host/src/main/java/org/arcanachimera/forgehost/ForgeCatalogExport.java"
 (cd "$FORGE/forge-gui" && java -Xmx3g -Djava.awt.headless=true -cp "$WORK/jvm/classes:$LIBS/*:$WORK/jvm/json-20240303.jar" \
-  org.arcanachimera.forgehost.ForgeCatalogExport "$FORGE/forge-gui/" "$APP/src/main/assets/argentum" "images=$WORK/scryfall-images.tsv" \
-  "$APP/src/main/assets/argentum/all-cards.index.tsv" "$APP/src/main/assets/argentum/custom-cards.index.tsv")
+  org.arcanachimera.forgehost.ForgeCatalogExport "$FORGE/forge-gui/" "$APP/src/main/assets/argentum" "images=$WORK/scryfall-images.tsv")
+python3 "$ROOT/scripts/catalog_metadata.py" "$APP/src/main/assets/argentum" "$WORK/scryfall-catalog.jsonl"
 wc -l "$APP/src/main/assets/argentum/forge-cards.index.tsv"
 echo "== ManaBox deck link reader on the owner's deck (informational)"
 python3 "$ROOT/scripts/manabox_check.py" "https://manabox.app/decks/AaEEwuDaehSDHbcRSSDwBw" || true
