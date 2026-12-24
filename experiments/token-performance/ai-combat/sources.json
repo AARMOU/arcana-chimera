@@ -1,0 +1,17 @@
+{
+  "Chimera": "d3471ea325a12183d694d2decb0144d870244d5f",
+  "Forge": "d5ae75d13e3d9611fbb1400476b5732e0b16f349",
+  "sha256": {
+    "forge/forge-ai/src/main/java/forge/ai/AiBlockController.java": "58c27407a96f8796c8253cbf5389e1a1ac4cd2b613a7d2339d8c8fb9630ac17b",
+    "forge/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java": "01c62b11b92ffd975218d1fc874d60a916e2ce3113b0c555981b076194a386cb",
+    "forge/forge-ai/src/main/java/forge/ai/simulation/AssaultCombatPlan.java": "58b406f670a1524daad68daf1c891fc3fad0190b9c786d81fd432b0ab3724aff",
+    "forge/forge-core/src/main/java/forge/util/collect/FCollection.java": "44e822e24aea28534e5a74b01edd60c2a97c7c13628dd394e99b6a8ab1a9cd54",
+    "forge/forge-core/src/main/java/forge/util/collect/FCollectionView.java": "d2debf6abdf3666e16c8deadb1e4580a677dd6f7cbffdb9fccf8c2e646942df1",
+    "forge/forge-game/src/main/java/forge/game/card/Card.java": "da8a41ea32b337663596174ab810567adf0a145c1c862b26da669a7537e38fc5",
+    "chimera/scripts/patch_forge_storm_speed.py": "31734a6e483b5301c77f621b10a3d787a13b982ec0fc8aeb532b5c18de93a70b",
+    "chimera/scripts/patch_forge_ai_combat_speed.py": "50917c43597908aad9c9a030c3ddc81faa3611b05467e425f91623ab87854da1",
+    "chimera/scripts/patch_forge_ai_board_speed.py": "f6bfab66ee37cce3252af63d20b848582ae16f551234001669929486cc0445f7",
+    "chimera/scripts/patch_forge_token_stacks.py": "1c8d99978664f5bfbbac4b371442fe550ec0d7758e101a91ebd44d8a1d81170e",
+    "chimera/scripts/patch_forge_upstream_ai_speed.py": "5c4d9a89b008c6b3241059de2be56495097e2ebb19bc37e33b113d5df369833c"
+  }
+}

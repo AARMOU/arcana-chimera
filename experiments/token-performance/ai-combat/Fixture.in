@@ -1,0 +1,167 @@
+package probe;
+import java.util.*;
+import java.util.function.Supplier;
+import forge.util.collect.*;
+
+// The @@ markers are filled by verify.py directly from the pinned sources.
+public final class Probe {
+    static final boolean enabled=Boolean.getBoolean("chimera.aiKeywordSources");
+    static final boolean check=Boolean.getBoolean("chimera.checkStatics");
+    static final boolean fast=enabled && !check;
+    static final class Stats {
+        long questions, boards, reads;
+        List<Object> actions=new ArrayList<>();
+        boolean workMatches(Stats other) {
+            return questions==other.questions && boards==other.boards && reads==other.reads;
+        }
+    }
+    static Stats stats=new Stats();
+    static boolean original;
+    static void must(boolean value,String why) { if(!value) throw new AssertionError(why); }
+    static final class StaticAbilitySources {
+@@SCOPE@@
+    }
+    static final class ChimeraStacks {
+@@STACKS@@
+    }
+    enum StaticAbilityMode { Dummy }
+    interface CardCollectionView {}
+    enum ZoneType { Battlefield }
+    enum CounterEnumType { M1M1, P1P1 }
+    enum Keyword { FLANKING, INDESTRUCTIBLE, PERSIST, UNDYING }
+    enum ApiType { Pump, Mana, Other }
+    enum CardStateName { Original, Transformed }
+    static class Lists {
+        static List<String> newArrayList(String... v) {return Arrays.asList(v);}
+    }
+    static class Phase {
+        Player turn;
+        boolean inCombat=true;
+        boolean isPlayerTurn(Player player) {return player==turn;}
+        boolean inCombat() {return inCombat;}
+    }
+    static class Game {
+        long timestamp;
+        final Phase phase=new Phase();
+        Phase getPhaseHandler() {return phase;}
+        long getTimestamp() {return timestamp;}
+    }
+    static class Player {
+        final Game game;
+        final List<Card> board=new ArrayList<>();
+        Player(Game game) {this.game=game;}
+        Game getGame() {return game;}
+        List<Card> getCardsIn(ZoneType zone) {
+            stats.boards++;
+            return board;
+        }
+        Card add(int id) {
+            Card c=new Card(this,id);
+            board.add(c);
+            return c;
+        }
+    }
+    static class SpellAbility {
+        ApiType api=ApiType.Pump;
+        boolean activated=true, targeting=true, payable=true;
+        final Map<String,String> params = new HashMap<>();
+        final Set<Card> cannotTarget=Collections.newSetFromMap(new IdentityHashMap<>());
+        SpellAbility(String grant) {if(grant!=null) params.put("KW",grant);}
+        boolean isActivatedAbility() {return activated;}
+        ApiType getApi() {return api;}
+        boolean hasParam(String key) {return params.containsKey(key);}
+        String getParam(String key) {return params.get(key);}
+        boolean usesTargeting() {return targeting;}
+        boolean canTarget(Card c) {
+            stats.actions.add("target"); stats.actions.add(this); stats.actions.add(c);
+            return !cannotTarget.contains(c);
+        }
+    }
+    static class CardState {
+        final List<SpellAbility> normal=new ArrayList<>(),mana=new ArrayList<>();
+        List<SpellAbility> getNonManaAbilities() {return normal;}
+        List<SpellAbility> getManaAbilities() {return mana;}
+    }
+    static class Card {
+        final int id;
+        final Player owner;
+        int power=1,toughness=1,damage;
+        boolean first,twice,death,indestructible,usesToughness,flanking,wither,prevent,regen;
+        final EnumMap<CardStateName,CardState> states=new EnumMap<>(CardStateName.class);
+        Card(Player player,int id) {this.id=id; this.owner=player; states.put(CardStateName.Original,new CardState());}
+        public int hashCode() {return id;}
+        public boolean equals(Object obj) {return obj instanceof Card c && c.id==id;}
+        CardState getState(CardStateName key) {return states.get(key);}
+        SpellAbility give(String grants) {
+            SpellAbility sa=new SpellAbility(grants);
+            getState(CardStateName.Original).normal.add(sa);
+            return sa;
+        }
+        Player getController() {return owner;}
+        Game getGame() {return owner.game;}
+        boolean hasKeyword(Keyword k) {return k==Keyword.INDESTRUCTIBLE ? indestructible : k==Keyword.FLANKING && flanking;}
+        boolean hasKeyword(String k) {return k.equals("Deathtouch") && death;}
+        boolean hasFirstStrike() {return first;}
+        boolean hasDoubleStrike() {return twice;}
+        int getAmountOfKeyword(Keyword k) {return hasKeyword(k)?1:0;}
+        int getDamage() {return damage;}
+        int getNetPower() {return power;}
+        int getNetToughness() {return toughness;}
+        int getNetCombatDamage() {return usesToughness?toughness:power;}
+        int getExcessDamageValue(boolean flag) {return toughness-damage;}
+        int getPreventNextDamageTotalShields() {return 0;}
+        boolean isWitherDamage() {return wither;}
+        boolean toughnessAssignsDamage() {return usesToughness;}
+        boolean hasSVar(String name) {return false;}
+        boolean canReceiveCounters(CounterEnumType type) {return true;}
+        int getCounters(CounterEnumType type) {return 0;}
+@@ALLSA@@
+    }
+    static class Combat {
+        final Set<Card> attacking=Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean isAttacking(Card c) {return attacking.contains(c);}
+        Collection<Card> getAttackersBlockedBy(Card blocker) {return Collections.emptyList();}
+    }
+    static class ComputerUtilCost {
+        static boolean canPayCost(SpellAbility ability,Player player,boolean b) {
+            stats.actions.add("pay"); stats.actions.add(ability); stats.actions.add(player);
+            return ability.payable;
+        }
+    }
+    static class ComputerUtil {
+        static int possibleDamagePrevention(Card c) {return 0;}
+        static boolean canRegenerate(Player ai,Card c) {return c.regen;}
+    }
+    static class Surroundings {
+        static Card canTransform(Card card) {return card;}
+        static boolean canDestroyAttackerBeforeFirstStrike(Card a,Card b,Combat c,boolean no) {return false;}
+        static boolean canDestroyBlockerBeforeFirstStrike(Card b,Card a,boolean no) {return false;}
+        static int predictToughnessBonusOfBlocker(Card a,Card b,boolean no) {return 0;}
+        static int predictPowerBonusOfBlocker(Card a,Card b,boolean no) {return 0;}
+        static int predictToughnessBonusOfAttacker(Card a,Card b,Combat c,boolean no,boolean st) {return 0;}
+        static int predictPowerBonusOfAttacker(Card a,Card b,Combat c,boolean no,boolean st) {return 0;}
+        static int predictDamageTo(Card dst,int n,int prevention,Card src,boolean combat) {return Math.max(n-prevention,0);}
+        static int predictDamageTo(Card dst,int n,Card src,boolean combat) {return Math.max(n,0);}
+        static boolean isCombatDamagePrevented(Card src,Card dst,int n) {return dst.prevent;}
+    }
+    static class Before extends Surroundings {
+@@LEGACY@@
+    }
+    static class After extends Surroundings {
+@@OPTIMIZED@@
+    }
+    static class ComputerUtilCombat {
+        static boolean canDestroyAttacker(Player ai,Card a,Card b,Combat c,boolean no,boolean st) {
+            return original?Before.canDestroyAttacker(ai,a,b,c,no,st):After.canDestroyAttacker(ai,a,b,c,no,st);
+        }
+        static boolean canDestroyBlocker(Player ai,Card b,Card a,Combat c,boolean no,boolean st) {
+            return original?Before.canDestroyBlocker(ai,b,a,c,no,st):After.canDestroyBlocker(ai,b,a,c,no,st);
+        }
+    }
+    static class AiBlockController {
+        final Player ai;
+        AiBlockController(Player p){ai=p;}
+@@BLOCKERS@@
+    }
+@@CASES@@
+}

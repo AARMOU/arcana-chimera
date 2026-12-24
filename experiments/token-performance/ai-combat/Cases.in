@@ -1,0 +1,299 @@
+    static int pairs;
+    static long comparedBlockers, comparedCalls;
+    static Stats before,after;
+    static final List<String> STRIKE=List.of("Double Strike","First Strike"), DEATH=List.of("Deathtouch");
+    static <T> T compare(Supplier<T> test) {
+        original=true;
+        before=stats=new Stats();
+        T a=test.get();
+        original=false;
+        after=stats=new Stats();
+        T b=test.get();
+        if (a instanceof List<?> l && b instanceof List<?> r) {
+            must(l.size()==r.size(),"different blocker count");
+            for (int i=0;i<l.size();i++) must(l.get(i)==r.get(i),"different blocker identity or order");
+        } else must(Objects.equals(a,b),"different decision");
+        must(before.questions==after.questions,"different question count");
+        must(before.actions.size()==after.actions.size(),"target or payment count");
+        for (int i=0;i<before.actions.size();i++)
+            must(before.actions.get(i)==after.actions.get(i),"target or payment order or identity");
+        must(after.reads<=before.reads && after.boards<=before.boards,"more scans than baseline");
+        if (!fast) must(before.workMatches(after),"disabled or audit should do original work");
+        pairs++;
+        comparedCalls+=before.questions;
+        return b;
+    }
+    static boolean ask(Card target,List<String> kw,Combat combat) {
+        return compare(()->original ? Before.canGainKeyword(target,kw,combat)
+                                    : After.canGainKeyword(target,kw,combat));
+    }
+    static List<Card> block(boolean kill, Card attacker, List<Card> blockers, Combat combat) {
+        AiBlockController ctrl=new AiBlockController(blockers.get(0).getController());
+        comparedBlockers+=blockers.size();
+        return compare(()->kill ? ctrl.getKillingBlockers(combat,attacker,blockers)
+                                : ctrl.getSafeBlockers(combat,attacker,blockers));
+    }
+    static void scoped(Game g,Runnable task) {
+        StaticAbilitySources.begin(g);
+        try {task.run();} finally {StaticAbilitySources.end(g);}
+    }
+    static void bench(int total,int n,boolean grants) {
+        Game game=new Game();
+        Player a=new Player(game), b=new Player(game);
+        game.phase.turn=a;
+        Combat combat=new Combat();
+        for (int i=0;i<total-n;i++) a.add(i+1);
+        for (int i=0;i<n;i++) b.add(total-n+i+1);
+        Card attacker=a.board.get(0);
+        combat.attacking.add(attacker);
+        if (grants) {
+            attacker.toughness=3;
+            a.board.get(a.board.size()-1).give("First Strike").payable=false;
+            SpellAbility pump=b.board.get(n-1).give("Deathtouch");
+            for (int i=0;i<n;i+=3) pump.cannotTarget.add(b.board.get(i));
+        }
+        scoped(game,()->{
+            List<Card> result=block(true,attacker,b.board,combat);
+            must(before.questions==2L*n && before.boards==2L*n,"two questions for each pair");
+            must(before.reads==(long)total*n,"baseline source visits");
+            if (!grants) {
+                must(result.size()==n,"all plain 1/1s trade");
+                if (fast) must(after.reads==total && after.boards==2,"one pass per controller");
+            } else {
+                must(result.size()>0 && result.size()<n,"source legality should matter");
+                if (fast) must(after.reads==total+2L*(n-1) && after.boards==2,"one source per side");
+            }
+            if (fast) System.out.printf("%4d   %4d     %s        %4d       %7d -> %4d        %4d -> %d       %4d%n",
+                total,n,grants?"2":"0",before.questions,before.reads,after.reads,before.boards,after.boards,result.size());
+            List<Card> safe=block(false,attacker,b.board,combat);
+            if (!grants) {
+                must(safe.isEmpty(),"no safe plain 1/1s");
+                if (fast) must(after.reads==0 && after.boards==0,"empty source list must also be reused");
+            }
+        });
+    }
+    static void edgeCases() {
+        Game g=new Game();
+        Player a=new Player(g), b=new Player(g);
+        Card early=a.add(11), target=a.add(12), late=a.add(13);
+        Card other=b.add(14);
+        Combat combat=new Combat();
+        SpellAbility first=early.give("First Strike");
+        SpellAbility last=late.give("Deathtouch");
+        SpellAbility self=late.give("Double Strike"); self.targeting=false;
+        early.give("Vigilance");
+        early.give("Mana").api=ApiType.Mana;
+        must(ask(target,STRIKE,combat) && after.reads==1,"unscoped first hit");
+        scoped(g,()->{
+            must(ask(target,STRIKE,combat) && after.reads==1,"do not scan past an early grant");
+            must(ask(target,DEATH,combat) && after.reads==3,"partial search must not be reused");
+            must(!ask(target,List.of("Flying"),combat) && after.reads==3,"complete negative");
+            must(ask(target,DEATH,combat),"different requested keyword");
+            if (fast) must(after.reads==2,"one entry per card, not per ability");
+            last.payable=false;
+            must(!ask(target,DEATH,combat),"payment changed");
+            last.payable=true;
+            last.cannotTarget.add(target);
+            must(!ask(target,DEATH,combat),"changed target");
+            must(ask(late,DEATH,combat),"self bypass");
+            last.cannotTarget.clear();
+            first.payable=false;
+            must(!ask(target,STRIKE,combat),"self only on another card");
+            must(ask(late,STRIKE,combat),"self-only pump");
+            first.payable=true;
+            g.phase.turn=a;
+            must(!ask(target,STRIKE,null),"null combat");
+            must(!ask(target,STRIKE,combat),"not attacking");
+            combat.attacking.add(target);
+            must(ask(target,STRIKE,combat),"attacking and legal");
+            combat.attacking.add(early);
+            must(!ask(target,STRIKE,combat),"source also attacking");
+            must(!ask(other,DEATH,combat),"independent player");
+            scoped(g,()->must(!ask(other,DEATH,combat),"nested scope"));
+            if (fast) must(after.reads==0,"nested cache");
+            g.phase.turn=b;
+            must(ask(target,STRIKE,combat),"turn changed");
+        });
+        must(ask(target,DEATH,combat) && after.reads==3,"outside scope");
+        Game g2=new Game();
+        Player copy=new Player(g2);
+        Card clone=copy.add(12);
+        scoped(g,()->{
+            must(!ask(other,STRIKE,combat),"initial cold");
+            scoped(g2,()->{
+                must(!ask(clone,STRIKE,combat),"other game");
+                must(!ask(clone,STRIKE,combat) && after.boards==1,"foreign game uncached");
+            });
+            Object suspended=StaticAbilitySources.suspend();
+            try {
+                other.give("First Strike");
+                must(ask(other,STRIKE,combat) && after.boards==1,"rollout without cache");
+            } finally { StaticAbilitySources.resume(suspended); }
+            must(ask(other,STRIKE,combat),"resume must forget old list");
+            must(!ask(other,DEATH,combat),"cache before stamp change");
+            Card newer=b.add(55); newer.give("Deathtouch"); g.timestamp++;
+            g.phase.turn=a;
+            must(ask(other,DEATH,combat),"timestamp invalidation");
+        });
+        // Replacing the source between two decisions with the same card ID must not retain stale data.
+        b.board.clear();
+        Card replacement=b.add(14);
+        scoped(g,()->must(!ask(replacement,STRIKE,combat),"new scope same id"));
+        CardState back=new CardState();
+        back.normal.add(new SpellAbility("Deathtouch"));
+        replacement.states.put(CardStateName.Transformed,back);
+        scoped(g,()->{
+            must(!ask(replacement,STRIKE,combat),"wrong keyword");
+            must(ask(replacement,DEATH,combat),"grant on another card state");
+        });
+    }
+    static void stackAndAudit() {
+        Game g=new Game();
+        Player p=new Player(g);
+        Combat combat=new Combat();
+        Card target=p.add(21);
+        Card grant=p.add(22);
+        grant.give("Double Strike");
+        ChimeraStacks.setEnabled(true);
+        try {
+            scoped(g,()->{
+                must(!ask(target,DEATH,combat),"outside leader scope");
+                must(!ask(target,DEATH,combat) && after.boards==1,"real read stays uncached");
+                ChimeraStacks.view(()->{
+                    must(!ask(target,DEATH,combat),"first stack pass");
+                    must(!ask(target,DEATH,combat),"second stack pass");
+                    if(fast) must(after.boards==0 && after.reads==1,"expected reuse in leader view");
+                    ChimeraStacks.real(()->{
+                        must(ask(target,STRIKE,combat) && after.boards==1,"nested real read");
+                    });
+                    must(ask(target,STRIKE,combat) && after.boards==1,"real read resets saved candidates");
+                });
+            });
+        } finally {ChimeraStacks.setEnabled(false);}
+        // A canceled decision must not retain the prior search once the scope unwinds.
+        class Timeout extends RuntimeException {}
+        try {
+            scoped(g,()->{must(!ask(target,DEATH,combat),"before interruption"); throw new Timeout();});
+        } catch (Timeout expected) {}
+        target.give("Deathtouch");
+        scoped(g,()->{
+            must(ask(target,DEATH,combat),"interrupted decision leaked");
+            must(!ask(target,List.of("Flying"),combat),"populate current scope");
+            java.util.concurrent.atomic.AtomicBoolean isolated=new java.util.concurrent.atomic.AtomicBoolean();
+            Thread t=new Thread(()->isolated.set(StaticAbilitySources.keywordSources(p)==null));
+            t.start();
+            try {t.join();} catch(InterruptedException e){throw new AssertionError(e);}
+            must(isolated.get(),"cross-thread cache");
+        });
+        if (!enabled || !check) return;
+        // Deliberately violate the stable-scope contract. The verifier must fail on a changed
+        // source, changed order, missing tail or unexpected extra source, even if IDs compare equal.
+        for (int i=0;i<4;i++) {
+            Game h=new Game();
+            Player player=new Player(h);
+            Card c=player.add(6); c.give("First Strike");
+            player.add(7).give("Deathtouch");
+            int fault=i;
+            scoped(h,()->{
+                must(!ask(c,List.of("Flying"),combat),"establish source order");
+                switch (fault) {
+                    case 0 -> { Card next=new Card(player,6); next.give("First Strike"); player.board.set(0,next); }
+                    case 1 -> Collections.reverse(player.board);
+                    case 2 -> player.board.remove(1);
+                    case 3 -> player.add(8).give("Flying");
+                }
+                try {
+                    After.canGainKeyword(c,List.of("Flying"),combat);
+                    throw new AssertionError("audit missed fault "+fault);
+                } catch (IllegalStateException ex) {
+                    must(ex.getMessage().startsWith("Chimera combat keyword source"),"unexpected failure");
+                }
+            });
+        }
+        System.out.println("PASS  Audit detected all 4 injected stale-list faults.");
+    }
+    static final String[] grants={"First Strike","Double Strike","Deathtouch","Flying","Deathtouch & First Strike",null};
+    static void mixedBoards() {
+        Random rnd=new Random(6734898L);
+        for (int round=0;round<144;round++) {
+            Game g=new Game();
+            Combat combat=new Combat();
+            List<Player> players=new ArrayList<>();
+            List<SpellAbility> possible=new ArrayList<>();
+            for (int seat=0;seat<2+round%3;seat++) {
+                Player p=new Player(g); players.add(p);
+                int count=3+rnd.nextInt(46);
+                for (int i=0;i<count;i++) {
+                    Card c=p.add(100*seat+i);
+                    c.power=rnd.nextInt(7);
+                    c.toughness=1+rnd.nextInt(8);
+                    c.damage=rnd.nextInt(c.toughness);
+                    c.indestructible=rnd.nextInt(14)==0;
+                    c.flanking=rnd.nextInt(12)==0;
+                    c.regen=rnd.nextInt(9)==0;
+                    c.death=rnd.nextInt(11)==0;
+                    c.first=rnd.nextInt(9)==0;
+                    c.twice=rnd.nextInt(13)==0;
+                    c.wither=rnd.nextInt(9)==0;
+                    c.prevent=rnd.nextInt(13)==0;
+                    c.usesToughness=rnd.nextBoolean();
+                    c.getState(CardStateName.Original).mana.add(mana());
+                    if (rnd.nextBoolean()) combat.attacking.add(c);
+                    int entries=rnd.nextInt(4)==0?1+rnd.nextInt(3):0;
+                    for(int j=0;j<entries;j++) {
+                        SpellAbility ability=c.give(grants[rnd.nextInt(grants.length)]);
+                        possible.add(ability);
+                        ability.payable=rnd.nextBoolean();
+                        ability.targeting=rnd.nextBoolean();
+                        switch (rnd.nextInt(8)) {
+                            case 0 -> ability.activated=false;
+                            case 1 -> ability.api=ApiType.Other;
+                            case 2 -> ability.params.put("SorcerySpeed","True");
+                            case 3 -> ability.params.put("ActivationPhases","Main1");
+                            default -> {}
+                        }
+                    }
+                }
+            }
+            g.phase.turn=players.get(0);
+            g.phase.inCombat=rnd.nextBoolean();
+            ChimeraStacks.setEnabled(round%2==0);
+            scoped(g,()->ChimeraStacks.view(()->{
+                for (int i=0;i<players.size();i++) {
+                    Player p=players.get(i), q=players.get((i+1)%players.size());
+                    Card attacker=p.board.get(rnd.nextInt(p.board.size()));
+                    List<Card> blockers=new ArrayList<>(q.board);
+                    Collections.shuffle(blockers,rnd);
+                    block(true,attacker,blockers,combat);
+                    block(false,attacker,blockers,combat);
+                    Card target=blockers.get(0);
+                    for (SpellAbility sa:possible) {
+                        sa.payable=rnd.nextBoolean();
+                        if (rnd.nextBoolean()) sa.cannotTarget.add(target);
+                    }
+                    combat.attacking.clear();
+                    combat.attacking.add(attacker);
+                    ask(target,STRIKE,combat);
+                    ask(target,DEATH,null);
+                    ask(attacker,List.of("Flying","Deathtouch"),combat);
+                    block(true,attacker,blockers,combat);
+                    block(false,attacker,blockers,combat);
+                }
+            }));
+            ChimeraStacks.setEnabled(false);
+        }
+    }
+    static SpellAbility mana() {SpellAbility sa=new SpellAbility(null);sa.api=ApiType.Mana;return sa;}
+    public static void main(String[] args) {
+        if (fast) System.out.println("Board  Blocks  Sources  Questions    Spell-list reads    Board reads   Can kill");
+        bench(2,1,false);
+        bench(251,250,false);
+        bench(473,250,false);
+        bench(473,250,true);
+        bench(1002,1000,false);
+        edgeCases();
+        stackAndAudit();
+        mixedBoards();
+        System.out.printf("PASS  enabled=%b audit=%b   %d comparisons, %d blocker pairs, %d keyword questions%n",
+            enabled,check,pairs,comparedBlockers,comparedCalls);
+    }
