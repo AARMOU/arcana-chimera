@@ -1,0 +1,199 @@
+package probe;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.*;
+import java.util.stream.*;
+
+public class Fixture {
+    static final boolean direct = Boolean.getBoolean("chimera.directStatics");
+    static final boolean props = Boolean.getBoolean("chimera.staticProperties");
+    static final boolean audit = Boolean.getBoolean("chimera.checkStatics");
+    static boolean reference;
+    static final class Stats {
+        long checks, copies, boards, lki;
+        void add(Stats other) {
+            checks += other.checks; copies += other.copies; boards += other.boards; lki += other.lki;
+        }
+        boolean same(Stats b) {
+            return checks == b.checks && copies == b.copies && boards == b.boards && lki == b.lki;
+        }
+        public String toString() { return checks + "/" + copies + "/" + boards + "/" + lki; }
+    }
+    static Stats meter = new Stats();
+    static void check(boolean pass, String msg) { if (!pass) throw new AssertionError(msg); }
+    static void validCall() {
+        check(ChimeraStacks.depth == 0, "validity inside leadersOnly");
+        meter.checks++;
+    }
+    static void countedAdd(CardCollection dest, CardCollectionView board) {
+        meter.copies += board.size(); // references passed to the extra merge, before deduplication
+        dest.addAll(board);
+    }
+
+    // Source fragments are inserted at the double-at markers by verify.py.
+    static class Baseline {
+@@BASE@@
+    }
+    static class Candidate {
+@@NEW@@
+    }
+    static class OldProperty {
+@@OLDPROP@@
+    }
+    static class NewProperty {
+@@NEWPROP@@
+    }
+    static class CardProperty {
+        static boolean cardHasProperty(Card card, String prop, Player who, Card src, CardTraitBase effect) {
+            return reference ? OldProperty.cardHasProperty(card,prop,who,src,effect)
+                             : NewProperty.cardHasProperty(card,prop,who,src,effect);
+        }
+    }
+    static class IterableUtil {
+@@FILTER@@
+    }
+    static class CardPredicates {
+@@PREDICATES@@
+    }
+    static class CardLists {
+@@LISTS@@
+    }
+    interface GameObject {
+        boolean isValid(String s, Player p, Card c, CardTraitBase ability);
+        boolean hasProperty(String s, Player p, Card c, CardTraitBase ability);
+@@OBJECT@@
+    }
+    enum CardStateName { Normal, PreparedSpell }
+    enum ZoneType {
+        Battlefield, Graveyard, Hand, Exile, Stack, Library, Command;
+        static List<ZoneType> listValueOf(String s) {
+            return Arrays.stream(s.split(",")).map(ZoneType::valueOf).toList();
+        }
+    }
+    static class Card implements GameObject {
+        final int id;
+        final long gameTimestamp;
+        Player controller;
+        Zone last;
+        boolean phased, tapped, token, tokenCard, cast, immutable, creature, artifact, cat, prepared;
+        Card(int id, long timestamp, Player p) {
+            this.id=id; gameTimestamp=timestamp; controller=p; creature=true;
+        }
+        int getId() { return id; }
+        long getGameTimestamp() { return gameTimestamp; }
+        String getName() { return "probe"+id; }
+        Game getGame() { return controller.game; }
+        Player getController() { return controller; }
+        Zone getLastKnownZone() { return last; }
+        boolean isToken() { return token; }
+        boolean isTokenCard() { return tokenCard; }
+        boolean isTapped() { return tapped; }
+        boolean isUntapped() { return !tapped; }
+        boolean isPhasedOut() { return phased; }
+        boolean isImmutable() { return immutable; }
+        boolean isCreature() { return creature; }
+        boolean isSpell() { return isInZone(ZoneType.Stack); }
+        boolean isPermanent() { return !immutable && (creature || artifact); }
+        boolean isBoon() { return false; }
+        boolean isEmblem() { return false; }
+        boolean isPlaneswalker() { return false; }
+        boolean isBattle() { return false; }
+        Card getType() { return this; }
+        boolean hasStringType(String type) {
+            return switch (type) {
+                case "Creature" -> creature;
+                case "Artifact" -> artifact;
+                case "Cat" -> cat;
+                default -> throw new AssertionError(type);
+            };
+        }
+        CardStateName getCurrentStateName() { return prepared ? CardStateName.PreparedSpell : CardStateName.Normal; }
+        Object getCastSA() { return cast ? this : null; }
+@@CARD@@
+    }
+    static class ChimeraStacks {
+        static int depth;
+        static <T> T leadersOnly(Supplier<T> read) {
+            ++depth;
+            try { return read.get(); } finally { --depth; }
+        }
+    }
+    static class Zone {
+        final ZoneType type;
+        final CardCollection cardList = new CardCollection();
+        Zone(ZoneType type) { this.type=type; }
+        boolean is(ZoneType z) { return z == type; }
+        ZoneType getZoneType() { return type; }
+        CardCollectionView getCards() { return getCards(true); }
+        CardCollectionView getCards(boolean filter) { return cardList; }
+        Card put(Card card) {
+            check(cardList.add(card), "duplicate in zone");
+            card.last=this;
+            return card;
+        }
+        void take(Card card) { check(cardList.remove(card), "missing card"); }
+@@LEADERS@@
+    }
+    static class Battlefield extends Zone {
+        Battlefield() { super(ZoneType.Battlefield); }
+@@BATTLEFIELD@@
+    }
+    static class Player {
+        final Game game;
+        final EnumMap<ZoneType,Zone> zones = new EnumMap<>(ZoneType.class);
+        boolean trance;
+        Player(Game game) {
+            this.game=game;
+            for (ZoneType t : ZoneType.values()) zones.put(t, t == ZoneType.Battlefield ? new Battlefield() : new Zone(t));
+        }
+        Zone getZone(ZoneType t) { return zones.get(t); }
+        Zone board() { return getZone(ZoneType.Battlefield); }
+        CardCollectionView getCardsIn(ZoneType t) { return getZone(t).getCards(true); }
+        boolean hasKeyword(String s) { return trance && "Shaman's Trance".equals(s); }
+    }
+    static class PlayerCollection extends ArrayList<Player> {
+@@PLAYERS@@
+    }
+    static class Combat {}
+    record Key(int id, long stamp) {}
+    static class Lki {
+        final Map<Key,Card> rows = new HashMap<>();
+        Card get(int id, long stamp) { return rows.get(new Key(id,stamp)); }
+        void put(Card card) { rows.put(new Key(card.id,card.gameTimestamp),card); }
+    }
+    static class Game {
+        final PlayerCollection seats = new PlayerCollection();
+        final Lki changeZoneLKIInfo = new Lki();
+        final Zone stack = new Zone(ZoneType.Stack);
+        Game(int count) { for (int i=0; i<count; i++) seats.add(new Player(this)); }
+        Combat getCombat() { return null; }
+        PlayerCollection getPlayers() { return seats; }
+        Zone getStackZone() { return stack; }
+        Zone getZoneOf(Card c) { return c.last; }
+        CardCollectionView getCardsIn(Iterable<ZoneType> zones) {
+            CardCollection result = new CardCollection();
+            for (ZoneType t:zones) result.addAll(getCardsIn(t));
+            return result;
+        }
+@@GAME@@
+    }
+    static class CardTraitBase {}
+    static class StaticAbility extends CardTraitBase {
+        final Card host;
+        final Map<String,String> params = new HashMap<>();
+        boolean characteristic;
+        final CardCollection ignore = new CardCollection(), defined = new CardCollection();
+        StaticAbility(Card card, String rule) { host=card; if (rule != null) set("Affected",rule); }
+        StaticAbility set(String key, String value) { params.put(key,value); return this; }
+        boolean hasParam(String key) { return params.containsKey(key); }
+        String getParam(String key) { return params.get(key); }
+        boolean isCharacteristicDefining() { return characteristic; }
+        Card getHostCard() { return host; }
+        CardCollection getIgnoreEffectCards() { return ignore; }
+    }
+    static class AbilityUtils {
+        static CardCollection getDefinedCards(Card card, String def, StaticAbility a) { return a.defined; }
+    }
+@@TESTS@@
+}

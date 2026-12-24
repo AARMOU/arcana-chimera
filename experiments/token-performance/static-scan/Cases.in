@@ -1,0 +1,274 @@
+    static final CardCollectionView NONE = CardCollection.EMPTY;
+    static int comparisons, propertyPairs;
+    static final class Pair {
+        final Stats before = new Stats(), after = new Stats();
+        void add(Pair other) { before.add(other.before); after.add(other.after); }
+        void row(String label) {
+            if (direct && props && !audit) System.out.printf("%-28s %s -> %s%n", label, before, after);
+        }
+    }
+    static Pair sample;
+    static CardCollectionView compare(StaticAbility a) { return compare(a,NONE); }
+    static CardCollectionView compare(StaticAbility a, CardCollectionView pre) {
+        sample=new Pair();
+        reference=true;
+        meter=sample.before;
+        CardCollectionView left = Baseline.getAffectedCards(a,pre);
+        check(ChimeraStacks.depth==0, "scope leak before");
+        reference=false;
+        meter=sample.after;
+        CardCollectionView right = Candidate.getAffectedCards(a,pre);
+        check(ChimeraStacks.depth==0, "scope leak after");
+        check(left.size()==right.size(), "size mismatch " + a.params);
+        for (int i=0; i<left.size(); i++) {
+            if (left.get(i)!=right.get(i)) throw new AssertionError("identity/order at "+i+" "+a.params);
+        }
+        if (!direct && !props) check(sample.before.same(sample.after), "work changed when disabled");
+        comparisons++;
+        return right;
+    }
+    static void exact(CardCollectionView got, Card... want) {
+        check(got.size()==want.length, "expected "+want.length+" cards, got "+got.size());
+        for (int i=0; i<want.length; i++) check(got.get(i)==want[i], "unexpected object "+i);
+    }
+    static void board(int size) {
+        Game g = new Game(4);
+        Player owner = g.seats.get(0);
+        Card host = owner.board().put(new Card(1,1,owner));
+        for (int i=1; i<size; i++) {
+            Player p=g.seats.get(i%4);
+            Card c = p.board().put(new Card(i+1,i+1,p));
+            c.token = true;
+            c.tapped = i%3==0;
+        }
+        exact(compare(new StaticAbility(host,"Card.Self")),host);
+        check(sample.before.checks==size && sample.before.lki==size, "unexpected baseline");
+        if (!audit) {
+            check(sample.after.checks==(direct ? 1 : size), "self work");
+            check(sample.after.boards==(direct ? 0 : 1), "self scan");
+            check(sample.after.copies==(direct ? 0 : size), "self merge");
+            check(sample.after.lki==(props ? 0 : sample.after.checks), "self LKI");
+        }
+        sample.row(size+" Card.Self");
+        CardCollectionView broad=compare(new StaticAbility(host,"Creature.token+YouCtrl"));
+        check(broad.size()==(size-1)/4, "controller count");
+        check(sample.before.checks==size && sample.before.lki==size+size-1, "broad baseline");
+        if (!audit) {
+            check(sample.after.checks==size && sample.after.boards==1, "broad scope");
+            check(sample.after.copies==(direct ? 0 : size), "broad merge");
+            check(sample.after.lki==(props ? size-1 : 2*size-1), "broad LKI");
+        }
+        sample.row(size+" Creature.token+YouCtrl");
+    }
+    static void churn() {
+        Game g=new Game(4);
+        Player p=g.seats.get(0);
+        Card host=p.board().put(new Card(0,1,p));
+        StaticAbility a=new StaticAbility(host,"Card.Self");
+        Pair total=new Pair();
+        Card[] tokens=new Card[500];
+        for (int i=0;i<tokens.length;i++) {
+            Player owner=g.seats.get(i%4);
+            tokens[i]=owner.board().put(new Card(i+1,i+2,owner));
+            tokens[i].token=true;
+            exact(compare(a),host);
+            total.add(sample);
+        }
+        for (int i=0;i<tokens.length;i++) {
+            Card c=tokens[i];
+            c.controller.board().take(c);
+            exact(compare(a),host);
+            total.add(sample);
+        }
+        check(total.before.checks==251000 && total.before.boards==1000, "churn baseline");
+        if (!audit && direct) check(total.after.checks==1000 && total.after.boards==0, "churn work");
+        total.row("500 in + 500 out, Self");
+    }
+    static void special() {
+        Game g = new Game(2);
+        Player a=g.seats.get(0), b=g.seats.get(1);
+        Card host=new Card(1,10,a);
+        StaticAbility self=new StaticAbility(host,"Card.Self");
+        StaticAbility strict=new StaticAbility(host,"Card.StrictlySelf");
+        exact(compare(self));
+        Card live = a.board().put(host);
+        Card token = b.board().put(new Card(2,11,b));
+        token.token=true;
+        exact(compare(self),live);
+        self.ignore.add(host);
+        exact(compare(self));
+        self.ignore.clear();
+        live.phased=true;
+        exact(compare(self));
+        live.phased=false;
+        Card look=new Card(1,11,b);
+        look.last=b.board();
+        CardCollection pre=new CardCollection(look);
+        pre.add(token);
+        exact(compare(self,pre),look);
+        exact(compare(strict,pre));
+        look.last=b.getZone(ZoneType.Hand);
+        exact(compare(self,pre),live);
+        a.board().take(host);
+        exact(compare(self)); // stale last-known zone must not make the host reappear
+        look.last=a.board();
+        exact(compare(self, pre),look);
+        Card reentry=b.board().put(new Card(1,12,b));
+        exact(compare(self),reentry);
+        exact(compare(strict));
+        exact(compare(new StaticAbility(reentry,"Card.StrictlySelf")),reentry);
+        exact(compare(new StaticAbility(host,"Artifact.Self")));
+        reentry.artifact=true;
+        exact(compare(new StaticAbility(host,"Artifact.Self")),reentry);
+        reentry.immutable=true;
+        exact(compare(self));
+        reentry.immutable=false;
+        exact(compare(new StaticAbility(host,"!Card.Self")),token);
+        exact(compare(new StaticAbility(host,"Card.Self,Card.token")),token,reentry);
+        exact(compare(new StaticAbility(host,"Card.Self+tapped")));
+        reentry.tapped=true;
+        exact(compare(new StaticAbility(host,"Card.Self+tapped")),reentry);
+        exact(compare(new StaticAbility(host,"Card.YouCtrl")));
+        g.changeZoneLKIInfo.put(new Card(1,10,a));
+        exact(compare(new StaticAbility(host,"Card.YouCtrl")));
+        g.changeZoneLKIInfo.put(new Card(1,12,a));
+        exact(compare(new StaticAbility(host,"Card.YouCtrl")),reentry);
+        exact(compare(new StaticAbility(host,"Card.YouDontCtrl")),token);
+        StaticAbility defined=new StaticAbility(host,"Card.Self").set("AffectedDefined","Probe");
+        defined.defined.add(reentry);
+        exact(compare(defined),reentry);
+        exact(compare(defined,pre),look);
+        StaticAbility cda=new StaticAbility(host,"Card.Self");
+        cda.characteristic=true;
+        exact(compare(cda),host);
+        exact(compare(cda.set("ExcludeZone","Battlefield")));
+        exact(compare(new StaticAbility(host,null)),token,reentry);
+        exact(compare(new StaticAbility(host,"Card"),pre),look,token);
+        Card dead=b.getZone(ZoneType.Graveyard).put(new Card(3,15,b));
+        exact(compare(new StaticAbility(dead,"Card.Self").set("AffectedZone","Graveyard")),dead);
+        exact(compare(new StaticAbility(dead,"Card.Self")));
+        StaticAbility trance=new StaticAbility(host,"Card.YouCtrl").set("AffectedZone","Graveyard").set("MayPlay","True");
+        exact(compare(trance));
+        a.trance=true;
+        exact(compare(trance),dead);
+        exact(compare(new StaticAbility(host,"Card.Self").set("MayPlay","True")),reentry);
+        Card prepared = a.getZone(ZoneType.Exile).put(new Card(7,19,a));
+        prepared.prepared=true;
+        exact(compare(new StaticAbility(prepared,"Card.Self").set("AffectedZone","Exile")));
+        token.token=false; token.tokenCard=true; token.cast=true;
+        exact(compare(new StaticAbility(host,"Card.token")),token);
+        exact(compare(new StaticAbility(host,"Card.tokenCreated")));
+        token.cast=false;
+        exact(compare(new StaticAbility(host,"Card.tokenCreated")),token);
+        reentry.phased=true;
+        exact(compare(self));
+        exact(compare(new StaticAbility(host,"Card.token+YouDontCtrl")),token);
+    }
+    static void properties() {
+        Game g = new Game(2);
+        Player owner=g.seats.get(0), other=g.seats.get(1);
+        Card host=owner.board().put(new Card(1,5,owner));
+        Card target=other.board().put(new Card(2,7,other));
+        Card same=new Card(1,9,other);
+        g.changeZoneLKIInfo.put(new Card(2,7,owner));
+        String[] rules={"Self","Other","token","tapped","untapped","YouCtrl","YouDontCtrl",
+                         "StrictlySelf","StrictlyOther","tokenCreated","!Self","!token","!YouCtrl","!tapped"};
+        for (CardTraitBase effect:new CardTraitBase[]{new StaticAbility(host,"Card"),new CardTraitBase(),null}) {
+            for (Card c:new Card[]{host,target,same}) {
+                for (int mask=0;mask<32;mask++) {
+                    c.tapped=(mask&1)!=0; c.phased=(mask&2)!=0; c.token=(mask&4)!=0;
+                    c.tokenCard=(mask&8)!=0; c.cast=(mask&16)!=0;
+                    for (int i=0;i<rules.length;i++) {
+                        String r=rules[i];
+                        reference=true; meter=new Stats();
+                        boolean before=c.hasProperty(r,owner,host,effect);
+                        check(meter.lki==1, "original property dispatch");
+                        reference=false; meter=new Stats();
+                        boolean after=c.hasProperty(r,owner,host,effect);
+                        check(before==after, "property mismatch "+r);
+                        if (!audit) {
+                            boolean skip=props && effect instanceof StaticAbility && (i<5 || i>=10 && i!=12);
+                            if (props && effect instanceof StaticAbility && (i==5 || i==6 || i==12) && c.phased) skip=true;
+                            check(meter.lki==(skip ? 0 : 1),"property path "+r);
+                        }
+                        propertyPairs++;
+                    }
+                    if (c.phased) {
+                        reference=true;
+                        boolean before=c.hasProperty("phasedOuttoken",owner,host,effect);
+                        reference=false;
+                        check(before==c.hasProperty("phasedOuttoken",owner,host,effect), "phasedOuttoken fallback");
+                        propertyPairs++;
+                    }
+                }
+            }
+        }
+    }
+    static void mixedBoards() {
+        final Random rand=new Random(6734898L);
+        final String[] rules={"Card.Self","Creature.Self","Artifact.Self","Permanent.Self","Card.StrictlySelf",
+            "Card.Self+token","!Card.Self","Creature.!Self","Card.StrictlyOther","Creature.token+YouCtrl",
+            "Card.Self,Creature.tapped","Artifact.untapped+YouDontCtrl","Card.Other+!token","Card.tokenCreated",
+            "Card.YouDontCtrl","Creature","Cat.Other","Card.tapped+token","Card.YouCtrl+Other","Permanent.untapped"};
+        for (int turn=0;turn<128;turn++) {
+            int size=1+rand.nextInt(132);
+            Game g = new Game(2+(turn%3));
+            Card[] cards = new Card[size];
+            for (int i=0;i<size;i++) {
+                Player p=g.seats.get(rand.nextInt(g.seats.size()));
+                Card c=p.board().put(new Card(i*37+2,turn+100,p));
+                cards[i]=c;
+                c.creature=rand.nextBoolean(); c.artifact=rand.nextBoolean(); c.cat=c.creature && rand.nextBoolean();
+                c.token=rand.nextBoolean(); c.tokenCard=rand.nextInt(8)==0; c.cast=rand.nextInt(7)==0;
+                c.phased=rand.nextInt(12)==0; c.tapped=rand.nextBoolean(); c.immutable=rand.nextInt(25)==0;
+                if (rand.nextInt(6)==0) g.changeZoneLKIInfo.put(new Card(c.id,c.gameTimestamp,g.seats.get(0)));
+            }
+            Card base=cards[rand.nextInt(size)];
+            Card host = switch(turn%4) {
+                case 0 -> new Card(base.id,base.gameTimestamp-1,base.controller);
+                case 1 -> new Card(-1,turn,base.controller);
+                default -> base;
+            };
+            CardCollection pre=new CardCollection();
+            if (turn%3!=0) {
+                Card shadow=new Card(base.id,base.gameTimestamp+1,g.seats.get(0));
+                shadow.last=shadow.controller.getZone(turn%3==1 ? ZoneType.Battlefield : ZoneType.Exile);
+                shadow.artifact=true;
+                shadow.phased=rand.nextBoolean();
+                pre.add(shadow);
+                pre.add(cards[rand.nextInt(size)]);
+            }
+            for (String rule:rules) {
+                StaticAbility a = new StaticAbility(host,rule);
+                if (rand.nextBoolean()) a.ignore.add(cards[rand.nextInt(size)]);
+                if (rand.nextInt(6)==0) a.ignore.add(host);
+                compare(a,pre);
+            }
+        }
+    }
+    static void profileOnly() {
+        Player p=new Game(2).seats.get(0);
+        Card host=p.board().put(new Card(1,1,p));
+        Card token=p.board().put(new Card(2,2,p));
+        token.token=true;
+        for (int i=0;i<16;i++) {
+            exact(compare(new StaticAbility(host,"Card.Self")),host);
+            check(sample.after.checks==2 && sample.after.boards==1, "profiling changed the scan");
+            exact(compare(new StaticAbility(host,"Creature.token+YouCtrl")),token);
+            exact(compare(new StaticAbility(host,"Card.Self").set("AffectedZone","Battlefield")),host);
+            exact(compare(new StaticAbility(host,"Card.token"),new CardCollection(host)),token);
+        }
+        check(comparisons==64, "profile comparison count");
+    }
+    public static void main(String[] args) {
+        if (Boolean.getBoolean("chimera.profileStatics")) { profileOnly(); return; }
+        if (direct && props && !audit)
+            System.out.println("Before -> after: validity checks / extra merge inputs / board snapshots / LKI lookups");
+        for (int size : new int[]{1,315,433,473,500,1002}) board(size);
+        churn();
+        special();
+        properties();
+        mixedBoards();
+        System.out.printf("PASS  direct=%b properties=%b audit=%b | %d selection pairs, %d property pairs%n",
+                direct, props, audit, comparisons, propertyPairs);
+    }

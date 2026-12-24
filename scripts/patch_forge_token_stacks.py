@@ -81,6 +81,130 @@ def sub(path, old, new, count=1):
 
 
 PATCHES = [
+    # Optional static selection shortcuts. After the big-deck and lazy-library patches.
+    # Keep a full, independently callable path for -Dchimera.checkStatics=true.
+    ('forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java',
+     '''    public static CardCollectionView getAffectedCards(final StaticAbility stAb, final CardCollectionView preList) {
+        final Card hostCard = stAb.getHostCard();
+''',
+     '''    public static CardCollectionView getAffectedCards(final StaticAbility stAb, final CardCollectionView preList) {
+        if (!CHIMERA_DIRECT_STATICS && !CHIMERA_PROFILE_STATICS) return chimeraOriginalSelection(stAb, preList);
+        final boolean eligible = !stAb.isCharacteristicDefining() && stAb.hasParam("Affected")
+                && !stAb.hasParam("AffectedZone") && !stAb.hasParam("AffectedDefined") && !stAb.hasParam("MayPlay");
+        final String rule = eligible ? stAb.getParam("Affected") : null;
+        final boolean self = chimeraSelfOnly(rule);
+        final boolean broad = !self && rule != null && preList.isEmpty();
+        if (CHIMERA_PROFILE_STATICS) chimeraCountSelection(self, broad);
+        if (!CHIMERA_DIRECT_STATICS || (!self && !broad)) return chimeraOriginalSelection(stAb, preList);
+        final Card hostCard = stAb.getHostCard();
+        final Game game = hostCard.getGame();
+        final Player controller = hostCard.getController();
+        final CardCollectionView candidates;
+        if (self) {
+            // Equal IDs can denote different Java objects. Preserve the original priority
+            // of an entering look-ahead copy over the stored battlefield object.
+            final CardCollection local = new CardCollection();
+            if (!preList.isEmpty()) {
+                local.addAll(CardLists.filter(preList, CardPredicates.inZone(ZoneType.Battlefield)));
+            }
+            for (final Player p : game.getPlayers()) {
+                final forge.game.zone.Zone zone = p.getZone(ZoneType.Battlefield);
+                if (zone == null) continue;
+                final CardCollectionView leaders = zone.chimeraLeaders();
+                // FCollection.get(object) returns its argument on a miss. Always check membership.
+                if (!leaders.contains(hostCard)) continue;
+                final Card live = leaders.get(hostCard);
+                if (!live.isPhasedOut()) local.add(live);
+            }
+            candidates = local;
+        } else {
+            // Game.getCardsIn(Battlefield) already made a snapshot. Filter it directly.
+            // Preserve the leadersOnly boundary. Validity must run outside that scope.
+            candidates = forge.game.ChimeraStacks.leadersOnly(() -> game.getCardsIn(ZoneType.Battlefield));
+        }
+        final CardCollection chosen = CardLists.getValidCards(candidates, rule, controller, hostCard, stAb);
+        chosen.removeAll(stAb.getIgnoreEffectCards());
+        if (CHIMERA_CHECK_SELECTION) {
+            final CardCollectionView expected = chimeraOriginalSelection(stAb, preList);
+            if (expected.size() != chosen.size()) throw new IllegalStateException("Static selection size: " + rule);
+            for (int i = 0; i < chosen.size(); ++i) {
+                if (expected.get(i) != chosen.get(i)) throw new IllegalStateException("Static selection identity/order: " + rule);
+            }
+        }
+        return chosen;
+    }
+
+    private static final boolean CHIMERA_DIRECT_STATICS = Boolean.getBoolean("chimera.directStatics");
+    private static final boolean CHIMERA_CHECK_SELECTION = Boolean.getBoolean("chimera.checkStatics");
+
+    private static final boolean CHIMERA_PROFILE_STATICS = Boolean.getBoolean("chimera.profileStatics");
+    private static final ThreadLocal<long[]> CHIMERA_STAT_COUNTS = CHIMERA_PROFILE_STATICS ? new ThreadLocal<>() : null;
+
+    @SuppressWarnings("deprecation") // Thread.getId is also available on Java 17 and older Android runtimes.
+    private static void chimeraCountSelection(boolean self, boolean broad) {
+        // Eligibility, even on an unoptimized run. No extra battlefield reads or card names.
+        long[] counts = CHIMERA_STAT_COUNTS.get();
+        if (counts == null) {
+            counts = new long[3];
+            CHIMERA_STAT_COUNTS.set(counts);
+        }
+        counts[self ? 0 : broad ? 1 : 2]++;
+        final long total = counts[0] + counts[1] + counts[2];
+        if (total >= 64 && (total & (total - 1)) == 0) {
+            System.out.println("Chimera static selections thread=" + Thread.currentThread().getId()
+                    + " total=" + total + " self=" + counts[0] + " broad=" + counts[1] + " fallback=" + counts[2]);
+        }
+    }
+
+    private static boolean chimeraSelfOnly(final String rule) {
+        // Only positive, exact selectors. Negation, alternatives and qualifiers stay general.
+        return "Card.Self".equals(rule) || "Creature.Self".equals(rule)
+                || "Permanent.Self".equals(rule) || "Artifact.Self".equals(rule)
+                || "Card.StrictlySelf".equals(rule);
+    }
+
+    private static CardCollectionView chimeraOriginalSelection(final StaticAbility stAb, final CardCollectionView preList) {
+        final Card hostCard = stAb.getHostCard();
+'''),
+    ('forge-game/src/main/java/forge/game/card/CardProperty.java',
+     '''    public static boolean cardHasProperty(Card card, String property, Player sourceController, Card source, CardTraitBase spellAbility) {
+''',
+     '''    private static final boolean CHIMERA_SHORT_PROPERTIES = Boolean.getBoolean("chimera.staticProperties");
+    private static final boolean CHIMERA_CHECK_PROPERTIES = Boolean.getBoolean("chimera.checkStatics");
+
+    public static boolean cardHasProperty(Card card, String property, Player sourceController, Card source, CardTraitBase spellAbility) {
+        if (CHIMERA_SHORT_PROPERTIES && spellAbility instanceof forge.game.staticability.StaticAbility) {
+            final Boolean answer = chimeraStaticProperty(card, property, sourceController, source);
+            if (answer != null) {
+                if (CHIMERA_CHECK_PROPERTIES && answer.booleanValue() != chimeraOriginalProperty(card, property, sourceController, source, spellAbility)) {
+                    throw new IllegalStateException("Static property: " + property);
+                }
+                return answer;
+            }
+        }
+        return chimeraOriginalProperty(card, property, sourceController, source, spellAbility);
+    }
+
+    private static Boolean chimeraStaticProperty(Card card, String property, Player sourceController, Card source) {
+        // Exact properties only. In particular, tokenCreated has additional checks.
+        switch (property) {
+            case "token": return !card.isPhasedOut() && (card.isToken() || card.isTokenCard());
+            case "Other": return !card.isPhasedOut() && !card.equals(source);
+            case "Self": return !card.isPhasedOut() && card.equals(source);
+            case "tapped": return !card.isPhasedOut() && card.isTapped();
+            case "untapped": return !card.isPhasedOut() && card.isUntapped();
+            case "YouCtrl":
+            case "YouDontCtrl":
+                if (card.isPhasedOut()) return false;
+                // Zone-change checks can require the last known controller, even mid-pass.
+                final Card lki = card.getGame().getChangeZoneLKIInfo(card);
+                return lki.getController().equals(sourceController) == "YouCtrl".equals(property);
+            default: return null;
+        }
+    }
+
+    private static boolean chimeraOriginalProperty(Card card, String property, Player sourceController, Card source, CardTraitBase spellAbility) {
+'''),
     ('forge-ai/src/main/java/forge/ai/ComputerUtil.java',
      '        int zonePosition = 0;\n        if (fromZone != null) {\n            zonePosition = fromZone.getCards().indexOf(source);\n        }\n\n',
      "        int zonePosition = 0;\n        if (fromZone != null) {\n            // Chimera, Dec 15: the place in the zone's own list (where a rollback puts it back): stacks stay stacks\n            final Zone z = fromZone;\n            zonePosition = forge.game.ChimeraStacks.leadersOnly(() -> z.getCards().indexOf(source));\n        }\n\n"),

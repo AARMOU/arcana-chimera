@@ -1,0 +1,25 @@
+{
+  "Chimera": "d3471ea325a12183d694d2decb0144d870244d5f",
+  "Forge": "d5ae75d13e3d9611fbb1400476b5732e0b16f349",
+  "sha256": {
+    "chimera/scripts/patch_forge_big_decks.py": "85060c36a65318196b420905f545081aea7d008a23f79f29a6801e8efde6321e",
+    "chimera/scripts/patch_forge_lazy_library.py": "278160afa87c83cd3a1d678948993f454e5e7212f5ca2f328c35b46af1757787",
+    "chimera/scripts/patch_forge_token_stacks.py": "1c8d99978664f5bfbbac4b371442fe550ec0d7758e101a91ebd44d8a1d81170e",
+    "forge/forge-core/src/main/java/forge/util/IterableUtil.java": "d32f398eb3843dcde1cd600af4e51058ecde0159def655b9f392e393902bd2b2",
+    "forge/forge-core/src/main/java/forge/util/collect/FCollection.java": "44e822e24aea28534e5a74b01edd60c2a97c7c13628dd394e99b6a8ab1a9cd54",
+    "forge/forge-core/src/main/java/forge/util/collect/FCollectionView.java": "d2debf6abdf3666e16c8deadb1e4580a677dd6f7cbffdb9fccf8c2e646942df1",
+    "forge/forge-game/src/main/java/forge/game/Game.java": "5e3030374b0ca8f93700d8f0c0d9789cb69a09717e39c1610df3ab24046aadda",
+    "forge/forge-game/src/main/java/forge/game/GameEntity.java": "bad1e9143bf7a2ee3e75a6931fb66a55703aa91f48fe307dbcb39b034ef5a954",
+    "forge/forge-game/src/main/java/forge/game/GameObject.java": "3fe3f9e3848cab027fb3ade6be33a44cf93e7d5c21830161c28ddf674d5e0259",
+    "forge/forge-game/src/main/java/forge/game/card/Card.java": "da8a41ea32b337663596174ab810567adf0a145c1c862b26da669a7537e38fc5",
+    "forge/forge-game/src/main/java/forge/game/card/CardCollection.java": "37cc6cefc7619be09864a9399af4a36a320a66adb9dbd02325a2c311c3077d83",
+    "forge/forge-game/src/main/java/forge/game/card/CardCollectionView.java": "cb2b0996c32b9d56a47d8f38e7041801556e1b74c4c3840ea4eab427481eb951",
+    "forge/forge-game/src/main/java/forge/game/card/CardLists.java": "9e54d7fabf800f8b4b3b589197c70ac5f14bb8e1483601db214abf25ad0e7a31",
+    "forge/forge-game/src/main/java/forge/game/card/CardPredicates.java": "3ba3dba0f4d9002e67cf299a2b3fba4e8d77dc7b333989b737dd7e308e1298ff",
+    "forge/forge-game/src/main/java/forge/game/card/CardProperty.java": "cec4d3d08bffc35a73bc9ecd67b4a9ebc201009da24b3bf2b6b58aadb14017ca",
+    "forge/forge-game/src/main/java/forge/game/player/PlayerCollection.java": "cf6cbbb2ed0abd113f3a6cabcea11e649ac12f73189f8eeb0e9db7a005e52902",
+    "forge/forge-game/src/main/java/forge/game/staticability/StaticAbilityContinuous.java": "00fe2cfd330ea5f9ed4a8635f2a22be77d3ea08fe008f07c2b9bab1cfe7a7cf7",
+    "forge/forge-game/src/main/java/forge/game/zone/PlayerZoneBattlefield.java": "00372a76d55acff7e9c85b3194947de816265190c2b921eaac0e77f1bd2353c0",
+    "forge/forge-game/src/main/java/forge/game/zone/Zone.java": "1214b955ccbddd20b511ba7651570f7e7f7c8f233f7179728b73d60f266d5405"
+  }
+}
