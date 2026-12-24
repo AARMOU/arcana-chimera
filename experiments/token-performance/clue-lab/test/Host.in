@@ -1,0 +1,158 @@
+package org.arcanachimera.forgehost;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+/* Test doubles for the boundaries of the pinned Java methods. All ID and amount
+   inputs here are generated, and no actual games, Android services or decks run. */
+final class Host {
+    static final String SEAT="offline-you", LABEL="{2}, Sacrifice this token: Draw a card.";
+    static class forge {static class game {static class ability {enum ApiType {Draw,Other}}}}
+    enum ZoneType {None,Battlefield,Hand,Graveyard,Command,Exile}
+    record Zone(ZoneType getZoneType){}
+    static class JSONObject extends LinkedHashMap<String,Object>{
+        static int built;
+        JSONObject(){built++;}
+        public JSONObject put(String key,Object v){super.put(key,v);return this;}
+        String optString(String k){return optString(k,"");}
+        String optString(String k,String d){return Objects.toString(get(k),d);}
+    }
+    static class JSONArray extends ArrayList<Object>{
+        int length(){return size();}
+        void put(Object v){add(v);}
+    }
+    static final class Player {
+        final int id;
+        final List<Card> cards=new ArrayList<>(), external=new ArrayList<>();
+        Player(int id){this.id=id;}
+        int getId(){return id;}
+        List<Card> getCardsIn(ZoneType z){
+            List<Card> out=new ArrayList<>();
+            for(Card c:cards)if(c.zone==z && c.controller==this)out.add(c);
+            return out;
+        }
+        List<Card> getCardsActivatableInExternalZones(boolean ignored){return external;}
+    }
+    static final class Card {
+        final int id;
+        String name="Clue Token";
+        ZoneType zone=ZoneType.Battlefield;
+        Player owner,controller;
+        final List<SpellAbility> own=new ArrayList<>(), granted=new ArrayList<>();
+        boolean token=true, artifact=true, tapped, face, phased, attached, counters, creature, hasAttachment;
+        int stack=1;
+        Card(int id,int ability,Player me){
+            this.id=id;owner=controller=me;own.add(new SpellAbility(ability,this));me.cards.add(this);
+        }
+        int getId(){return id;}
+        int getChimeraStackCount(){return stack;}
+        String getName(){return name;}
+        Zone getZone(){return new Zone(zone);}
+        Player getController(){return controller;}
+        Player getOwner(){return owner;}
+        boolean isArtifact(){return artifact;}
+        boolean isCreature(){return creature;}
+        boolean isFaceDown(){return face;}
+        boolean isToken(){return token;}
+        boolean isTapped(){return tapped;}
+        boolean isPhasedOut(){return phased;}
+        boolean isAttachedToEntity(){return attached;}
+        boolean hasSickness(){return false;}
+        int getNetPower(){return 0;}
+        int getNetToughness(){return 0;}
+        List<String> getCounters(){return counters?List.of("marked"):List.of();}
+        List<String> getAttachedCards(){return hasAttachment?List.of("aura"):List.of();}
+        String getPaperCard(){return name;}
+        String getCurrentStateName(){return "Original";}
+        String getKeywords(){return "";}
+        List<SpellAbility> getSpellAbilities(){return own;}
+        List<SpellAbility> getAllPossibleAbilities(Player p,boolean ignored){
+            List<SpellAbility> out=new ArrayList<>(own);
+            out.addAll(granted);
+            for(SpellAbility s:out)s.setActivatingPlayer(p);
+            return out;
+        }
+    }
+    static class SpellAbility {
+        final int id;
+        final Card card;
+        String text=LABEL;
+        boolean spell,mana,land,sub,affordable=true,draw=true;
+        Player who;
+        SpellAbility(int id,Card c){this.id=id;card=c;}
+        boolean isManaAbility(){return mana;}
+        boolean isLandAbility(){return land;}
+        boolean isSpell(){return spell;}
+        boolean isActivatedAbility(){return !land&&!spell;}
+        int getId(){return id;}
+        Card getHostCard(){return card;}
+        void setActivatingPlayer(Player p){who=p;}
+        SpellAbility getSubAbility(){return sub?this:null;}
+        forge.game.ability.ApiType getApi(){return draw?forge.game.ability.ApiType.Draw:forge.game.ability.ApiType.Other;}
+        public String toString(){return text;}
+    }
+    static final class Input {
+        SpellAbility selected;
+        boolean selectAbility(SpellAbility a){selected=a;return true;}
+    }
+    static final class Controller {
+        final Player player;
+        final Input input=new Input();
+        Controller(Player p){player=p;}
+        Player getPlayer(){return player;}
+        Controller getInputQueue(){return this;}
+        Input getActualInput(Controller u){return input;}
+    }
+    final Map<String,SpellAbility> offered=new ConcurrentHashMap<>();
+    private final Map<String,int[]> playableKinds=new HashMap<>();
+    final String me=SEAT;
+    final boolean priority=true;
+    final Controller you;
+    int chosenAbilityId,priceCalls,allocs;
+    SpellAbility castingNow;
+    final ClueMenu menu=new ClueMenu();
+    final JSONArray legal=new JSONArray();
+    Host(Player p){you=new Controller(p);}
+    void reject(String s){}
+    void scheduleEmit(){}
+    boolean affordable(SpellAbility s,Player p){priceCalls++;return s.affordable;}
+
+    // An extra or granted ability could distinguish this Clue. Stay on the ordinary path.
+    static boolean ordinaryAbility(Card c,SpellAbility chosen){
+        boolean found=false;
+        for(SpellAbility a:c.getSpellAbilities()){
+            if(a==chosen)found=true;
+            else if(!a.isSpell())return false;
+        }
+        return found;
+    }
+    /*HELPERS*/
+    void base()throws Exception{
+        /*BASELINE*/
+    }
+    void grouped()throws Exception{
+        /*COMPACT*/
+    }
+    private void submit(JSONObject action){
+        String type=action.optString("type");
+        /*SELECT*/
+    }
+    SpellAbility route(JSONObject cmd){
+        you.input.selected=null;
+        submit(cmd);
+        return you.input.selected;
+    }
+    static Host build(Player p,boolean group)throws Exception{
+        Host h=new Host(p);
+        JSONObject.built=0;
+        if(group)h.grouped();else h.base();
+        h.allocs=JSONObject.built;
+        return h;
+    }
+    Map<String,Object> envelope(){
+        Map<String,Object> e=new LinkedHashMap<>();
+        e.put("legalActions",legal);
+        if(menu.total()>0)e.put("clueGroups",menu.wire());
+        return e;
+    }
+}
