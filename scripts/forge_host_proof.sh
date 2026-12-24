@@ -217,7 +217,8 @@ timeout 1500s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # legal decks or your own): Forge's random decks are legal in each format (sets, bans, rarities, restricted, 60, copies)
 # and quick to build; then whole games: AI vs AI on Standard, and a saved 60-card list vs a random deck in every format.
 STD="$OUT/standard"; mkdir -p "$STD"
-for F in Standard Pioneer Historic Modern Legacy Vintage Pauper; do
+# Replay the hand-visibility regressions (Vintage seeds 31 and 32) first.
+for F in Vintage Standard Pioneer Historic Modern Legacy Pauper; do
   printf '1 @random:%s\n' "$F" > "$STD/random-$F.txt"
   timeout 900s java -Xmx1g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
     org.arcanachimera.forgehost.StandardDeckProbe "$FORGE/forge-gui/" 20 "$STD/own-$F.txt" "$F"

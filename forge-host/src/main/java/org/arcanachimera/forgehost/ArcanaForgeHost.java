@@ -2786,8 +2786,16 @@ public final class ArcanaForgeHost {
                 // this viewer may see (Telepathy, Revelation, a card revealed from a hand...) go out too, as Forge decides;
                 // Arcana shows them under that player's REVEALED button. The zone stays not visible (the rest are hidden).
                 if (z == ZoneType.Hand && viewer != null && p != viewer) {
+                    HandProbe probe = primary.handProbeForTest;
+                    if (probe != null) probe.capture(me, viewer, pid, p, ids);
                     for (Card c : in) {
-                        if (c.getView().canBeShownTo(viewer.getView())) { ids.put(cardId(c)); cards.put(cardId(c), card(c, z)); }
+                        // Forge treats a zoneless view as public. During a move, wait for the view to
+                        // agree with the hand before trusting its per-viewer permission.
+                        var view = c.getView();
+                        if (view.getZone() == ZoneType.Hand && p.getView().equals(view.getController())
+                                && view.canBeShownTo(viewer.getView())) {
+                            ids.put(cardId(c)); cards.put(cardId(c), card(c, z));
+                        }
                     }
                 }
                 JSONArray positions = null;
@@ -3334,17 +3342,6 @@ public final class ArcanaForgeHost {
         for (Player p : game.getPlayers()) who.append(p.getName()).append('=').append(p.getController() == null ? "null" : p.getController().getClass().getSimpleName()).append(' ');
         System.err.println("no human controller: players [" + who + "] age " + game.getAge() + " over " + game.isGameOver());
         return null;
-    }
-
-    /** Test-only: may the person seated as playerId see this card now, by Forge's own rules (Thoughtseize, Telepathy)? */
-    public boolean mayShowForTest(String playerId, String cardId) {
-        Game g = gameForTest();
-        if (g == null || cardId == null || !cardId.startsWith("f")) return false;
-        try {
-            Card c = g.findById(Integer.parseInt(cardId.substring(1)));
-            for (Player p : g.getPlayers()) if (playerId(p).equals(playerId)) return c != null && c.getView().canBeShownTo(p.getView());
-        } catch (RuntimeException ignored) { }
-        return false;
     }
 
     private String playerId(Player p) {
@@ -4111,6 +4108,10 @@ public final class ArcanaForgeHost {
     // ---------------------------------------------------------------- test hooks (headless proof only)
 
     private volatile String startBoardForTest;
+    // Snapshot permissions while building a hand. A queued table may outlive a temporary reveal.
+    interface HandProbe { void capture(String seat, Player viewer, String ownerId, Player holder, JSONArray ids); }
+    volatile HandProbe handProbeForTest;
+    JSONObject stateForTest(Player viewer) throws Exception { return state(gameForTest(), viewer); }
 
     /**
      * Test-only: the board to start from, as a Forge GameState script. Applied by Forge's own puzzle-mode start hook
