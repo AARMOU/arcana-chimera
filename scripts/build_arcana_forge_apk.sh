@@ -145,6 +145,7 @@ mkdir -p "$APP/src/main/assets/chimera_xp" && cp "$ROOT"/arcana-overlay/app/src/
 mkdir -p "$APP/src/test/java/com/arcanatable"
 cp "$ROOT"/arcana-overlay/app/src/test/java/com/arcanatable/GooseClippy*Test.kt "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT"/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraLegal*Test.kt "$APP/src/test/java/com/arcanatable/"
+cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraBlockGuardTest.kt" "$APP/src/test/java/com/arcanatable/"
 mkdir -p "$APP/src/test/java/com/arcanatable/engine"
 cp "$ROOT"/arcana-overlay/app/src/test/java/com/arcanatable/engine/ForgeIpc*Test.kt "$APP/src/test/java/com/arcanatable/engine/"
 for gif in gooseclippy_idle.gif gooseclippy_react.gif; do
@@ -211,6 +212,7 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraKnownLibrary.k
 python3 "$ROOT/scripts/patch_known_library.py" "$APP" # owner, Dec 21: known library cards (top card any time, revealed tops)
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPlayerStatus.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_player_status.py" "$APP" # owner, Dec 21: player counters, designations, command zone, day/night
+python3 "$ROOT/scripts/patch_block_guard.py" "$APP" # Dec 26: the block screen opens for every attack (two frozen games)
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

@@ -46,4 +46,4 @@ def test_reveal_windows_say_what_and_skip_noise():
     assert "static String revealTitle(String title, Game game)" in HOST
     assert "lastRevealIds.containsAll(ids)" in HOST
     soak = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/SoakTest.java").read_text()
-    assert "host.mayShowForTest(me, ids.optString(i))" in soak
+    assert "HandWatch" in soak  # Dec 23: each update is checked against what was visible when it was built

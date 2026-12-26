@@ -7,7 +7,10 @@ HOST = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForge
 
 def test_host_sends_only_the_hand_cards_forge_lets_you_see():
     assert 'if (z == ZoneType.Hand && viewer != null && p != viewer) {' in HOST
-    assert 'if (c.getView().canBeShownTo(viewer.getView())) { ids.put(cardId(c));' in HOST
+    # Dec 23: only while the card's own view also says it is in that hand (cards between zones stay private)
+    hand = HOST[HOST.index('if (z == ZoneType.Hand && viewer != null && p != viewer) {'):][:900]
+    assert "ZoneType.Hand" in hand[60:] and "view.canBeShownTo(viewer.getView())) {" in hand
+    assert hand.index("canBeShownTo") < hand.index("ids.put(cardId(c))")
 
 
 def test_scenario_checks_both_with_and_without_telepathy():
