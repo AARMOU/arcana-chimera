@@ -39,6 +39,27 @@ mvn -B -q dependency:copy -Dartifact=org.json:json:20240303 -DoutputDirectory="$
 CP="$FAT:$OUT/json-20240303.jar"
 javac --release 17 -encoding UTF-8 -d "$OUT/classes" -cp "$CP" $(find "$ROOT/forge-host/src/main/java" -name '*.java')
 cd "$FORGE/forge-gui"
+
+# LAB
+set +e
+for z in Z-r Z-o Z-k Z-tutor W; do timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.PromptScenarios "$FORGE/forge-gui/" $z 2>&1 | grep -E "SCENARIO|notice|FAIL|Exception|at org.arcana" ; done
+probe(){ echo "=== $1"; shift; timeout 1500s java -Xmx512m -Djava.awt.headless=true -Dstorm.extra="$(cat "$ROOT/scripts/sliver_turn33_extra.txt")" "-Dstorm.tokens=c_1_1_shapeshifter_changeling*2" -Dstorm.attack=true -Dstorm.aiLife=5000 -Dchimera.ai=LITE -Dstorm.sample=/tmp/s.txt "$@" -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 20 2>&1 | grep -E "STORM|Exception|Chimera" | cut -c1-1500; }
+probe off -Dchimera.addOnlyStatics=false; cp /tmp/s.txt /tmp/off.txt
+probe on; cp /tmp/s.txt /tmp/on.txt
+probe check -Dchimera.checkStatics=true
+python3 - <<'E'
+import collections
+for f in ('off','on'):
+    n=0;inc=collections.Counter();leaf=collections.Counter()
+    for l in open(f'/tmp/{f}.txt'):
+        fr=l.strip().rstrip(';').split(';'); n+=1
+        for x in set(fr): inc[x]+=1
+        leaf[fr[-1]]+=1
+    print('PROFILE',f,n)
+    for x,c in inc.most_common(70): print('  inc %5.1f%% %s'%(100*c/n,x))
+    for x,c in leaf.most_common(20): print('  leaf %5.1f%% %s'%(100*c/n,x))
+E
+exit 0
 timeout 60s java -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.ProtocolGuardSelfTest
 # Run the prompt scenarios before the long board and random game checks.
 timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
