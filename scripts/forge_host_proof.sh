@@ -30,6 +30,7 @@ python3 "$(dirname "$0")/patch_forge_part_prompts.py" "$FORGE"   # Dec 14: quest
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks (owner, Dec 14: merged into main)
 python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: Forge upgrade, upstream calls newer than minSdk 26
 python3 "$(dirname "$0")/patch_forge_upstream_ai_speed.py" "$FORGE"   # Dec 19: Forge upgrade, upstream AI work on big boards (same decisions)
+python3 "$(dirname "$0")/patch_forge_lazy_blocks.py" "$FORGE"   # optional combat scans and grouped life undo
 python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
@@ -38,6 +39,14 @@ mvn -B -q dependency:copy -Dartifact=org.json:json:20240303 -DoutputDirectory="$
 CP="$FAT:$OUT/json-20240303.jar"
 javac --release 17 -encoding UTF-8 -d "$OUT/classes" -cp "$CP" $(find "$ROOT/forge-host/src/main/java" -name '*.java')
 cd "$FORGE/forge-gui"
+if [[ -n "${CHIMERA_BENCH_DIR:-}" ]]; then
+  [[ "$CHIMERA_BENCH_DIR" == /* ]] || { echo "Use an absolute CHIMERA_BENCH_DIR" >&2; exit 2; }
+  timeout 300s java -Xmx512m -Djava.awt.headless=true -Dchimera.lazyBlocks=true \
+    -Dchimera.lazyPrevention=true -Dchimera.groupLifeUndo=true -Dchimera.checkLazyBlocks=true \
+    -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.LazyBoardProof "$FORGE/forge-gui/"
+  exec python3 "$ROOT/scripts/benchmark_lazy_board.py" "$CHIMERA_BENCH_DIR" \
+    --forge "$FORGE" --classpath "$OUT/classes:$CP" --pairs "${CHIMERA_BENCH_PAIRS:-3}"
+fi
 timeout 60s java -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.ProtocolGuardSelfTest
 # Run the prompt scenarios before the long board and random game checks.
 timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \

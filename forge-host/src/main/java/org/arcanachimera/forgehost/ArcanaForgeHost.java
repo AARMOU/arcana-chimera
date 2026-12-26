@@ -2299,7 +2299,6 @@ public final class ArcanaForgeHost {
         aiTuned = game;
         game.AI_TIMEOUT = Math.max(1, Math.min(game.AI_TIMEOUT, aiTimeoutSeconds)); // copies for rollouts inherit it
         if (Integer.getInteger("chimera.aiTimeout") != null) game.AI_TIMEOUT = Integer.getInteger("chimera.aiTimeout");   // dev: side-by-side runs without clock-dependent AI
-        if (Boolean.getBoolean("chimera.noMonteCarlo")) { game.AI_FLAT_MONTE_CARLO = false; game.AI_FLAT_MONTE_CARLO_MAX = false; game.AI_FLAT_MONTE_CARLO_LITE = false; }   // dev: no simulated rollouts (their randomness differs)
         // Owner, Nov 23: undo is back ("take back a play if I pay for mana"). Forge records a copy of the game before each
         // of a person's priority prompts (its "Free" undo mode, set from Forge's preferences at every prompt) and keeps at
         // most a seventh of the memory limit as history. Games with only AI players record nothing until a person acts.
@@ -2311,6 +2310,12 @@ public final class ArcanaForgeHost {
         boolean phoneSearch = onAndroid() && aiStrength == AiStrength.MAX;
         game.AI_FLAT_MONTE_CARLO_MAX = aiStrength == AiStrength.MAX && !phoneSearch;
         game.AI_FLAT_MONTE_CARLO_LITE = aiStrength == AiStrength.LITE || phoneSearch;
+        // Apply the JVM proof override last. Strength selection used to re-enable rollouts.
+        if (Boolean.getBoolean("chimera.noMonteCarlo")) {
+            game.AI_FLAT_MONTE_CARLO = false;
+            game.AI_FLAT_MONTE_CARLO_MAX = false;
+            game.AI_FLAT_MONTE_CARLO_LITE = false;
+        }
         System.out.println("Forge AI strength " + aiStrength + ", heap " + (Runtime.getRuntime().maxMemory() >> 20) + " MB");
     }
 
@@ -2473,7 +2478,15 @@ public final class ArcanaForgeHost {
         }
         if (pending != null) { fastPass = false; emitDecision(); return; } // an open question stays on screen until answered
         boolean priority = input instanceof InputPassPriority;
-        if (priority && input != lastAutoPassed && autoPassStack(game, you.getPlayer())) { lastAutoPassed = input; ok(you); return; }
+        if (priority && input != lastAutoPassed && autoPassStack(game, you.getPlayer())) {
+            lastAutoPassed = input;
+            if (forge.game.undo.UndoManager.CHIMERA_LIFE_UNDO && primary == this) {
+                game.getUndoManager().chimeraAutoLifePass(game, you.getPlayer(),
+                        () -> !respondToOwnStack && !practiceBoard && pending == null);
+            }
+            ok(you);
+            return;
+        }
         boolean blockStep = game.getPhaseHandler().getPhase() == PhaseType.COMBAT_DECLARE_BLOCKERS;
         if (priority && fastPass) {
             if (!showAfterBlocks && !blockStep && game.getStack().isEmpty() && game.getPhaseHandler().getPlayerTurn() != you.getPlayer()) {
