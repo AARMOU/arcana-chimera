@@ -606,7 +606,8 @@ public final class SoakTest {
         String verdict(ArcanaForgeHost host) {
             if (spamPass) return null;   // spamPass checks only that the game never crashes (passes during questions are refused)
             List<String> defaulted = new ArrayList<>();
-            for (String d : host.defaultedPrompts) if (!d.startsWith("play or draw") && !d.startsWith("coin toss")) defaulted.add(d); // both decided on purpose (owner, Nov 9)
+            for (String d : host.defaultedPrompts) if (!d.startsWith("play or draw") && !d.startsWith("coin toss") // both decided on purpose (owner, Nov 9)
+                    && !d.startsWith("only possible answer: ")) defaulted.add(d); // not a choice, so not asked (owner, Dec 5)
             if (!defaulted.isEmpty()) return "FAIL DEFAULTED " + defaulted;
             if (!guard.clean()) return "FAIL PROTOCOL " + guard.failures();
             if (badPlay != null) return "FAIL PLAYS " + badPlay;
