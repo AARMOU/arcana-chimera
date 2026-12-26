@@ -2318,6 +2318,7 @@ public final class ArcanaForgeHost {
         // of a person's priority prompts (its "Free" undo mode, set from Forge's preferences at every prompt) and keeps at
         // most a seventh of the memory limit as history. Games with only AI players record nothing until a person acts.
         game.getUndoManager().setMode(forge.game.undo.UndoManager.Mode.OFF);
+        PlayerControllerHuman.chimeraLimit = this::mostPayable;   // Dec 26: replicate, kicker...: no more than your mana pays for
         forge.game.StormGuard.setAsker(this::stormWarning);   // Dec 9: the too-large warning (see stormWarning)
         game.AI_FLAT_MONTE_CARLO = aiStrength != AiStrength.OFF;
         // Owner, Nov 10: the app now gets more memory (less time cleaning it up), but Brutal keeps the phone-sized search it
@@ -2404,7 +2405,11 @@ public final class ArcanaForgeHost {
                 if (!manaPays && !lifeMana.isEmpty() && canPayNow(input, paidFor, you.getPlayer(), new ArrayList<SpellAbility>())) { askToPayWithLife(input, paidFor, you, lifeMana); return; }
                 lastAutoPaid = input; ok(you);
             } else {
-                if (paidFor != null) failedPayments.put(payKey(paidFor), manaNow(you.getPlayer())); // don't offer it again until your mana changes
+                if (paidFor != null) {
+                    failedPayments.put(payKey(paidFor), manaNow(you.getPlayer())); // don't offer it again until your mana changes
+                    diag("Payment failed: " + field(input, "manaCost") + " left to pay for " + (paidFor.getHostCard() == null ? "an ability" : paidFor.getHostCard().getName())
+                            + "; untapped sources/pool/turn " + manaNow(you.getPlayer()), "");
+                }
                 cancel(you); error("Not enough mana for that, so it was cancelled.");
             }
             return;
@@ -4211,6 +4216,47 @@ public final class ArcanaForgeHost {
         }
     }
 
+    /**
+     * Owner, Dec 26 (Hatchery Sliver: "Choose Amount for Replicate: {1}{G}", 0 to 2,147,483,647, then "Not enough mana"
+     * and the whole spell cancelled): how many times this additional cost can be paid on top of the spell, by the same
+     * check that decides whether a spell can be cast. For costs without mana, or X, Forge's own limit stays.
+     */
+    private int mostPayable(PlayerControllerHuman who, SpellAbility sa, forge.game.cost.Cost extra, int max) {
+        try {
+            if (max <= 0 || extra == null || !extra.hasManaCost() || sa.getPayCosts() == null) return max;
+            forge.card.mana.ManaCost mana = extra.getTotalMana();
+            if (mana == null || mana.countX() > 0 || mana.getCMC() <= 0) return max;
+            Player p = who.getPlayer();
+            if (asksWhilePricing(sa) || !payableWith(who, sa, p, extra, 0)) {
+                // Convoke, improvise and the like can't be priced without asking: a generous count instead
+                int helpers = 20 + forge.ai.ComputerUtilMana.getAvailableManaEstimate(p, true) + p.getManaPool().totalMana()
+                        + p.getCardsIn(ZoneType.Battlefield).size() + p.getCardsIn(ZoneType.Graveyard).size();
+                return Math.min(max, Math.max(1, helpers / mana.getCMC()));
+            }
+            int lo = 0, hi = 1;
+            while (hi <= max && hi <= 1024 && payableWith(who, sa, p, extra, hi)) { lo = hi; hi *= 2; }
+            hi = Math.min(hi - 1, max);
+            while (lo < hi) { int mid = (lo + hi + 1) / 2; if (payableWith(who, sa, p, extra, mid)) lo = mid; else hi = mid - 1; }
+            if (lo < max) diag("Additional cost " + extra.toSimpleString() + " for " + sa.getHostCard().getName() + ": your mana pays for " + lo, "");
+            return lo;
+        } catch (RuntimeException e) { return max; } // could not check: ask as Forge does
+    }
+
+    private static boolean payableWith(PlayerControllerHuman who, SpellAbility sa, Player p, forge.game.cost.Cost extra, int times) {
+        forge.game.cost.Cost cost = sa.getPayCosts().copy();
+        for (int i = 0; i < times; i++) cost.add(extra);
+        SpellAbility priced = sa.copyWithDefinedCost(cost);
+        priced.setActivatingPlayer(p);
+        Input before = who.getInputQueue().getInput();
+        PRICING.set(true);
+        try { return forge.ai.ComputerUtilMana.canPayManaCost(priced, p, 0, false) || payableWithPhyrexianLife(priced, p); }
+        catch (AskedWhilePricing asked) {
+            Input stale = who.getInputQueue().getInput();
+            if (stale != null && stale != before) who.getInputQueue().removeInput(stale);
+            return times <= 1; // Forge would ask while paying: let it, once
+        } finally { PRICING.set(false); }
+    }
+
     private boolean payableWithX(SpellAbility sa, Player p, int x) {
         sa.setXManaCostPaid(x);
         PRICING.set(true);
@@ -4222,7 +4268,9 @@ public final class ArcanaForgeHost {
     private int askNumber(String prompt, int min, int max) throws Exception {
         if (min >= max) return min;
         JSONObject d = decisionBase("ChooseNumberDecision", prompt).put("minValue", min).put("maxValue", max);
-        return Math.max(min, Math.min(max, ask(d, new java.util.HashMap<>()).optInt("number", min)));
+        int n = Math.max(min, Math.min(max, ask(d, new java.util.HashMap<>()).optInt("number", min)));
+        diag("Chose " + n + " (" + min + " to " + max + "): " + prompt, "");
+        return n;
     }
 
     /** Forge's synchronous questions (called on Forge's game thread). Returns NOT_HANDLED when the name isn't a question. */

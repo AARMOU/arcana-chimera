@@ -30,6 +30,7 @@ python3 "$(dirname "$0")/patch_forge_part_prompts.py" "$FORGE"   # Dec 14: quest
 python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks (owner, Dec 14: merged into main)
 python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: Forge upgrade, upstream calls newer than minSdk 26
 python3 "$(dirname "$0")/patch_forge_upstream_ai_speed.py" "$FORGE"   # Dec 19: Forge upgrade, upstream AI work on big boards (same decisions)
+python3 "$(dirname "$0")/patch_forge_sliver_board.py" "$FORGE"   # Dec 26: replicate/kicker within your mana; Sliver boards (same game, faster)
 python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
@@ -217,6 +218,14 @@ timeout 1500s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # 60-CARD FORMATS (owner, Dec 19: Standard, then Pioneer, Historic, Modern, Legacy, Vintage, Pauper; best-of-1, AI on random
 # legal decks or your own): Forge's random decks are legal in each format (sets, bans, rarities, restricted, 60, copies)
 # and quick to build; then whole games: AI vs AI on Standard, and a saved 60-card list vs a random deck in every format.
+# Owner, Dec 26 (Build 164): attacking with 17 Slivers took 66 s on the phone. The same kind of board, everyone attacking:
+# once as played, once with every skipped comparison made anyway (stops if one would have mattered). Same board both times.
+for CHECK in false true; do
+  timeout 1200s java -Xmx512m -Djava.awt.headless=true "-Dstorm.extra=$(cat "$ROOT/scripts/sliver_turn33_extra.txt")" \
+    "-Dstorm.tokens=c_1_1_shapeshifter_changeling*2" -Dstorm.attack=true -Dstorm.aiLife=5000 -Dchimera.ai=LITE \
+    "-Dstorm.expect=Human life 851 " -Dchimera.checkStatics=$CHECK -cp "$OUT/classes:$CP" \
+    org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 18
+done
 STD="$OUT/standard"; mkdir -p "$STD"
 # Replay the hand-visibility regressions (Vintage seeds 31 and 32) first.
 for F in Vintage Standard Pioneer Historic Modern Legacy Pauper; do

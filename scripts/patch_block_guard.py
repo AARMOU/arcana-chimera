@@ -56,6 +56,8 @@ EDITS = {
 ''', '''                argentumBlockGuard.onStep(snapshot.stepKey, snapshot.turnNumber,
                     snapshot.legalActions.any { it.optJSONObject("action")?.optString("type") == "DeclareBlockers" })
 '''),
+        # Dec 26: these notes also come in games on this device ("Forge is still working"), so not "Online"
+        ('''recordDiagnostic("Online: ${incoming.optString("message")}"''', '''recordDiagnostic("Table note: ${incoming.optString("message")}"'''),
     ],
     J + "TableEffects.kt": [
         ('''    // Following turns navigates only between player boards. Table view is sticky.
