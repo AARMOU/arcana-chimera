@@ -100,7 +100,7 @@ public final class StormProbe {
                 JSONObject pass = OneTurnProof.find(legal, "PassPriority");
                 if (attack != null || block != null) {
                     send = new JSONObject((attack != null ? attack : block).getJSONObject("action").toString());
-                    if (attack != null) send.put("attackers", new JSONObject());
+                    if (attack != null) send.put("attackers", Boolean.getBoolean("storm.attack") ? everyone(attack) : new JSONObject());
                 } else if (pass != null) send = pass.getJSONObject("action");
                 else send = legal.getJSONObject(0).getJSONObject("action");
             }
@@ -224,6 +224,15 @@ public final class StormProbe {
         }, "storm-sampler");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** storm.attack: every creature that can attack does (owner, Dec 26: 17 Slivers, 66 s), all at the first opponent it may. */
+    private static JSONObject everyone(JSONObject attack) throws Exception {
+        JSONObject out = new JSONObject();
+        JSONArray who = attack.getJSONArray("validAttackers");
+        for (int i = 0; i < who.length(); i++) out.put(who.getString(i), attack.getJSONObject("attackTargetsByAttacker").getJSONArray(who.getString(i)).getString(0));
+        System.out.println("STORM attacks with " + out.length());
+        return out;
     }
 
     static void seed(Game game, String who, int ocelots, int entered) throws InterruptedException {
