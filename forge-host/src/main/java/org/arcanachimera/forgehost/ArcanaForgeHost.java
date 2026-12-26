@@ -675,14 +675,19 @@ public final class ArcanaForgeHost {
                 }
             }
         }
+        GeneratedDeck spare = null; // legal, but with too many or too few lands: only if nothing better turns up
         if (forge.deck.CardArchetypeLDAGenerator.ldaArchetypes.containsKey(standard.getName())) {
             for (int attempt = 0; attempt < 6; attempt++) {
                 try {
                     Deck d = forge.deck.DeckgenUtil.buildLDACArchetypeDeck(standard, true);
-                    if (legalStandard(standard, d)) return new GeneratedDeck(d, deckTitle(d, d.getName()), true);
+                    if (!legalStandard(standard, d)) continue;
+                    GeneratedDeck g = new GeneratedDeck(d, deckTitle(d, d.getName()), true);
+                    if (sensibleLands(d)) return g;
+                    if (spare == null) spare = g;
                 } catch (RuntimeException ignored) { /* an archetype whose cards rotated away: try another */ }
             }
         }
+        if (spare != null) return spare;
         final String[] colors = {"White", "Blue", "Black", "Red", "Green"};
         for (int attempt = 0; attempt < 10; attempt++) {
             int a = rng.nextInt(5), b = (a + 1 + rng.nextInt(4)) % 5;
@@ -692,6 +697,15 @@ public final class ArcanaForgeHost {
             } catch (RuntimeException ignored) { /* try other colours */ }
         }
         throw new IllegalStateException("Forge could not build a " + formatName + " deck");
+    }
+
+    /** Dec 26: Forge now and then builds a legal 60 with 29 or 30 lands; the AI gets another deck instead. */
+    private static boolean sensibleLands(Deck d) {
+        int lands = 0;
+        for (java.util.Map.Entry<forge.item.PaperCard, Integer> e : d.get(forge.deck.DeckSection.Main)) {
+            if (e.getKey().getRules().getType().isLand()) lands += e.getValue();
+        }
+        return lands >= 20 && lands <= 28;
     }
 
     private static boolean legalStandard(forge.game.GameFormat standard, Deck d) {
