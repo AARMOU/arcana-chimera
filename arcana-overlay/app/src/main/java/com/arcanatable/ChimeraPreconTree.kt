@@ -106,6 +106,8 @@ private fun ManaPip(letter: Char) {
     }
     Box(Modifier.padding(start = 3.dp).size(19.dp).background(fill, CircleShape)
         .border(1.dp, Color(0xFF34424B), CircleShape), contentAlignment = Alignment.Center) {
-        Text(letter.toString(), color = ink, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+        // owner, Dec 5: centred in the circle (no font padding, line box trimmed to the letter)
+        Text(letter.toString(), color = ink, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 10.sp, maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = chimeraPipTextStyle)
     }
 }

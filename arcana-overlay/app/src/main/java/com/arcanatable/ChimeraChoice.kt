@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,7 +129,8 @@ internal fun ChimeraChoiceCards(entries: List<ChimeraChoice.Entry>) {
 @Composable
 internal fun ChimeraCardPop(name: String, image: String?, text: String?, onDismiss: () -> Unit) {
     val screen = LocalConfiguration.current
-    val w = minOf(screen.screenWidthDp * 0.78f, screen.screenHeightDp * (if (text != null) 0.48f else 0.6f), 360f).dp
+    // Owner, Nov 19: a large view of the card. As big as the screen allows, not capped at phone size.
+    val w = minOf(screen.screenWidthDp * 0.92f, screen.screenHeightDp * (if (text != null) 0.5f else 0.64f), 560f).dp
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -193,6 +195,10 @@ internal object ChimeraHomeArt {
 internal object ChimeraPlayState {
     /** The turn "Pass to my turn" last declared an attack for you on (it tries once per turn). */
     @Volatile var autoAttackTurn = -1
+    /** The table (turn and state) "Pass to my turn" last stopped on for a spell or ability; starting it again there passes it. */
+    @Volatile var stackStopSeen = ""
+    /** The turn "Pass to my turn" last stopped on for a lethal unblocked attack (it warns once per turn). */
+    @Volatile var attackStopTurn = -1
     /** Studio's "Start practice game": reopen Studio once the game is up and the opening hand is kept. */
     var studioAfterPractice by mutableStateOf(false)
 }
@@ -205,13 +211,21 @@ internal object ChimeraPlayState {
 @Composable
 internal fun ChimeraZoomCounters(card: GameCard, width: androidx.compose.ui.unit.Dp) {
     if (card.isFaceDown) return
-    val counters = card.counters.filterValues { it > 0 }
-    if (counters.isEmpty() && card.damage <= 0) return
+    // Owner, Dec 5: everything on the permanent now: counters in their colours, what is attached, keywords (granted
+    // ones too) and power/toughness against its base.
+    val counters = ChimeraCardMarks.counters(card)
+    val attached = ChimeraCardMarks.attachments(card)
+    val pt = ChimeraCardMarks.ptColor(card)
+    val keywords = card.keywordLabels.ifEmpty { card.keywords.map { it.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) } }
+    if (counters.isEmpty() && attached.isEmpty() && pt == null && keywords.isEmpty() && card.damage <= 0) return
     FlowRow(Modifier.width(width), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        counters.forEach { (kind, n) -> ZoomChip(if (n == 1) kind else "$kind ×$n", CounterGold, Ink) }
-        if (card.power != null && card.toughness != null && counters.isNotEmpty()) ZoomChip("Now ${card.power}/${card.toughness}", PanelLight, SoftWhite)
+        counters.forEach { (kind, n) -> val (bg, ink) = ChimeraCardMarks.counterColors(kind); ZoomChip(ChimeraCardMarks.counterText(kind, n), bg, ink) }
+        attached.forEach { ZoomChip("⛓ $it", ChimeraCardMarks.Attached, Color.White) }
+        if (card.power != null && card.toughness != null && (pt != null || counters.isNotEmpty()))
+            ZoomChip("Now ${card.power}/${card.toughness}" + (if (pt != null) " · base ${card.basePower}/${card.baseToughness}" else ""), PanelLight, pt ?: SoftWhite)
         if (card.damage > 0) ZoomChip("${card.damage} damage", Color(0xFF8E2F2A), Color.White)
+        keywords.forEach { ZoomChip(it, Ink, SoftWhite) }
     }
 }
 
