@@ -282,6 +282,16 @@ public final class StormProbe {
         for (Player p : game.getRegisteredPlayers()) {
             Map<String, Integer> n = new java.util.TreeMap<>();
             for (Card c : p.getCardsIn(ZoneType.Battlefield)) n.merge(c.getName() + (c.isToken() ? "*" : "") + (c.isTapped() ? "T" : ""), c.getChimeraStackCount(), Integer::sum);   // a stack counts every token in it
+            // Include a count-dependent creature's live stats in the paired result.
+            String stats = System.getProperty("storm.stats");
+            if (stats != null) {
+                for (Card c : forge.game.ChimeraStacks.leadersOnly(() -> p.getCardsIn(ZoneType.Battlefield))) {
+                    if (stats.equals(c.getName())) {
+                        b.append(c.getName()).append(" P/T ").append(c.getNetPower()).append("/")
+                                .append(c.getNetToughness()).append(" | ");
+                    }
+                }
+            }
             b.append(p.getName()).append(" life ").append(p.getLife()).append(" ").append(n).append(" permanents ").append(p.getZone(ZoneType.Battlefield).size()).append(" gy ").append(p.getCardsIn(ZoneType.Graveyard).size()).append(" | ");
         }
         return b.toString();

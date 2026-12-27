@@ -40,16 +40,17 @@ class LazyBoardTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             MOD["apply"](self.root)
             defaults = "".join(self.contents().values())
-            for key in ("lazyBlocks", "lazyPrevention"):
+            for key in ("lazyCounts", "lazyBlocks", "lazyPrevention"):
                 self.assertIn(f'System.getProperty("chimera.{key}", "true")', defaults)
             self.assertIn('Boolean.getBoolean("chimera.groupLifeUndo")', defaults)
+            os.environ["CHIMERA_LAZY_COUNTS"] = "0"
             os.environ["CHIMERA_LAZY_COMBAT"] = "0"
             MOD["apply"](self.root)
             original = self.contents()
             text = "".join(original.values())
             for name in BENCH["FLAGS"]:
                 self.assertIn(f'Boolean.getBoolean("chimera.{name}")', text)
-            for key, expected in (("CHIMERA_LAZY_COMBAT", 2), ("CHIMERA_GROUP_LIFE_UNDO", 1)):
+            for key, expected in (("CHIMERA_LAZY_COUNTS", 1), ("CHIMERA_LAZY_COMBAT", 2), ("CHIMERA_GROUP_LIFE_UNDO", 1)):
                 with patch.dict(os.environ, {key: "1"}):
                     MOD["apply"](self.root)
                     MOD["apply"](self.root)

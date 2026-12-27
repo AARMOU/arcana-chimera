@@ -8,12 +8,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "org.arcanachimera.forgehost."
-FLAGS = ("lazyBlocks", "lazyPrevention", "groupLifeUndo")
-SCENES = ("rocco", "cats", "life", "haliya")
+FLAGS = ("lazyCounts", "lazyBlocks", "lazyPrevention", "groupLifeUndo")
+SCENES = ("rocco", "cats", "life", "haliya", "crusader", "heart")
 RESULT = re.compile(r"^STORM RESULT storm resolved · after seed (\d+) ms · longest wait (\d+) ms · prompts (\d+)$", re.M)
 
 
 def scenario(name):
+    if name in ("crusader", "heart"):
+        card = "Crusader of Odric" if name == "crusader" else "Defense of the Heart"
+        args = ["-Dstorm.extra=" + card, "-Dstorm.expect=Cat Token*=1212"]
+        if name == "crusader":
+            args.append("-Dstorm.stats=" + card)
+        return args, ["5", "2", "5"]
     if name in ("life", "haliya"):
         more = ";Haliya, Guided by Light" if name == "haliya" else ""
         return ["-Dstorm.extra=Prosperous Innkeeper" + more, "-Dstorm.expect=Cat Token*=1212"], ["5", "2", "5"]
@@ -45,6 +51,8 @@ def read_run(text, scene):
     required = {"rocco": ["Cat Token*=100", "Clue Token*=60", "Treasure Token*=60", "Food Token*=60",
                           "Displaced Dinosaurs=1", "Forge AI 3 life"],
                 "cats": ["Cat Token*=250", "Forge AI 3 life"],
+                "crusader": ["Cat Token*=1212", "Crusader of Odric P/T 1218/1218 |", "Human life 21 "],
+                "heart": ["Cat Token*=1212", "Defense of the Heart=1", "Human life 21 "],
                 "life": ["Cat Token*=1212", "Human life 2445 "],
                 "haliya": ["Cat Token*=1212", "Haliya, Guided by Light=1", "Human life 4869 "]}[scene]
     if not all(x in board for x in required):
@@ -107,8 +115,13 @@ def main():
             extra, seed = scenario(scene)
             for side in (["before", "after"] if i % 2 else ["after", "before"]):
                 log = folder / f"pair_{scene}_{i}_{side}.log"
-                flags = ["-Dchimera." + key + "=" + str(side == "after" and key in args.enable).lower()
-                         for key in FLAGS]
+                # Isolate the count change on top of normal combat and undo in the two new fixtures.
+                if scene in ("crusader", "heart"):
+                    flags = ["-Dchimera.lazyCounts=" + str(side == "after" and "lazyCounts" in args.enable).lower(),
+                             "-Dchimera.groupLifeUndo=false"]
+                else:
+                    flags = ["-Dchimera." + key + "=" + str(side == "after" and key in args.enable).lower()
+                             for key in FLAGS]
                 print(log.name, flush=True)
                 cmd = vm + extra + flags + ["-cp", args.classpath, PACKAGE + "StormProbe", str(gui) + "/"] + seed
                 with log.open("x") as out:

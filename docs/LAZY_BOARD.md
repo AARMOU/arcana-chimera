@@ -2,7 +2,26 @@
 
 Combat uses two shortcuts by default on this branch. The biggest measured benefit was on the four-player Rocco fixture with Displaced Dinosaurs. Grouping undo checkpoints during life gain is a separate experiment. It stays off by default because one undo can cross multiple automatically passed triggers.
 
-## What the clock measured
+## Selective counting on token boards
+
+Some cards need only a number. Crusader of Odric sets its power and toughness from the creature count. Defense of the Heart checks the highest creature count among opponents. Previously either query could instantiate every token, even tokens belonging to a different player. The rest of the turn then processed the expanded board.
+
+For a plain live battlefield count of creatures, artifacts or permanents, optionally with `.YouCtrl` or `.OppCtrl`, Forge now evaluates its usual filter once per group and sums the sizes. The next query reads the current types, controllers and group sizes again. Other filters, queries about an individual object, last-known-state reads and operations on specific cards retain their original paths. This change leaves undo and priority settings alone.
+
+### Measurements on 1,212 Cats
+
+Five Ocelot Prides, Anointed Procession, Panharmonicon and two starter Cats produce 1,212 Cats. Each fixture adds the named card. Timings cover the post-setup wait through the end step and return to the human's next main phase. Both runs in each comparison used Lite AI, normal undo, a 512 MB heap, four processors and seed 1 on a shared Linux host.
+
+| Extra card | Initial test, before → after | Paired repeat, before → after | Less wait on repeat | Longest pause on repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Crusader of Odric | 35.180 → 4.038 s | 24.251 → 3.874 s | 84.0% | 18.519 → 2.614 s |
+| Defense of the Heart | 15.143 → 4.139 s | 6.862 → 2.797 s | 59.2% | 4.802 → 1.728 s |
+
+The initial trials used different runs of the original and patched classes with overlapping jobs. The paired repeats used the same compiled code with the count switch off and on, concurrently on separate CPU sets. Each pair matched the final board, life totals, phase sequence and two prompts. On the repeat Crusader finished at 1,218/1,218 in both versions. The optimized versions ended with two groups holding all 1,212 Cats. These two cases demonstrate the cost of unpacking a large board solely to count it. Games that already need the individual cards may see little benefit.
+
+The targeted proof now passes 70 checks. It compares both count paths with expanded cards for all nine supported filters and checks that an `Other` filter still splits the group. To focus the compiled benchmark on these cases, pass `--scenes crusader heart`. These fixtures only toggle `chimera.lazyCounts` and leave grouping of undo checkpoints off. To disable the shortcut at build time set `CHIMERA_LAZY_COUNTS=0`. This was tested on desktop Forge. Android performance remains unmeasured.
+
+## Earlier combat and undo measurements
 
 These are real Forge games on a shared Linux host, using Java 21, Lite AI, a 512 MB heap, four processors per JVM, token stacks on, and seed 1. The times below sum the waits reported by StormProbe after the starting position is in place. They exclude launch and setup. Rocco and Cats include a rotation through three AI opponents. The life fixtures include the Ocelot Pride end step and its consequences.
 
@@ -57,17 +76,18 @@ CHIMERA_BENCH_DIR="$PWD/reports/lazy-board" CHIMERA_BENCH_PAIRS=3 bash scripts/f
 python3 scripts/benchmark_lazy_board.py --read "$PWD/reports/lazy-board"
 ```
 
-The runner starts separate JVMs sequentially, alternating which side goes first. It rejects incomplete runs, different boards, prompt counts or turn/phase sequences, and inconsistent wait totals. The default paired trial turns on all three switches for the experimental side. For isolated trials with compiled classes, use `scripts/benchmark_lazy_board.py --help` and select `--enable lazyBlocks lazyPrevention` or `--enable groupLifeUndo`.
+The runner starts separate JVMs sequentially, alternating which side goes first. It rejects incomplete runs, different boards, prompt counts or turn/phase sequences, and inconsistent wait totals. For the earlier four fixtures the default paired trial turns on all switches for the experimental side. For isolated trials with compiled classes, use `scripts/benchmark_lazy_board.py --help` and select `--enable lazyBlocks lazyPrevention` or `--enable groupLifeUndo`.
 
 | Build environment variable | Default | Effect |
 | --- | --- | --- |
+| `CHIMERA_LAZY_COUNTS` | `1` | Set to `0` to restore the original battlefield count paths. |
 | `CHIMERA_LAZY_COMBAT` | `1` | Set to `0` to disable both combat shortcuts. |
 | `CHIMERA_GROUP_LIFE_UNDO` | `0` | Set to `1` to try fewer undo checkpoints in automatic life-gain runs. |
 
-JVM property overrides are `chimera.lazyBlocks`, `chimera.lazyPrevention` and `chimera.groupLifeUndo`. Use `-Dchimera.checkLazyBlocks=true` for diagnostics. It repeats the skipped searches to catch incorrect assumptions and should stay off for timing.
+JVM property overrides are `chimera.lazyCounts`, `chimera.lazyBlocks`, `chimera.lazyPrevention` and `chimera.groupLifeUndo`. Use `-Dchimera.checkLazyBlocks=true` for diagnostics. It repeats the skipped searches to catch incorrect assumptions and should stay off for timing.
 
 ## Verification and limits
 
-- The targeted Java proof passed 50 checks, including all six forced-block forms, a hidden keyword, a specific mandatory block, tap costs, scope invalidation and undo across alternating sources. A separate ordinary land-play undo test passed. The focused undo test manipulates five stack entries directly. The timing fixtures resolve real game actions.
+- The original targeted Java proof passed 50 checks, including all six forced-block forms, a hidden keyword, a specific mandatory block, tap costs, scope invalidation and undo across alternating sources. A separate ordinary land-play undo test passed. The focused undo test manipulates five stack entries directly. The timing fixtures resolve real game actions.
 - 159 Python unit tests passed. Of 85 additional test functions, 83 passed. The same two source-text assertions in `test_player_status.py` and `test_revealed_hands.py` also failed on the unchanged base. Both check hand visibility.
 - The build scripts passed shell syntax checks. Reapplying the patch, changing build flags, and checking Android minimum API use passed. The JVM runner was exercised directly. The full Maven workflow, full game suite, Android build and on-device timing remain unverified.

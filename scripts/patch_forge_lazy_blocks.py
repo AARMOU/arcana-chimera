@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Large-board experiments for pinned Forge, after patch_forge_upstream_ai_speed.py.
 
+* Simple battlefield counts use each token stack once. No count survives the query.
 * A block assignment can prove the absence of forced blocks once, then omit the
   per-pair attacker walk. Individual block conditions and limits stay live.
 * A combat scope can prove that a controller has no activated damage prevention.
@@ -8,7 +9,7 @@
 * Optional solo undo grouping keeps both ends of consecutive auto-passed +1
   triggers. It never combines rules events or passes priority for the player.
 
-Combat scans are enabled by default. Set CHIMERA_LAZY_COMBAT=0 to disable.
+Counts and combat scans default on. Set CHIMERA_LAZY_COUNTS=0 for standard counts. Set CHIMERA_LAZY_COMBAT=0 to disable.
 Grouped undo changes the available checkpoints and requires CHIMERA_GROUP_LIFE_UNDO=1.
 JVM properties override the build defaults. See docs/LAZY_BOARD.md.
 """
@@ -19,6 +20,42 @@ import sys
 UTIL = 'forge-game/src/main/java/forge/game/combat/CombatUtil.java'
 AI = 'forge-ai/src/main/java/forge/ai/AiBlockController.java'
 PATCHES = [
+    ('forge-game/src/main/java/forge/game/ability/AbilityUtils.java',
+     '    public static int xCount(Card c, final String s, final CardTraitBase ctb) {',
+     '''    // Only counts where every copy must give the same answer as its stack leader.
+    // Read the current type/controller every time. Never reuse the answer across layers.
+    private static final boolean CHIMERA_LAZY_COUNTS =
+            Boolean.getBoolean("chimera.lazyCounts");
+
+    private static int stackCount(Game game, String valid, Player player, Card source, CardTraitBase trait) {
+        if (!CHIMERA_LAZY_COUNTS || !forge.game.ChimeraStacks.enabled()) return -1;
+        switch (valid) {
+            case "Creature": case "Creature.YouCtrl": case "Creature.OppCtrl":
+            case "Artifact": case "Artifact.YouCtrl": case "Artifact.OppCtrl":
+            case "Permanent": case "Permanent.YouCtrl": case "Permanent.OppCtrl":
+                break;
+            default: return -1;
+        }
+        final CardCollectionView faces = forge.game.ChimeraStacks.leadersOnly(
+                () -> game.getCardsIn(ZoneType.Battlefield));
+        return forge.game.ChimeraStacks.counted(CardLists.getValidCards(faces, valid, player, source, trait));
+    }
+
+    public static int xCount(Card c, final String s, final CardTraitBase ctb) {'''),
+    ('forge-game/src/main/java/forge/game/ability/AbilityUtils.java',
+     '''                if (!usedLastState) {
+                    cardsInZones = game.getCardsIn(zones);''',
+     '''                if (!usedLastState) {
+                    if (paidparts.length == 1 && lparts.length == 2 && lparts[0].equals("Valid")) {
+                        final int count = stackCount(game, lparts[1], player, c, ctb);
+                        if (count >= 0) return doXMath(count, expr, c, ctb);
+                    }
+                    cardsInZones = game.getCardsIn(zones);'''),
+    ('forge-game/src/main/java/forge/game/ability/AbilityUtils.java',
+     '            int num = CardLists.getValidCardCount(game.getCardsIn(ZoneType.Battlefield), restrictions, player, source, ctb);',
+     '''            final int count = stackCount(game, restrictions, player, source, ctb);
+            if (count >= 0) return doXMath(count, m, source, ctb);
+            int num = CardLists.getValidCardCount(game.getCardsIn(ZoneType.Battlefield), restrictions, player, source, ctb);'''),
     ('forge-game/src/main/java/forge/game/undo/UndoManager.java',
      '    /** Game thread, right before {@code who} (a human, local or remote) is shown a priority prompt. */',
      '''    // The host has actually yielded one of our own mandatory life triggers. Only the
@@ -208,10 +245,11 @@ def enabled(name, default='0'):
 
 def apply(root):
     texts = {path: (root / path).read_text(encoding='utf-8') for path, _, _ in PATCHES}
-    settings = {"chimera.lazyBlocks": enabled("CHIMERA_LAZY_COMBAT", "1"),
+    settings = {"chimera.lazyCounts": enabled("CHIMERA_LAZY_COUNTS", "1"),
+                "chimera.lazyBlocks": enabled("CHIMERA_LAZY_COMBAT", "1"),
                 "chimera.lazyPrevention": enabled("CHIMERA_LAZY_COMBAT", "1"),
                 "chimera.groupLifeUndo": enabled("CHIMERA_GROUP_LIFE_UNDO")}
-    # Normalize only our own three switches on a previously patched checkout.
+    # Normalize only our own switches on a previously patched checkout.
     def on(key):
         return f'Boolean.parseBoolean(System.getProperty("{key}", "true"))'
     def off(key):

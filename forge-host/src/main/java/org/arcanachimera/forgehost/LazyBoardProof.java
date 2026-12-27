@@ -160,6 +160,49 @@ public final class LazyBoardProof {
         System.out.println("LAZY undo OK");
     }
 
+    private static Card makeStack(Player p, String token, int copies) {
+        Game g = p.getGame();
+        Card c = CardFactory.getCard(FModel.getMagicDb().getAllTokens().getToken(token), p, g);
+        c.setGameTimestamp(g.getNextTimestamp());
+        g.getAction().moveTo(ZoneType.Battlefield, c, null, AbilityKey.newMap());
+        c.setChimeraStackLeader(true);
+        for (int i = 1; i < copies; i++) {
+            c.chimeraReserve(g.nextCardId(), g.getNextTimestamp());
+            c.getZone().chimeraAddUnmade(c);
+        }
+        c.getZone().chimeraBatchDone();
+        return c;
+    }
+
+    private static void countChecks(Game g, Player me, Player them) {
+        ChimeraStacks.setEnabled(true);
+        Card odric = put(me, "Crusader of Odric");
+        var ability = odric.getStaticAbilities().iterator().next();
+        Card cats = makeStack(me, "w_1_1_cat", 7);
+        Card food = makeStack(them, "c_a_food_sac", 4);
+        Map<String, Integer> counted = new LinkedHashMap<>();
+        for (String type : List.of("Creature", "Artifact", "Permanent")) {
+            for (String controller : List.of("", ".YouCtrl", ".OppCtrl")) {
+                String rule = type + controller;
+                int n = forge.game.ability.AbilityUtils.xCount(odric, "Valid " + rule, ability);
+                int m = forge.game.ability.AbilityUtils.playerXProperty(me, "Valid " + rule, odric, ability);
+                require(n == m, "two count paths disagree for " + rule);
+                counted.put(rule, n);
+            }
+        }
+        require(cats.getChimeraStackCount() == 7 && food.getChimeraStackCount() == 4, "count split a stack");
+        // An identity-sensitive question must still reach the individual copies.
+        int others = forge.game.ability.AbilityUtils.playerXProperty(me, "Valid Creature.Other+YouCtrl", cats, null);
+        require(cats.getChimeraStackCount() == 1 && others == counted.get("Creature.YouCtrl") - 1, "Other fallback");
+        ChimeraStacks.materialize(them.getZone(ZoneType.Battlefield));
+        for (var entry : counted.entrySet()) {
+            int expanded = forge.game.card.CardLists.getValidCardCount(
+                    g.getCardsIn(ZoneType.Battlefield), entry.getKey(), me, odric, ability);
+            require(expanded == entry.getValue(), "expanded count for " + entry.getKey());
+        }
+        System.out.println("LAZY counts OK");
+    }
+
     public static void main(String[] args) throws Exception {
         forge.util.MyRandom.setRandom(new Random(1));
         var inbox = new LinkedBlockingQueue<JSONObject>();
@@ -187,6 +230,7 @@ public final class LazyBoardProof {
                 preventionChecks(g, me, them);
                 combatChecks(g, me, them);
                 undoChecks(g, me);
+                countChecks(g, me, them);
                 System.out.println("LAZY PASS " + checks + " checks");
                 done.complete(null);
             } catch (Throwable t) { done.completeExceptionally(t); }
