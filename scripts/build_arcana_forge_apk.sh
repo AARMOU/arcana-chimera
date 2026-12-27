@@ -54,6 +54,7 @@ python3 "$(dirname "$0")/patch_forge_token_stacks.py" "$FORGE"   # token stacks 
 python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: Forge upgrade, upstream calls newer than minSdk 26
 python3 "$(dirname "$0")/patch_forge_upstream_ai_speed.py" "$FORGE"   # Dec 19: Forge upgrade, upstream AI work on big boards (same decisions)
 python3 "$(dirname "$0")/patch_forge_sliver_board.py" "$FORGE"   # Dec 26: replicate/kicker within your mana; Sliver boards (same game, faster)
+python3 "$(dirname "$0")/patch_forge_lazy_blocks.py" "$FORGE"   # optional combat scans and grouped life undo
 python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
 python3 "$(dirname "$0")/check_min_api.py" --forge-diff "$FORGE" "$FORGE_SHA"   # owner, Dec 15: Chimera's Forge code must run on minSdk 26 too
 
