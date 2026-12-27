@@ -40,6 +40,14 @@ mvn -B -q dependency:copy -Dartifact=org.json:json:20240303 -DoutputDirectory="$
 CP="$FAT:$OUT/json-20240303.jar"
 javac --release 17 -encoding UTF-8 -d "$OUT/classes" -cp "$CP" $(find "$ROOT/forge-host/src/main/java" -name '*.java')
 cd "$FORGE/forge-gui"
+
+# LAB
+set +e
+python3 "$ROOT/scripts/benchmark_lazy_board.py" /tmp/bench --forge "$FORGE" --classpath "$OUT/classes:$CP" --pairs 3 --scenes rocco cats --enable lazyBlocks lazyPrevention
+for i in 1 2 3; do for m in $([ $i = 2 ] && echo "true false" || echo "false true"); do
+ echo "=== sliver $i lazy=$m"; timeout 900s java -Xmx512m -Djava.awt.headless=true -Dproof.seed=1 "-Dstorm.extra=$(cat "$ROOT/scripts/sliver_turn33_extra.txt")" "-Dstorm.tokens=c_1_1_shapeshifter_changeling*2" -Dstorm.attack=true -Dstorm.aiLife=5000 -Dchimera.ai=LITE -Dstorm.ais=3 -Dstorm.fullRound=true "-Dstorm.aiExtra=Grizzly Bears*8;Forest*8;Serra Angel*2" -Dchimera.lazyBlocks=$m -Dchimera.lazyPrevention=$m -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.StormProbe "$FORGE/forge-gui/" 0 0 14 2>&1 | grep -E "STORM (RESULT|BOARD|CHECK)|waited [0-9]{4}|Exception|Error" | cut -c1-1800
+done; done
+exit 0
 if [[ -n "${CHIMERA_BENCH_DIR:-}" ]]; then
   [[ "$CHIMERA_BENCH_DIR" == /* ]] || { echo "Use an absolute CHIMERA_BENCH_DIR" >&2; exit 2; }
   timeout 300s java -Xmx512m -Djava.awt.headless=true -Dchimera.lazyBlocks=true \
