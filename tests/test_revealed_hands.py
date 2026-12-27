@@ -45,3 +45,11 @@ def test_app_shows_reveals_in_a_window():
     assert "fun receive(message: JSONObject)" in kt and "ChimeraRevealedCardsWindow()" in features
     assert '"chimeraRevealCards" -> ChimeraRevealedCards.receive(incoming)' in patch
     assert "ChimeraRevealedCards.kt" in (ROOT / "scripts/build_arcana_forge_apk.sh").read_text()
+
+
+def test_reveals_have_a_window_that_fits_the_cards():
+    # Owner, Dec 26: "it blocks the whole screen with the card small in the corner"
+    kt = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraRevealedCards.kt").read_text()
+    assert "CardZoneDialog(" not in kt and "ChimeraRevealLayout.fit(" in kt
+    assert "ChimeraRevealLayoutTest.kt" in (ROOT / "scripts/build_arcana_forge_apk.sh").read_text()
+    assert "com.arcanatable.ChimeraRevealLayoutTest" in (ROOT / ".github/workflows/arcana-forge-apk.yml").read_text()
