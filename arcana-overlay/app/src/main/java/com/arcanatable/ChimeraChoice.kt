@@ -217,9 +217,11 @@ internal fun ChimeraZoomCounters(card: GameCard, width: androidx.compose.ui.unit
     val attached = ChimeraCardMarks.attachments(card)
     val pt = ChimeraCardMarks.ptColor(card)
     val keywords = card.keywordLabels.ifEmpty { card.keywords.map { it.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) } }
-    if (counters.isEmpty() && attached.isEmpty() && pt == null && keywords.isEmpty() && card.damage <= 0) return
+    if (counters.isEmpty() && attached.isEmpty() && pt == null && keywords.isEmpty() && card.damage <= 0 && card.copyKind == null && card.facts.isEmpty()) return
     FlowRow(Modifier.width(width), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        card.copyNote?.let { ZoomChip(if (card.ownName != null) "Copy · this card is ${card.ownName}" else it, ChimeraCardMarks.Copy, Color.White) } // owner, Dec 28
+        card.facts.forEach { ZoomChip(it, ChimeraCardMarks.State, Color.White) }
         counters.forEach { (kind, n) -> val (bg, ink) = ChimeraCardMarks.counterColors(kind); ZoomChip(ChimeraCardMarks.counterText(kind, n), bg, ink) }
         attached.forEach { ZoomChip("⛓ $it", ChimeraCardMarks.Attached, Color.White) }
         if (card.power != null && card.toughness != null && (pt != null || counters.isNotEmpty()))

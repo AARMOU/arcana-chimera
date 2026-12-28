@@ -71,6 +71,7 @@ public final class PartnerProof {
             if (in == null) { failures.add("nothing happened for 30 seconds on turn " + turn); break; }
             JSONObject m = in.message();
             String type = m.optString("type");
+            if (type.equals("error") && m.optString("code").equals("WIFI_NOTE")) continue; // a diagnostic line
             if (type.equals("error")) { check(false, "host error: " + m.optString("message")); if (m.optString("message").startsWith("Forge could not")) break; continue; }
             if (type.equals("gameOver")) { System.out.println("PARTNER game over on turn " + turn); break; }
             if (type.equals("mulliganDecision")) { host.handleFrom(in.seat(), new JSONObject().put("type", "keepHand")); continue; }

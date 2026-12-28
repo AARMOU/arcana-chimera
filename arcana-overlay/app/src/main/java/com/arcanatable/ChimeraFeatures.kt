@@ -138,7 +138,7 @@ internal object ChimeraHistory {
     }
 
     private fun playerJson(p: TablePlayer) = JSONObject()
-        .put("name", p.name).put("commander", p.commanderName ?: JSONObject.NULL).put("life", p.life)
+        .put("name", p.name).put("commander", ChimeraCommanders.names(p.id, p.commanderName) ?: JSONObject.NULL).put("life", p.life)
         .put("hand", p.hand.size).put("library", p.library.size).put("graveyard", p.graveyard.size).put("exile", p.exile.size)
         .put("lands", p.battlefield.count { it.type.contains("Land", true) })
         .put("untappedLands", p.battlefield.count { it.type.contains("Land", true) && !it.tapped })
@@ -402,7 +402,7 @@ private fun TableController.BoardSummaryWindow() {
                     Text(if (p.isEliminated) "OUT" else "${p.life} life", color = if (p.isEliminated) Muted else if (p.life <= 10) Color(0xFFFFB4A8) else SoftWhite,
                         fontSize = 15.sp, fontWeight = FontWeight.Black)
                 }
-                p.commanderName?.let { Line("Commander: $it", Muted, 11) }
+                ChimeraCommanders.names(p.id, p.commanderName)?.let { Line("Commander: $it", Muted, 11) }
                 Line("Hand ${p.hand.size} · Library ${p.library.size} · Graveyard ${p.graveyard.size}", SoftWhite, 12)
                 Line("Lands ${lands.size} (${lands.count { !it.tapped }} untapped) · Other permanents $others", SoftWhite, 12)
                 Line(if (creatures.isEmpty()) "No creatures" else "${creatures.size} creatures · ${power} total power · ${creatures.count { !it.tapped }} untapped", SoftWhite, 12)

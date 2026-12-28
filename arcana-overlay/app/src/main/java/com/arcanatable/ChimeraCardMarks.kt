@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +36,8 @@ internal object ChimeraCardMarks {
     private val Shield = Color(0xFF3A7CC2)
     private val Stun = Color(0xFFE08A2E)
     val Attached = Color(0xFF2B8A9A)
+    val Copy = Color(0xFF8E44AD)
+    val State = Color(0xFF37474F)
     val Up = Color(0xFF8CF0B0)
     val Down = Color(0xFFFF9A90)
     val Mixed = Color(0xFFFFD166)
@@ -77,6 +80,8 @@ internal object ChimeraCardMarks {
     fun summary(card: GameCard, withPt: Boolean = true): String {
         if (card.isFaceDown) return ""
         val parts = mutableListOf<String>()
+        card.copyNote?.let { parts += it }
+        card.tags.forEach { parts += it }
         counters(card).forEach { (k, n) -> parts += counterText(k, n) }
         attachments(card).forEach { parts += "⛓ $it" }
         if (withPt && ptChange(card) != 0) parts += "${card.power}/${card.toughness} (base ${card.basePower}/${card.baseToughness})"
@@ -84,8 +89,30 @@ internal object ChimeraCardMarks {
     }
 
     /** What makes two same-named permanents look different: kept apart in grouped lists. */
-    fun key(card: GameCard): String = listOf(counters(card).joinToString(), attachments(card).joinToString(), card.power, card.toughness,
+    fun key(card: GameCard): String = listOf(card.copyNote, card.facts.joinToString(), counters(card).joinToString(), attachments(card).joinToString(), card.power, card.toughness,
         card.keywords.sorted().joinToString(), card.damage).joinToString("|")
+}
+
+/** The card's own printed name, whatever it is a copy of now. */
+internal val GameCard.ownCardName: String get() = ownName ?: name
+
+/** "Copy · Sakashima of a Thousand Faces", "Token copy", "Copy"; null for a card that isn't a copy. */
+internal val GameCard.copyNote: String? get() = when (copyKind) {
+    null -> null
+    "token" -> "Token copy"
+    else -> "Copy" + (ownName?.let { " · $it" } ?: "")
+}
+
+/** The purple COPY tag, the same on every screen. */
+@Composable
+internal fun ChimeraCopyBadge(kind: String, own: String?, font: androidx.compose.ui.unit.TextUnit, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(4.dp)).background(ChimeraCardMarks.Copy).padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.End) {
+        Text(if (kind == "token") "TOKEN COPY" else "COPY", color = Color.White, fontSize = font, lineHeight = font, fontWeight = FontWeight.Black, maxLines = 1,
+            overflow = TextOverflow.Clip, style = chimeraPipTextStyle)
+        if (own != null) Text(own.substringBefore(" // ").substringBefore(','), color = Color.White, fontSize = font, lineHeight = font, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, style = chimeraPipTextStyle)
+    }
 }
 
 /** Counters (bottom left) and attachments (right edge) on a card face, sized for the card they sit on. */
@@ -94,20 +121,33 @@ internal fun BoxScope.ChimeraCardMarkings(card: GameCard, showCounters: Boolean)
     if (card.isFaceDown) return
     val counters = if (showCounters) ChimeraCardMarks.counters(card) else emptyList()
     val attached = ChimeraCardMarks.attachments(card)
-    if (counters.isEmpty() && attached.isEmpty()) return
+    if (counters.isEmpty() && attached.isEmpty() && card.copyKind == null && (card.tags.isEmpty() || !showCounters)) return
     BoxWithConstraints(Modifier.matchParentSize()) {
+        val room = maxWidth
         val w = maxWidth.value
         val font = (w * 0.105f).coerceIn(7f, 11f).sp
+        // Owner, Dec 28: which one is the copy. In place of TOKEN (top right); a card with room also says which card it is.
+        if (card.copyKind != null) ChimeraCopyBadge(card.copyKind, if (w >= 70f) card.ownName else null, font,
+            Modifier.align(Alignment.TopEnd).padding(3.dp).widthIn(max = room * 0.72f))
         val shown = if (w < 44f) 1 else if (w < 70f) 2 else 3
-        if (counters.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = 2.dp),
+        // Owner, Dec 28: states and choices (GOADED, PHASED OUT, a chosen color or card) sit above the counters
+        val tags = if (showCounters) card.tags else emptyList()
+        val shownTags = tags.take(if (counters.isEmpty()) shown else 1)
+        val hidden = tags.size - shownTags.size + (counters.size - shown).coerceAtLeast(0)
+        if (counters.isNotEmpty() || tags.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            shownTags.forEach {
+                Text(it, color = Color.White, fontSize = font, lineHeight = font, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = chimeraPipTextStyle, modifier = Modifier.widthIn(max = room * 0.68f).clip(RoundedCornerShape(4.dp)).background(ChimeraCardMarks.State)
+                        .padding(horizontal = 4.dp, vertical = 2.dp))
+            }
             counters.take(shown).forEach { (kind, n) ->
                 val (bg, ink) = ChimeraCardMarks.counterColors(kind)
                 Text(ChimeraCardMarks.counterText(kind, n), color = ink, fontSize = font, lineHeight = font, fontWeight = FontWeight.Black, maxLines = 1,
                     overflow = TextOverflow.Clip, style = chimeraPipTextStyle,
                     modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(bg).padding(horizontal = 4.dp, vertical = 2.dp))
             }
-            if (counters.size > shown) Text("+${counters.size - shown} more", color = Ink, fontSize = font, lineHeight = font, fontWeight = FontWeight.Black, maxLines = 1,
+            if (hidden > 0) Text("+$hidden more", color = Ink, fontSize = font, lineHeight = font, fontWeight = FontWeight.Black, maxLines = 1,
                 style = chimeraPipTextStyle, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(CounterGold).padding(horizontal = 4.dp, vertical = 2.dp))
         }
         if (attached.isNotEmpty()) Text("⛓ ${attached.size}", color = Color.White, fontSize = font, lineHeight = font, fontWeight = FontWeight.Black, maxLines = 1,
@@ -125,9 +165,13 @@ internal fun ChimeraCardDetails(card: GameCard?) {
     val counters = ChimeraCardMarks.counters(card)
     val attached = ChimeraCardMarks.attachments(card)
     val pt = ChimeraCardMarks.ptColor(card)
-    if (counters.isEmpty() && attached.isEmpty() && pt == null) return
+    if (counters.isEmpty() && attached.isEmpty() && pt == null && card.copyKind == null && card.tags.isEmpty()) return
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        card.copyNote?.let { Text(it, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(ChimeraCardMarks.Copy).padding(horizontal = 4.dp, vertical = 1.dp)) }
+        card.tags.forEach { Text(it, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(ChimeraCardMarks.State).padding(horizontal = 4.dp, vertical = 1.dp)) }
         counters.forEach { (kind, n) ->
             val (bg, ink) = ChimeraCardMarks.counterColors(kind)
             Text(ChimeraCardMarks.counterText(kind, n), color = ink, fontSize = 9.sp, fontWeight = FontWeight.Black, maxLines = 1,

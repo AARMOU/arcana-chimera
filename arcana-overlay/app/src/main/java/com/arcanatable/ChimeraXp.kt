@@ -617,7 +617,7 @@ private fun PlayerPanel(p: TablePlayer, g: SkinGame) {
                 if (g.snap.players.getOrNull(g.snap.activePlayer)?.id == p.id) XText("  ◀ turn", 10.sp, Color(0xFF2E7D32), bold = true)
             }
             XText("Hand: ${p.hand.size}   Library: ${p.library.size}", 11.sp)
-            p.commanderName?.let { XText(it, 10.sp, Xp.muted) }
+            ChimeraCommanders.names(p.id, p.commanderName)?.let { XText(it, 10.sp, Xp.muted) }
             val pool = p.manaPool.filterValues { it > 0 }
             if (pool.isNotEmpty()) XText("Mana: " + pool.entries.joinToString(" ") { "${it.key}${it.value}" }, 10.sp, Xp.select, bold = true)
         }

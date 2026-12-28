@@ -132,8 +132,8 @@ public final class ArcanaForgeHost {
         boolean asking = pending != null || inMulligan || (open != null && !(open instanceof forge.gamemodes.match.input.InputLockUI));
         if (asking) checkShown(you, now);
         else { unshownSince = 0; }
-        if (asking || stopReported) { busySince = 0; busyNoted = 0; busyShown = 0; busyFullShown = false; memoryFullSince = 0; return; }
-        if (busySince == 0) { busySince = now; return; }
+        if (asking || stopReported) { reportSlowWait(now); busySince = 0; busyNoted = 0; busyShown = 0; busyFullShown = false; memoryFullSince = 0; return; }
+        if (busySince == 0) { busySince = now; waitSamples.clear(); waitSteps.clear(); waitedForPerson = 0; sampleWait(game); return; }
         long busy = now - busySince;
         if (busy < 10_000) return;
         Runtime rt = Runtime.getRuntime();
@@ -184,6 +184,82 @@ public final class ArcanaForgeHost {
     }
     private long busyShown;
     private boolean busyFullShown;
+
+    /**
+     * Owner, Dec 28 (14.8 s and 11 s pauses on an AI's turn, and nothing said what it was doing): while Forge works, its
+     * game thread is looked at three times a second, and a wait of 3 s or more ends with one line in the diagnostic
+     * report: whose turn, and how the time split between trying plays ahead, attacks, blocks, choices and the rules.
+     */
+    private final Map<String, Integer> waitSamples = new ConcurrentHashMap<>(), waitSteps = new ConcurrentHashMap<>();
+    private volatile Thread gameThread;
+    private static final String WAITING = "waiting for a player";
+    private volatile int waitedForPerson;
+    private void sampleWait(Game game) {
+        if (busySince == 0 || left || gameOverSent) return;
+        try {
+            Thread t = gameThread;
+            StackTraceElement[] stack = t == null || !t.isAlive() ? null : t.getStackTrace();
+            if (stack == null || !inGame(stack)) {
+                stack = null;
+                Thread[] all = new Thread[Thread.activeCount() + 16];
+                int n = Thread.enumerate(all);
+                for (int i = 0; i < n && stack == null; i++) if (all[i] != null && all[i].getName().startsWith("Game-")) {
+                    StackTraceElement[] st = all[i].getStackTrace();
+                    if (inGame(st)) { gameThread = all[i]; stack = st; }
+                }
+            }
+            if (stack != null && waitKind(stack).equals(WAITING)) waitedForPerson++;
+            else if (stack != null) {
+                Player turn = game.getPhaseHandler().getPlayerTurn();
+                waitSamples.merge((turn == null ? "" : turn.getName() + "'s turn: ") + waitKind(stack), 1, Integer::sum);
+                String steps = busyIn(stack);
+                if (!steps.isEmpty()) { String[] p = steps.replace(" · busy in: ", "").split(" < "); waitSteps.merge(p[0], 1, Integer::sum); }
+            }
+        } catch (RuntimeException ignored) { }
+        emitter.schedule(() -> sampleWait(game), 330, TimeUnit.MILLISECONDS);
+    }
+    private static boolean inGame(StackTraceElement[] stack) {
+        for (StackTraceElement f : stack) if (f.getClassName().startsWith("forge.game.")) return true;
+        return false;
+    }
+    /** What Forge is doing, by the outermost AI step on its game thread. */
+    static String waitKind(StackTraceElement[] stack) {
+        boolean ai = false, picker = false, attack = false, block = false, play = false, land = false, attackAhead = false;
+        for (StackTraceElement f : stack) {
+            String c = f.getClassName(), m = f.getMethodName();
+            if (c.startsWith("forge.gamemodes.match.input.")) return WAITING; // Forge is idle: another person is choosing
+            if (!c.startsWith("forge.ai.")) continue;
+            ai = true;
+            picker |= c.endsWith("FlatMonteCarloPicker");
+            attackAhead |= m.equals("refineAttackWithFlatMonteCarlo");
+            land |= m.equals("refineLandChoice");
+            attack |= m.equals("declareAttackers");
+            block |= m.equals("declareBlockers") || m.equals("declareBlockersFor");
+            play |= m.equals("chooseSpellAbilityToPlay");
+        }
+        if (attackAhead) return "trying attacks ahead";
+        if (land) return "trying lands ahead";
+        if (picker) return "trying plays ahead";
+        if (attack) return "choosing attacks";
+        if (block) return "choosing blocks";
+        if (play) return "choosing a play";
+        return ai ? "other AI choices" : "rules and triggers";
+    }
+    private void reportSlowWait(long now) {
+        if (busySince == 0 || now - busySince < 3_000 || waitSamples.isEmpty()) return;
+        if (waitedForPerson > waitSamples.values().stream().mapToInt(Integer::intValue).sum()) return; // mostly a friend's thinking time
+        diag("Slow wait " + (now - busySince) / 1000 + " s · " + split(waitSamples, 5), " · most often in " + split(waitSteps, 3));
+        waitSamples.clear(); waitSteps.clear();
+    }
+    /** "a 60%, b 40%": the largest [most] entries. */
+    static String split(Map<String, Integer> counts, int most) {
+        int total = Math.max(1, counts.values().stream().mapToInt(Integer::intValue).sum());
+        List<Map.Entry<String, Integer>> all = new ArrayList<>(counts.entrySet());
+        all.sort((a, b) -> b.getValue() - a.getValue());
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, Integer> e : all) if (out.size() < most) out.add(e.getKey() + " " + 100 * e.getValue() / total + "%");
+        return String.join(", ", out);
+    }
     /**
      * Owner, Dec 12 ("make slow waits explain themselves"): from 25 s on, each "still working" note also says where Forge's
      * game thread is right now: the innermost Forge steps (one per class, newest first), e.g. "busy in: Card.getAbilityText
@@ -196,7 +272,7 @@ public final class ArcanaForgeHost {
         String lastClass = null;
         for (StackTraceElement f : stack) {
             String c = f.getClassName();
-            if (!c.startsWith("forge.") || c.startsWith("forge.util.") || c.startsWith("forge.gamemodes.") || c.contains("$$Lambda")) continue;
+            if (!c.startsWith("forge.") || c.startsWith("forge.util.") || c.startsWith("forge.gamemodes.") || c.contains("$$Lambda") || c.endsWith(".ChimeraStacks")) continue;
             if (f.getMethodName().startsWith("lambda$")) continue;
             String cls = c.substring(c.lastIndexOf('.') + 1);
             if (cls.equals(lastClass)) continue;
@@ -2814,6 +2890,7 @@ public final class ArcanaForgeHost {
             String pid = playerId(p);
             for (ZoneType z : new ZoneType[]{ZoneType.Library, ZoneType.Hand, ZoneType.Battlefield, ZoneType.Graveyard, ZoneType.Exile, ZoneType.Command}) {
                 Collection<Card> in = p.getCardsIn(z);
+                if (z == ZoneType.Battlefield) in = withPhasedOut(p, in);
                 boolean visible = z != ZoneType.Library && (z != ZoneType.Hand || p == viewer);
                 JSONArray ids = new JSONArray();
                 int shown = 0;
@@ -2862,7 +2939,7 @@ public final class ArcanaForgeHost {
                     .put("graveyardSize", p.getCardsIn(ZoneType.Graveyard).size()).put("exileSize", p.getCardsIn(ZoneType.Exile).size())
                     .put("landsPlayedThisTurn", p.getLandsPlayedThisTurn()).put("hasLost", p.hasLost()).put("poisonCounters", p.getPoisonCounters())
                     .put("maxHandSize", p.getMaxHandSize()).put("commanderDamage", commanderDamage(p)).put("activeEffects", new JSONArray())
-                    .put("manaPool", manaPool(p)).put("commanderTax", commanderTax(p)).put("chimeraCommanders", commanderIds(p))
+                    .put("manaPool", manaPool(p)).put("commanderTax", commanderTax(p)).put("chimeraCommanders", commanderIds(p)).put("chimeraCommanderNames", commanderNames(p))
                     .put("chimeraStatus", playerStatus(game, p))));
         }
         JSONArray stack = new JSONArray();
@@ -3044,7 +3121,7 @@ public final class ArcanaForgeHost {
                 if (a.isCommander()) {
                     int before = 0;
                     for (Map.Entry<Card, Integer> e : me.getCommanderDamage()) if (e.getKey().equals(a)) before = e.getValue();
-                    if (before + d >= 21) commander = a.getName();
+                    if (before + d >= 21) commander = ownName(a);
                 }
             }
             if (attackers == 0) return JSONObject.NULL;
@@ -3072,7 +3149,7 @@ public final class ArcanaForgeHost {
     private JSONArray commanderDamage(Player p) throws Exception {
         JSONArray out = new JSONArray();
         for (Map.Entry<Card, Integer> e : p.getCommanderDamage())
-            if (e.getValue() > 0) out.put(new JSONObject().put("commanderId", cardId(e.getKey())).put("commanderName", e.getKey().getName()).put("amount", e.getValue()));
+            if (e.getValue() > 0) out.put(new JSONObject().put("commanderId", cardId(e.getKey())).put("commanderName", ownName(e.getKey())).put("amount", e.getValue()));
         return out;
     }
 
@@ -3088,6 +3165,114 @@ public final class ArcanaForgeHost {
         JSONArray out = new JSONArray();
         for (Card c : p.getCommanders()) if (c != null) out.put(String.valueOf(cardId(c)));
         return out;
+    }
+
+    /** Owner, Dec 28: the commanders' own names in deck order, whatever they are copying or wherever they are. */
+    private static JSONArray commanderNames(Player p) {
+        JSONArray out = new JSONArray();
+        for (Card c : p.getCommanders()) if (c != null) out.put(ownName(c));
+        return out;
+    }
+
+    /** What is true of a card now beyond its text: full lines for the enlarged card, a few short tags for the card itself. */
+    static final class Facts {
+        final List<String> lines = new ArrayList<>(), tags = new ArrayList<>();
+        void add(String line, String tag) { lines.add(line); if (tag != null) tags.add(tag.toUpperCase(java.util.Locale.ROOT)); }
+    }
+
+    /**
+     * Owner, Dec 28 ("audit for other display issues"): everything public that Forge's own card panel tells a player
+     * (CardDetailUtil.composeCardText) and Arcana never got: choices made for the card, states with no counter, what it
+     * exiled. Choices are read from Forge's view, which leaves out the ones made secretly.
+     */
+    static Facts facts(Card c, Player viewer) {
+        Facts f = new Facts();
+        forge.game.card.CardView v = c.getView();
+        boolean inPlay = c.isInZone(ZoneType.Battlefield);
+        if (c.isPhasedOut()) f.add("Phased out: treated as though it doesn't exist until it phases in · " + c.getType(), "Phased out");
+        if (inPlay && c.isGoaded()) f.add("Goaded by " + names(c.getGoaded()) + ": must attack, and not them if able", "Goaded");
+        if (c.isDetained()) f.add("Detained: can't attack, block or use abilities", "Detained");
+        if (v.isExertedThisTurn()) f.add("Exerted: won't untap next untap step", "Exerted");
+        if (c.isSuspected()) f.add("Suspected: has menace and can't block", "Suspected");
+        if (c.isRingBearer()) f.add("Ring-bearer", "Ring-bearer");
+        if (c.isMonstrous()) f.add("Monstrous", null);
+        if (c.isRenowned()) f.add("Renowned", null);
+        if (c.isSaddled()) f.add("Saddled", "Saddled");
+        if (c.isHarnessed()) f.add("Harnessed", "Harnessed");
+        if (c.isSolved()) f.add("Case solved", "Solved");
+        String type = join(v.getChosenType(), v.getChosenType2());
+        if (!type.isEmpty()) f.add("Chosen type: " + type, type);
+        if (v.getChosenColors() != null && !v.getChosenColors().isEmpty()) { String s = capital(String.join(", ", v.getChosenColors())); f.add("Chosen color: " + s, s); }
+        if (v.getChosenNumber() != null && !v.getChosenNumber().isEmpty()) f.add("Chosen number: " + v.getChosenNumber(), "# " + v.getChosenNumber());
+        if (v.getChosenPlayer() != null) f.add("Chosen player: " + v.getChosenPlayer().getName(), "→ " + v.getChosenPlayer().getName());
+        if (v.getChosenMode() != null && !v.getChosenMode().isEmpty()) f.add("Chosen: " + v.getChosenMode(), v.getChosenMode());
+        if (v.getNamedCard() != null && !v.getNamedCard().isEmpty()) { String s = String.join(", ", v.getNamedCard()); f.add("Named card: " + s, s); }
+        if (inPlay && c.getType().hasStringType("Class")) f.add("Class level " + c.getClassLevel(), "Level " + c.getClassLevel());
+        if (inPlay && c.isRoom()) {
+            List<String> open = new ArrayList<>();
+            for (forge.card.CardStateName s : c.getUnlockedRooms()) if (c.hasState(s)) open.add(c.getState(s).getName());
+            f.add(open.isEmpty() ? "No door unlocked" : "Unlocked: " + String.join(", ", open), null);
+        }
+        if (v.getCurrentRoom() != null && !v.getCurrentRoom().isEmpty()) f.add("In room: " + v.getCurrentRoom(), v.getCurrentRoom());
+        if (v.getRingLevel() > 0 && c.isInZone(ZoneType.Command)) f.add("Ring level " + v.getRingLevel(), "Level " + v.getRingLevel());
+        if (v.getProtectingPlayer() != null) f.add("Protected by " + v.getProtectingPlayer().getName(), null);
+        if (v.getEnchantedPlayer() != null) f.add("Enchanting " + v.getEnchantedPlayer().getName(), "→ " + v.getEnchantedPlayer().getName());
+        if (v.getPairedWith() != null) f.add("Paired with " + v.getPairedWith().getName(), null);
+        if (v.getShieldCount() > 0) f.add("Regeneration shields: " + v.getShieldCount(), "Regen ×" + v.getShieldCount());
+        if (v.getPreventNextDamage() > 0) f.add("Prevents the next " + v.getPreventNextDamage() + " damage to it this turn", null);
+        String must = cardNames(v.getMustBlockCards(), viewer);
+        if (!must.isEmpty()) f.add("Must block " + must, "Must block");
+        String gone = cardNames(v.getExiledCards(), viewer), imprint = cardNames(v.getImprintedCards(), viewer), until = cardNames(v.getUntilLeavesBattlefield(), viewer);
+        if (!until.isEmpty()) f.add("Until this leaves the battlefield, exiles " + until, null);
+        if (!gone.isEmpty() && !gone.equals(until)) f.add("Exiled with it: " + gone, null);
+        if (!imprint.isEmpty() && !imprint.equals(gone)) f.add("Imprinted: " + imprint, null);
+        String encoded = cardNames(v.getEncodedCards(), viewer);
+        if (!encoded.isEmpty()) f.add("Encoded: " + encoded, null);
+        if (c.isInZone(ZoneType.Exile)) {
+            if (c.isPlotted()) f.add("Plotted: its owner may cast it for free on a later turn", "Plotted");
+            if (c.isForetold()) f.add("Foretold", "Foretold");
+            if (c.isOnAdventure()) f.add("On an adventure: its owner may cast it from exile", "On adventure");
+            if (c.isWarped()) f.add("Warped: its owner may cast it from exile", "Warped");
+        }
+        if (inPlay && c.getOwner() != null && c.getOwner() != c.getController()) f.add("Owned by " + c.getOwner().getName(), null);
+        if (c.hasKeyword(forge.game.keyword.Keyword.STORM) && c.getGame() != null)
+            f.add("Spells cast this turn: " + c.getGame().getStack().getSpellsCastThisTurn().size(), null);
+        return f;
+    }
+
+    private static String join(String a, String b) { return (a == null ? "" : a) + (b == null || b.isEmpty() ? "" : ", " + b); }
+    private static String capital(String s) { return s.isEmpty() ? s : s.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + s.substring(1); }
+    private static String names(Iterable<Player> players) {
+        List<String> out = new ArrayList<>();
+        for (Player p : players) out.add(p.getName());
+        return String.join(", ", out);
+    }
+    /** Names of related cards; one this player may not look at stays "a face-down card". */
+    private static String cardNames(Iterable<forge.game.card.CardView> cards, Player viewer) {
+        List<String> out = new ArrayList<>();
+        if (cards != null) for (forge.game.card.CardView x : cards) {
+            boolean known = !x.isFaceDown() && !(x.getZone() != null && x.getZone().isHidden()) || viewer != null && (x.isFaceDown() ? x.canFaceDownBeShownTo(viewer.getView()) : x.canBeShownTo(viewer.getView()));
+            out.add(known ? x.isFaceDown() && x.getAlternateState() != null ? x.getAlternateState().getName() : x.getName() : "a face-down card");
+        }
+        return String.join(", ", out);
+    }
+
+    /** The name printed on the card itself: a Clone that is a copy of Grizzly Bears is still "Clone". A token has only its name now. */
+    static String ownName(Card c) {
+        return c.isToken() || c.getPaperCard() == null ? c.getName() : c.getPaperCard().getName();
+    }
+
+    /**
+     * Owner, Dec 28 ("nothing to signify which is the copy"): how a card is a copy, or null when it is the real thing.
+     * "clone" is a card that became a copy (Clone, Sakashima, Vesuva, Thespian's Stage), "token" a token that is a copy
+     * of a card (Cackling Counterpart, Helm of the Host), "spell" a copy of a spell (Twincast). Asked of Forge's own
+     * record of copying, so it holds for every card that copies, not a list of names.
+     */
+    static String copyKind(Card c) {
+        if (c.isFaceDown()) return null;
+        if (c.isToken()) return c.getCopiedPermanent() != null || c.isCloned() ? "token" : null;
+        if (c.isCopiedSpell() || c.getCopiedPermanent() != null) return "spell";
+        return c.isCloned() ? "clone" : null;
     }
 
     private static JSONObject manaPool(Player p) throws Exception {
@@ -3155,6 +3340,13 @@ public final class ArcanaForgeHost {
         boolean any = false;
         for (Object o : choices) { if (!(o instanceof Player)) return false; any = true; }
         return any;
+    }
+
+    /** Owner, Dec 28 (display audit): Forge's battlefield list leaves phased-out permanents out, so they vanished from the table. */
+    private static Collection<Card> withPhasedOut(Player p, Collection<Card> in) {
+        List<Card> all = null;
+        for (Card c : p.getCardsIn(ZoneType.Battlefield, false)) if (c.isPhasedOut()) { if (all == null) all = new ArrayList<>(in); all.add(c); }
+        return all == null ? in : all;
     }
 
     /** Forge's rule-keeping objects (commander effect and the like): not cards a player has; emblems are kept. */
@@ -3271,6 +3463,16 @@ public final class ArcanaForgeHost {
         }
         if (c.getDamage() > 0) card.put("damage", c.getDamage());
         card.put("isToken", c.isToken()).put("isCommander", c.isCommander());
+        if (c.isPhasedOut()) // shown, but not as a creature or land: nothing may count it as a blocker or as mana
+            card.put("typeLine", "Phased out").put("cardTypes", new JSONArray()).put("power", JSONObject.NULL).put("toughness", JSONObject.NULL);
+        if (faceUpFor(c)) try {
+            Facts f = facts(c, youPlayer());
+            if (!f.lines.isEmpty()) card.put("chimeraFacts", new JSONArray(f.lines));
+            if (!f.tags.isEmpty()) card.put("chimeraTags", new JSONArray(f.tags));
+        } catch (RuntimeException ignored) { } // a card mid-change: its facts come with the next table
+        String copy = copyKind(c);
+        if (copy != null) card.put("chimeraCopy", copy);
+        if (!c.isFaceDown() && !ownName(c).equals(c.getName())) card.put("chimeraOwnName", ownName(c));
         if (c.isFaceDown()) { // hidden unless Forge lets this player see its face: no name, text or cost
             card.put("isFaceDown", true);
             if (!faceUpFor(c)) card.put("name", "Face-down card").put("oracleText", "").put("manaCost", "")
@@ -3310,6 +3512,16 @@ public final class ArcanaForgeHost {
         if (game.getMonarch() == p) designations.put("Monarch");
         if (game.getHasInitiative() == p) designations.put("Initiative");
         if (p.hasBlessing()) designations.put("City's blessing");
+        // Owner, Dec 28 (display audit): public things about a player that nothing on the table said
+        try {
+            if (p.getControllingPlayer() != null && p.getControllingPlayer() != p) designations.put("Controlled by " + p.getControllingPlayer().getName());
+            if (p.isUnlimitedHandSize()) designations.put("No maximum hand size");
+            else if (p.getMaxHandSize() != 7) designations.put("Maximum hand size " + Math.max(0, p.getMaxHandSize()));
+            for (forge.game.keyword.KeywordInterface k : p.getKeywords()) if (k != null && k.getKeyword() != forge.game.keyword.Keyword.UNDEFINED && k.getTitle() != null && !k.getTitle().trim().isEmpty()) designations.put(k.getTitle());
+            for (Card a : p.getAttachedCards()) if (!a.isFaceDown()) designations.put("Enchanted by " + a.getName());
+            if (p.getExtraTurnCount() > 0) designations.put(p.getExtraTurnCount() == 1 ? "Extra turn to come" : p.getExtraTurnCount() + " extra turns to come");
+            if (p.getPreventNextDamageTotalShields() > 0) designations.put("Prevents the next " + p.getPreventNextDamageTotalShields() + " damage");
+        } catch (RuntimeException ignored) { }
         return new JSONObject().put("counters", counters).put("designations", designations)
                 .put("ringTempted", p.getNumRingTemptedYou()).put("speed", p.getSpeed());
     }
@@ -3359,6 +3571,18 @@ public final class ArcanaForgeHost {
             SpellAbility cast = si.getSpellAbility();
             if (si.isSpell() && cast != null && cast.getAlternativeCost() != null)
                 item.put("castProvenanceLabel", altCostLabel(cast.getAlternativeCost()));
+            if (cast != null && (cast.isCopied() || si.isSpell() && src != null && src.isCopiedSpell())) // Twincast, Strionic Resonator
+                item.put("castProvenanceLabel", item.optString("castProvenanceLabel", "").isEmpty() ? "copy" : item.optString("castProvenanceLabel") + ", copy");
+        } catch (RuntimeException ignored) { }
+        // Owner, Dec 28 (display audit): a modal spell shows the modes chosen, and X its value, not just the printed text
+        try {
+            SpellAbility cast = si.getSpellAbility();
+            if (si.isSpell() && cast != null) {
+                if (cast.getChosenList() != null && !cast.getChosenList().isEmpty()) item.put("stackText", plain(si.getStackDescription()));
+                Integer x = cast.getXManaCostPaid();
+                if (x != null && cast.getPayCosts() != null && cast.getPayCosts().getCostMana() != null && cast.getPayCosts().getCostMana().getAmountOfX() > 0)
+                    item.put("castProvenanceLabel", item.optString("castProvenanceLabel", "").isEmpty() ? "X = " + x : item.optString("castProvenanceLabel") + ", X = " + x);
+            }
         } catch (RuntimeException ignored) { }
         JSONArray targets = new JSONArray();
         List<Player> tPlayers = new ArrayList<>(); List<Card> tCards = new ArrayList<>(); List<SpellAbility> tSpells = new ArrayList<>();
@@ -3869,10 +4093,14 @@ public final class ArcanaForgeHost {
             inMulligan = false;
             sink.accept(new JSONObject().put("type", "mulliganComplete").put("finalHandSize", you.getPlayer().getCardsIn(ZoneType.Hand).size()));
         }
-        sink.accept(fill(new JSONObject().put("type", "stateUpdate").put("state", state(game, you.getPlayer()))
+        JSONObject shown = fill(new JSONObject().put("type", "stateUpdate").put("state", state(game, you.getPlayer()))
                 .put("legalActions", new JSONArray()).put("pendingDecision", d.json()).put("stateVersion", ++version)
-                .put("interactive", true).put("interactionEpoch", "forge-" + version).put("priorityMode", "auto"), "top"));
+                .put("interactive", true).put("interactionEpoch", "forge-" + version).put("priorityMode", "auto"), "top");
+        // Dec 28: two threads can both be showing the question; the slower one must not bring it back after its answer
+        synchronized (sendLock) { if (pending == d && !d.id().equals(answeredId)) sink.accept(shown); }
     }
+    /** The last question answered; its Decision stays pending until Forge's thread has taken the answer. */
+    private String answeredId;
 
     private void answer(JSONObject response) {
         Decision d = pending;
@@ -3882,6 +4110,7 @@ public final class ArcanaForgeHost {
             try { if (pending != null) emitDecision(); else scheduleSelf(); } catch (Exception ignored) { scheduleSelf(); }
             return;
         }
+        synchronized (sendLock) { answeredId = d.id(); }
         if (d.onAnswer() == null) { answers.offer(response); return; }
         pending = null;
         try { d.onAnswer().accept(response); } catch (Exception e) { error("Forge host problem: " + describe(e)); }

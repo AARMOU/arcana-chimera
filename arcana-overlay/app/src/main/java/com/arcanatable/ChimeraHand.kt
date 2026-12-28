@@ -123,9 +123,14 @@ internal object ChimeraCommanders {
 
     fun forSeat(seat: String?): List<Entry> = seat?.let { bySeat[it] }.orEmpty()
 
-    /** Owner, Dec 27: both names of a two-commander player while both are on view, else [single]. */
+    private val ownNames = ConcurrentHashMap<String, List<String>>()
+
+    /** The commanders' own names from the engine, in deck order. */
+    fun recordNames(seat: String, names: List<String>) { ownNames[seat] = names }
+
+    /** Owner, Dec 27 and 28: the player's commanders by their own names (both of two), whatever they copy; else [single]. */
     fun names(seat: String?, single: String?): String? =
-        forSeat(seat).takeIf { it.size > 1 }?.joinToString(" + ") { it.card.name } ?: single
+        seat?.let { ownNames[it] }?.takeIf { it.isNotEmpty() }?.joinToString(" + ") ?: single
 
     /** The commanders to show as chips: both of a two-commander player, else [single]. */
     fun chips(seat: String?, single: GameCard?): List<GameCard> =
@@ -143,7 +148,8 @@ internal object ChimeraCommanders {
     /** "Cast commander" for a two-commander player: the one that can be cast now, else one still in the command zone. */
     fun toCast(seat: String?, playable: Set<Int>, single: GameCard?): GameCard? =
         inCommandZone(seat).let { zone -> zone.firstOrNull { it.id in playable } ?: zone.firstOrNull() } ?: single
-    fun clear() = bySeat.clear()
+
+    fun clear() { bySeat.clear(); ownNames.clear() }
 }
 
 /** The Commander button's label (owner, Nov 9: just "COMMANDER"; the glow says when it can be cast). */
@@ -173,7 +179,7 @@ internal fun ChimeraCommanderWindow(entries: List<ChimeraCommanders.Entry>, cast
                         Column(Modifier.widthIn(min = 150.dp, max = 230.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             CardFace(e.card, Modifier.widthIn(min = 150.dp, max = 230.dp).fillMaxWidth(), onClick = { onPreview(e.card) },
                                 onLongClick = { onPreview(e.card) }, showCounters = false, glow = can, cornerRadius = 10f)
-                            Text(e.card.name, color = SoftWhite, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center,
+                            Text(e.card.ownCardName, color = SoftWhite, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(top = 8.dp))
                             Text(listOfNotNull(e.zone, if (e.tax > 0) "tax +${e.tax}" else null).joinToString(" · "), color = Muted, fontSize = 12.sp)
                             Button(onClick = { onCast(e.card) }, enabled = can,

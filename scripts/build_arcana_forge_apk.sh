@@ -55,6 +55,7 @@ python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: F
 python3 "$(dirname "$0")/patch_forge_upstream_ai_speed.py" "$FORGE"   # Dec 19: Forge upgrade, upstream AI work on big boards (same decisions)
 python3 "$(dirname "$0")/patch_forge_sliver_board.py" "$FORGE"   # Dec 26: replicate/kicker within your mana; Sliver boards (same game, faster)
 python3 "$(dirname "$0")/patch_forge_lazy_blocks.py" "$FORGE"   # optional combat scans and grouped life undo
+python3 "$(dirname "$0")/patch_forge_replacement_speed.py" "$FORGE"   # Dec 28: cheaper replacement-effect checks (same game, faster)
 python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
 python3 "$(dirname "$0")/check_min_api.py" --forge-diff "$FORGE" "$FORGE_SHA"   # owner, Dec 15: Chimera's Forge code must run on minSdk 26 too
 
@@ -219,6 +220,7 @@ python3 "$ROOT/scripts/patch_player_status.py" "$APP" # owner, Dec 21: player co
 python3 "$ROOT/scripts/patch_block_guard.py" "$APP" # Dec 26: the block screen opens for every attack (two frozen games)
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPartners.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_two_commanders.py" "$APP" # owner, Dec 27: Partner, Background and Doctor's companion decks play with both commanders
+python3 "$ROOT/scripts/patch_copies.py" "$APP" # owner, Dec 28: a COPY tag on every copy, and commanders by their own name
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

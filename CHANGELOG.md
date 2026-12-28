@@ -7,7 +7,15 @@ What players will notice in each Arcana Table build. The source for each build i
 ### New
 - Decks with two commanders can be imported and played: Partner, Partner with, Friends forever and the other Partner groups, Backgrounds, and Doctor's companions. This works offline, over Wi-Fi, online and for AI players.
 
+- Copies carry a purple COPY tag on the table, in combat and in card choices. A card that became a copy also shows which card it really is.
+- Cards show their current state and choices: goaded, detained, exerted, suspected, saddled, a chosen color, type, number, player or card name, Class level and more. The enlarged card lists all of it, including what the card exiled.
+- Players show public effects such as hexproof, no maximum hand size, extra turns, and Auras and Curses on them.
+- Modal spells on the stack show the chosen modes, and X spells show X.
+
 ### Fixed
+- Commanders always show their own name, even while copying another creature.
+- Phased-out permanents stay visible, marked PHASED OUT. They used to disappear from the table.
+- Commander damage on a player's card is listed per commander. It used to be one total, which could look lethal when it wasn't.
 - Preconstructed decks with two commanders start with both in the command zone. The second one used to be shuffled into the library.
 - The deck builder accepts a Background as the second commander.
 

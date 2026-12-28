@@ -32,6 +32,7 @@ python3 "$(dirname "$0")/patch_forge_min_api_upstream.py" "$FORGE"   # Dec 19: F
 python3 "$(dirname "$0")/patch_forge_upstream_ai_speed.py" "$FORGE"   # Dec 19: Forge upgrade, upstream AI work on big boards (same decisions)
 python3 "$(dirname "$0")/patch_forge_sliver_board.py" "$FORGE"   # Dec 26: replicate/kicker within your mana; Sliver boards (same game, faster)
 python3 "$(dirname "$0")/patch_forge_lazy_blocks.py" "$FORGE"   # optional combat scans and grouped life undo
+python3 "$(dirname "$0")/patch_forge_replacement_speed.py" "$FORGE"   # Dec 28: cheaper replacement-effect checks (same game, faster)
 python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
@@ -59,6 +60,10 @@ timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
 # Owner, Dec 27: two commanders per seat (Partner, Partner with, Background, Doctor's companion), you, a friend and two AIs
 timeout 600s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.PartnerProof "$FORGE/forge-gui/"
+# Owner, Dec 28: every copy is tagged as one and commanders keep their own name; what is true of a card or player beyond its text is shown
+for P in CopyProof FactsProof; do
+  timeout 500s java -Xmx1500m -Djava.awt.headless=true -cp "$OUT/classes:$CP" "org.arcanachimera.forgehost.$P" "$FORGE/forge-gui/"
+done
 # Owner, Nov 21: what Forge keeps in memory, under the phone's 512 MB limit (report only; never fails the proof)
 timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.ForgeMemoryProbe "$FORGE/forge-gui/" || echo "MEMORY PROBE · did not finish (exit $?)"
