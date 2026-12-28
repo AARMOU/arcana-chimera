@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-visibility", "Z-krrik-extort", "Z-replicate-one", "Z-replicate-two", "Z-replicate-none", "Z-offspring-short", "Z-offspring-paid", "Z-kicker-short", "Z-kicker-paid", "Z-tutor-text")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-visibility", "Z-krrik-extort", "Z-replicate-one", "Z-replicate-two", "Z-replicate-none", "Z-offspring-short", "Z-offspring-paid", "Z-kicker-short", "Z-kicker-paid", "Z-tutor-text", "Z-transmuter-card", "Z-transmuter-token", "Z-transmuter-token-hand")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -57,7 +57,7 @@ public final class PromptScenarios {
                     : name.equals("Z-offspring-paid") ? extraCost("Agate Instigator", "", "Mountain", 4, 2, -1)
                     : name.equals("Z-kicker-short") ? extraCost("Goblin Bushwhacker", "", "Mountain", 1, 1)
                     : name.equals("Z-kicker-paid") ? extraCost("Goblin Bushwhacker", "", "Mountain", 2, 1, -2)
-                    : name.equals("Z-tutor-text") ? tutorText() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.startsWith("Z-transmuter") ? transmuter(!name.equals("Z-transmuter-card"), name.endsWith("hand")) : name.equals("Z-tutor-text") ? tutorText() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1581,6 +1581,70 @@ public final class PromptScenarios {
                 return n[0] == onTable ? "PASS: " + n[0] + " " + spell + "; asked " + asked : "FAIL: " + n[0] + " " + spell + ", expected " + onTable + "; asked " + asked;
             }
             return "FAIL: timed out; asked " + asked;
+        } finally { s.close(); }
+    }
+
+    /**
+     * Owner, Dec 28 (Master Transmuter: "the artifact disappeared and didn't allow me to play an artifact"): Ultron copies
+     * Arcane Signet, then Master Transmuter returns the card or the token copy. A returned card must be offered from hand;
+     * a returned token is gone by the rules, and the table must say so.
+     */
+    private static String transmuter(boolean returnToken, boolean otherInHand) throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true",
+                "humanlife=40", "ailife=40", "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Ultron, Artificial Malevolence;Master Transmuter;" + String.join(";", java.util.Collections.nCopies(8, "Island")),
+                "humanhand=Arcane Signet" + (otherInHand ? ";Darksteel Relic" : ""), "aibattlefield=", "aihand="), "Master Transmuter");
+        try {
+            boolean cast = false, activated = false, returned = false, offered = false; int after = 0;
+            List<String> asked = new ArrayList<>();
+            while (true) {
+                JSONObject m = s.next(60);
+                if (!interactive(m) || !hasCard(m, "Master Transmuter")) continue;
+                JSONObject state = m.getJSONObject("state"), cards = state.getJSONObject("cards"), d = m.optJSONObject("pendingDecision");
+                if (d != null && !s.fresh(d)) continue;
+                if (d != null) {
+                    asked.add(d.optString("prompt"));
+                    if (d.optString("type").equals("YesNoDecision")) { s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", true)); continue; }
+                    if (!d.optString("type").equals("SelectCardsDecision")) return "FAIL: unexpected " + d;
+                    if (Boolean.getBoolean("ps.trace")) System.out.println("  PICK " + d);
+                    JSONArray opts = d.getJSONArray("options"); String pick = null;
+                    if (!returned) {
+                        for (int i = 0; i < opts.length(); i++) {
+                            JSONObject c = cards.optJSONObject(opts.getString(i));
+                            if (c != null && c.optString("name").equals("Arcane Signet") && c.optBoolean("isToken") == returnToken) pick = opts.getString(i);
+                        }
+                        returned = true;
+                    } else { offered = true; pick = opts.getString(0); }
+                    if (pick == null) return "FAIL: the wanted Signet wasn't offered: " + d;
+                    s.answer(d, new JSONObject().put("type", "CardsSelectedResponse").put("selectedCards", new JSONArray().put(pick)));
+                    continue;
+                }
+                List<String> signets = battlefield(state, ArcanaForgeHost.HUMAN_ID, "Arcane Signet");
+                if (!cast) { JSONObject a = castAction(m, "Arcane Signet"); if (a == null) return "FAIL: Signet not castable"; cast = true; s.send(a); continue; }
+                if (!activated && signets.size() == 2) {
+                    JSONArray legal = m.getJSONArray("legalActions"); JSONObject use = null;
+                    for (int i = 0; i < legal.length(); i++) {
+                        JSONObject a = legal.getJSONObject(i), c = cards.optJSONObject(a.getJSONObject("action").optString("sourceId"));
+                        if (c != null && c.optString("name").equals("Master Transmuter") && a.optBoolean("isAffordable")) use = a.getJSONObject("action");
+                    }
+                    if (use == null) return "FAIL: Master Transmuter not usable";
+                    activated = true; s.send(use); continue;
+                }
+                if (returned && ++after >= 2) {
+                    boolean want = !returnToken || otherInHand;
+                    boolean told = s.notices.stream().anyMatch(n -> n.contains("Arcane Signet was a token"));
+                    boolean empty = s.notices.stream().anyMatch(n -> n.startsWith("Master Transmuter: you have no card in hand"));
+                    if (empty == want) return "FAIL: no-card note=" + empty + "; notices " + s.notices;
+                    if (!asked.get(1).contains("A token won't reach your hand")) return "FAIL: the pick doesn't warn about tokens: " + asked;
+                    String seen = "asked " + asked + "; Signets " + signets.size() + "; Relic " + battlefield(state, ArcanaForgeHost.HUMAN_ID, "Darksteel Relic").size() + "; notices " + s.notices;
+                    if (offered != want) return "FAIL: hand choice offered=" + offered + ", expected " + want + "; " + seen;
+                    if (signets.size() != (returnToken ? 1 : 3)) return "FAIL: wrong Signets left; " + seen;
+                    if (told != returnToken) return "FAIL: told about the token=" + told + "; " + seen;
+                    return "PASS: " + seen;
+                }
+                s.send(new JSONObject().put("type", "PassPriority").put("playerId", ArcanaForgeHost.HUMAN_ID));
+                if (state.optInt("turnNumber") > 2) return "FAIL: turn passed; asked " + asked + " notices " + s.notices;
+            }
         } finally { s.close(); }
     }
 

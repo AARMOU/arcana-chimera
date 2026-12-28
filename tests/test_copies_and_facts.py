@@ -43,3 +43,9 @@ def test_proofs_and_engine_speed_are_in_the_build():
 def test_an_answered_question_is_never_shown_again():
     assert "if (pending == d && !d.id().equals(answeredId)) sink.accept(shown);" in HOST
     assert "answeredId = d.id();" in HOST
+
+
+def test_a_returned_token_and_an_empty_hand_are_explained():
+    assert "A token won't reach your hand" in HOST
+    assert "was a token, so it left the game" in HOST
+    assert "you have no card in hand that it can put onto the battlefield" in HOST

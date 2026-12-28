@@ -1705,6 +1705,38 @@ public final class ArcanaForgeHost {
             return new JSONObject().put("type", type).put("fid", by == null ? -1 : by.getId()).put("who", name(by));
         }
 
+        /** A note on the table of the person this happened to (nobody, for an AI). */
+        private void tell(forge.game.player.PlayerView to, String text) {
+            if (to == null) return;
+            for (ArcanaForgeHost v : views) {
+                PlayerControllerHuman person = v.humanController();
+                if (person != null && person.getPlayer() != null && person.getPlayer().getId() == to.getId()) v.note(text);
+            }
+        }
+
+        /**
+         * Owner, Dec 28 (Master Transmuter returned a token copy, then nothing happened): a spell or activated ability
+         * that puts a card from your hand onto the battlefield asks nothing when no card in hand fits. Say so.
+         */
+        @com.google.common.eventbus.Subscribe
+        public void resolved(forge.game.event.GameEventSpellResolved ev) {
+            try {
+                SpellAbility sa = game.getStack().peekAbility();
+                if (ev.hasFizzled() || ev.spell() == null || sa == null || sa.getId() != ev.spell().getId() || sa.isTrigger()) return;
+                Player by = sa.getActivatingPlayer();
+                for (SpellAbility part = sa; part != null && by != null; part = part.getSubAbility()) {
+                    if (part.getApi() != forge.game.ability.ApiType.ChangeZone || !"Hand".equals(part.getParam("Origin")) || !"Battlefield".equals(part.getParam("Destination"))
+                            || !part.hasParam("ChangeType") || part.hasParam("Defined") || part.hasParam("DefinedPlayer") || part.hasParam("Chooser")
+                            || !part.metConditions()) continue;
+                    boolean asked = false;
+                    for (ArcanaForgeHost v : views) asked |= v.askedDuring == sa.getId();
+                    if (asked || !forge.game.card.CardLists.getValidCards(by.getCardsIn(ZoneType.Hand), part.getParam("ChangeType"), by, sa.getHostCard(), part).isEmpty()) return;
+                    tell(by.getView(), sa.getHostCard().getName() + ": you have no card in hand that it can put onto the battlefield.");
+                    return;
+                }
+            } catch (Exception ignored) { }
+        }
+
         /** A spell cast, or an ability put on the stack (mana abilities never get here: they don't use the stack). */
         @com.google.common.eventbus.Subscribe
         public void cast(forge.game.event.GameEventSpellAbilityCast ev) {
@@ -1758,6 +1790,11 @@ public final class ArcanaForgeHost {
         public void zone(forge.game.event.GameEventCardChangeZone ev) {
             try {
                 if (ev.card() == null || ev.from() == null || ev.to() == null) return;
+                if (ev.card().isToken() && ev.from().zoneType() == ZoneType.Battlefield && (ev.to().zoneType() == ZoneType.Hand || ev.to().zoneType() == ZoneType.Library)) {
+                    String where = ev.to().zoneType() == ZoneType.Hand ? "hand" : "library";
+                    tell(ev.card().getOwner(), ev.card().getName() + " was a token, so it left the game instead of going to your " + where + ".");
+                    return;
+                }
                 if (ev.from().zoneType() != ZoneType.Battlefield || ev.to().zoneType() != ZoneType.Graveyard) return;
                 forge.game.card.CardView.CardStateView st = ev.card().getCurrentState();
                 if (st == null || !st.isCreature()) return;
@@ -3932,6 +3969,7 @@ public final class ArcanaForgeHost {
     }
 
     private JSONObject decisionBase(String type, String prompt, SpellAbility forPart) throws Exception {
+        if (resolvingSource() != null) askedDuring = match.getGame().getStack().peekAbility().getId();
         String id = "forge-d" + decisionSeq.incrementAndGet();
         JSONObject context = new JSONObject().put("phase", "RESOLUTION");
         int[] at = forPart == null ? null : partIndex(forPart);
@@ -4163,6 +4201,7 @@ public final class ArcanaForgeHost {
     }
 
     /** The card whose spell or ability is resolving right now, or null. */
+    private volatile int askedDuring = -1; // the resolving ability that last asked this person to choose (see PlayLedger.resolved)
     private Card resolvingSource() {
         try {
             Game game = match == null ? null : match.getGame();
@@ -4642,6 +4681,9 @@ public final class ArcanaForgeHost {
             if (choices instanceof Iterable<?> it) for (Object o : it) { String id = idOf(o); if (id != null) { objects.put(id, o); options.put(id); info.put(id, cardInfo(o)); } }
             String prompt = field(input, "message") instanceof String m ? m : "Choose";
             if (prompt.contains("%d")) prompt = prompt.replace("%d", String.valueOf(min == max ? min : max)); // Forge formats it on display
+            // owner, Dec 28: Ultron's token copy looks like the card it copies, but returning it loses it
+            if (prompt.startsWith("Return ") && prompt.toLowerCase(java.util.Locale.ROOT).contains(" to hand")
+                    && objects.values().stream().anyMatch(o -> o instanceof Card c && c.isToken())) prompt += " \u00b7 A token won't reach your hand: it leaves the game.";
             JSONObject d = decisionBase("SelectCardsDecision", prompt).put("options", options)
                     .put("minSelections", Math.min(min, options.length())).put("maxSelections", Math.min(max, options.length())).put("cardInfo", info);
             boolean cancellable = Boolean.TRUE.equals(field(input, "allowCancel"));
