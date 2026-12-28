@@ -17,6 +17,8 @@ data class LocalSeat(
     val deck: List<String>,
     val commander: String?,
     val difficulty: AiDifficulty = AiDifficulty.DEFAULT, // Arcana's own AI setting; Forge uses its AI profile
+    /** Owner, Dec 27: the other commander of a two-commander deck; [deck] then holds the 98 without either. */
+    val secondCommander: String? = null,
 )
 
 @Suppress("UNUSED_PARAMETER")
@@ -36,7 +38,7 @@ class LocalArgentumHost(
     // runs in this process exactly as it used to (ForgeEngineCore either way).
     private val guests = java.util.concurrent.ConcurrentHashMap<String, (JSONObject) -> Unit>()
     // Owner, Nov 23: table chat in multiplayer games. Forge never sees it; this host passes it between the players.
-    private val humanName = ArcanaForgeHost.seatDisplayName(human.name, human.commander, true)
+    private val humanName = ArcanaForgeHost.seatDisplayName(human.name, human.commander, human.secondCommander, true)
     private val guestNames = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val chatOut = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var quiet = false
@@ -56,7 +58,7 @@ class LocalArgentumHost(
     val isWifi: Boolean get() = guests.isNotEmpty()
 
     init {
-        val seats = (listOf(human, opponent) + extraOpponents.take(2)).map { ArcanaForgeHost.Seat(it.name, it.deck, it.commander) }
+        val seats = (listOf(human, opponent) + extraOpponents.take(2)).map { ArcanaForgeHost.Seat(it.name, it.deck, it.commander, it.secondCommander) }
         // Arcana's AI difficulty → how hard Forge's AI searches. Easy: Forge's plain heuristics; Normal: Forge's
         // phone setting; Hard/Brutal: Forge's desktop search (Forge still falls back if the phone's heap is small).
         val strength = when ((listOf(opponent) + extraOpponents).maxOf { it.difficulty }) {
@@ -143,8 +145,8 @@ class LocalArgentumHost(
      */
     fun setGuest(seatId: EntityId, seat: LocalSeat, guest: (JSONObject) -> Unit) {
         guests[seatId.value] = guest
-        guestNames[seatId.value] = ArcanaForgeHost.seatDisplayName(seat.name, seat.commander, true)
-        val forgeSeat = ArcanaForgeHost.Seat(seat.name, seat.deck, seat.commander)
+        guestNames[seatId.value] = ArcanaForgeHost.seatDisplayName(seat.name, seat.commander, seat.secondCommander, true)
+        val forgeSeat = ArcanaForgeHost.Seat(seat.name, seat.deck, seat.commander, seat.secondCommander)
         local?.addGuest(seatId.value, forgeSeat)
         remote?.addGuest(seatId.value, forgeSeat)
     }

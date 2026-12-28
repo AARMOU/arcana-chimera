@@ -55,11 +55,13 @@ internal class ForgeEngineCore(
     companion object {
         fun seatJson(seat: ArcanaForgeHost.Seat): JSONObject = JSONObject().put("name", seat.name())
             .put("deck", JSONArray(seat.deck())).put("commander", seat.commander() ?: JSONObject.NULL)
+            .put("secondCommander", seat.secondCommander() ?: JSONObject.NULL)
 
         fun seatFrom(o: JSONObject): ArcanaForgeHost.Seat {
             val deck = o.optJSONArray("deck") ?: JSONArray()
             return ArcanaForgeHost.Seat(o.optString("name"), List(deck.length()) { deck.optString(it) },
-                o.optString("commander").takeIf { !o.isNull("commander") && it.isNotBlank() })
+                o.optString("commander").takeIf { !o.isNull("commander") && it.isNotBlank() },
+                o.optString("secondCommander").takeIf { !o.isNull("secondCommander") && it.isNotBlank() })
         }
     }
 }

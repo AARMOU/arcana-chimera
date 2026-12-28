@@ -365,8 +365,10 @@ public final class ArcanaForgeHost {
     /** Set true on Android before {@link #initForge}. */
     public static volatile boolean lazyCards;
 
-    /** One seat: a name, its deck as card names, and an optional commander. */
-    public record Seat(String name, List<String> deck, String commander) { }
+    /** One seat: a name, its deck as card names (without its commanders), and an optional commander or two (owner, Dec 27). */
+    public record Seat(String name, List<String> deck, String commander, String secondCommander) {
+        public Seat(String name, List<String> deck, String commander) { this(name, deck, commander, null); }
+    }
 
     /** The part of a commander's name before the comma: "Ghalta, Primal Hunger" → "Ghalta". */
     public static String shortCommander(String commander) {
@@ -388,6 +390,12 @@ public final class ArcanaForgeHost {
         if (c.isEmpty()) return n.isEmpty() ? (person ? "Player" : "AI") : n;
         if (!GENERIC_NAME.matcher(n).matches()) return n;
         return person ? c : "AI · " + c;
+    }
+
+    /** Owner, Dec 27: a two-commander player without a name of their own shows both: "AI · Tymna the Weaver & Thrasios". */
+    public static String seatDisplayName(String name, String commander, String second, boolean person) {
+        String b = shortCommander(second);
+        return seatDisplayName(name, b.isEmpty() ? commander : shortCommander(commander) + " & " + b, person);
     }
 
     /** Two players with the same name get "2", "3"... so attacks and targets still say who is who. */
@@ -413,7 +421,7 @@ public final class ArcanaForgeHost {
         for (int i = 0; i < seats.size(); i++) {
             Seat s = seats.get(i);
             boolean blank = s.name() == null || s.name().trim().isEmpty();
-            named.add(blank ? new Seat("Player " + (i + 1), s.deck(), s.commander()) : s);
+            named.add(blank ? new Seat("Player " + (i + 1), s.deck(), s.commander(), s.secondCommander()) : s);
         }
         return named;
     }
@@ -464,7 +472,8 @@ public final class ArcanaForgeHost {
                 boolean person = i == 0;
                 for (ArcanaForgeHost v : views) if (v.me.equals(seatId(i))) person = true;
                 // a random Standard deck is shown by its name the way a commander is: "AI · Sultai Reanimator"
-                shown.add(seatDisplayName(x.name(), generated.containsKey(i) ? generated.get(i).name() : x.commander(), person));
+                shown.add(seatDisplayName(x.name(), generated.containsKey(i) ? generated.get(i).name() : x.commander(),
+                        generated.containsKey(i) ? null : x.secondCommander(), person));
             }
             dedupeNames(shown);
             List<RegisteredPlayer> players = new ArrayList<>();
@@ -479,6 +488,8 @@ public final class ArcanaForgeHost {
                 for (String c : seat.deck()) counts.merge(c, 1, Integer::sum);
                 Deck d = generated.containsKey(i) ? generated.get(i).deck() : deck(seat.name(), counts);
                 if (commander) d.getOrCreate(forge.deck.DeckSection.Commander).add(card(seat.commander()), 1);
+                if (commander && seat.secondCommander() != null && !seat.secondCommander().isEmpty()) // Partner, Background, ... (owner, Dec 27)
+                    d.getOrCreate(forge.deck.DeckSection.Commander).add(card(seat.secondCommander()), 1);
                 RegisteredPlayer rp = commander ? RegisteredPlayer.forCommander(d) : new RegisteredPlayer(d);
                 // Owner, Nov 13: the host's own player was Forge's default "Human" (or blank) in prompts and the winner line.
                 // It is named after its commander now, e.g. "Pay {2}{G}{G} for Summoner's Pact? Pantlaza, Sun-Favored loses the game."
@@ -2680,6 +2691,7 @@ public final class ArcanaForgeHost {
                 for (Map.Entry<forge.item.PaperCard, Integer> e : d.getMain()) cards.put(new JSONObject().put("name", e.getKey().getName()).put("count", e.getValue()));
                 String commander = d.getCommanders().isEmpty() ? null : d.getCommanders().get(0).getName();
                 decks.put(new JSONObject().put("player", p.getName()).put("commander", commander == null ? JSONObject.NULL : commander)
+                        .put("secondCommander", d.getCommanders().size() > 1 ? d.getCommanders().get(1).getName() : JSONObject.NULL)
                         .put("lost", p.hasLost()).put("cards", cards));
             }
             out.put("decks", decks);
@@ -2850,7 +2862,7 @@ public final class ArcanaForgeHost {
                     .put("graveyardSize", p.getCardsIn(ZoneType.Graveyard).size()).put("exileSize", p.getCardsIn(ZoneType.Exile).size())
                     .put("landsPlayedThisTurn", p.getLandsPlayedThisTurn()).put("hasLost", p.hasLost()).put("poisonCounters", p.getPoisonCounters())
                     .put("maxHandSize", p.getMaxHandSize()).put("commanderDamage", commanderDamage(p)).put("activeEffects", new JSONArray())
-                    .put("manaPool", manaPool(p)).put("commanderTax", commanderTax(p))
+                    .put("manaPool", manaPool(p)).put("commanderTax", commanderTax(p)).put("chimeraCommanders", commanderIds(p))
                     .put("chimeraStatus", playerStatus(game, p))));
         }
         JSONArray stack = new JSONArray();
@@ -3068,6 +3080,13 @@ public final class ArcanaForgeHost {
     private JSONObject commanderTax(Player p) throws Exception {
         JSONObject out = new JSONObject();
         for (Card c : p.getCommanders()) if (c != null) out.put(String.valueOf(cardId(c)), 2 * p.getCommanderCast(c));
+        return out;
+    }
+
+    /** Owner, Dec 27: the player's commanders in deck order, so the table keeps showing the same one first. */
+    private JSONArray commanderIds(Player p) {
+        JSONArray out = new JSONArray();
+        for (Card c : p.getCommanders()) if (c != null) out.put(String.valueOf(cardId(c)));
         return out;
     }
 

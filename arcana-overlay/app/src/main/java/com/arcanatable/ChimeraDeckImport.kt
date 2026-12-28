@@ -15,7 +15,7 @@ import java.net.URL
 import java.util.Locale
 
 object ChimeraDeckImport {
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
 
     fun isUrl(text: String): Boolean {
         val t = text.trim()

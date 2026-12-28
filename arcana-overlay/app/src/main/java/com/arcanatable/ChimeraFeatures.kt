@@ -156,8 +156,8 @@ internal object ChimeraHistory {
             ChimeraReveal.data = null
             val me = snap.players.getOrNull(snap.viewingPlayer)
             you = me?.name.orEmpty()
-            deck = me?.commanderName ?: t.activeDeckId?.substringAfter(':').orEmpty()
-            opponents = JSONArray().apply { snap.players.filter { it.id != me?.id }.forEach { put(JSONObject().put("name", it.name).put("commander", it.commanderName ?: JSONObject.NULL)) } }
+            deck = ChimeraCommanders.names(me?.id, me?.commanderName) ?: t.activeDeckId?.substringAfter(':').orEmpty()
+            opponents = JSONArray().apply { snap.players.filter { it.id != me?.id }.forEach { put(JSONObject().put("name", it.name).put("commander", ChimeraCommanders.names(it.id, it.commanderName) ?: JSONObject.NULL)) } }
         }
         lastTurn = snap.turnNumber
         if (saved) return
@@ -257,8 +257,8 @@ internal object ChimeraDeckMath {
             (c.typeLine.contains("Artifact") || c.typeLine.contains("Creature"))
     }
 
-    fun compute(names: List<String>, commander: String?, catalog: SupportedCardCatalog?, games: Int = 1000): ChimeraDeckStats {
-        val library = names.toMutableList().apply { commander?.let { cmd -> indexOfFirst { it.equals(cmd, true) }.takeIf { it >= 0 }?.let { removeAt(it) } } }
+    fun compute(names: List<String>, commander: String?, catalog: SupportedCardCatalog?, games: Int = 1000, second: String? = null): ChimeraDeckStats {
+        val library = ChimeraPartners.without(names, second).toMutableList().apply { commander?.let { cmd -> indexOfFirst { it.equals(cmd, true) }.takeIf { it >= 0 }?.let { removeAt(it) } } }
         val known = library.map { it to catalog?.find(it) }
         val unknown = known.filter { it.second == null }.map { it.first }.distinct()
         val cards = known.mapNotNull { it.second }
@@ -303,7 +303,7 @@ internal object ChimeraDeckMath {
             if (cast != null) { castTurnSum += cast; castCount++; if (commanderValue != null && cast <= commanderValue) onCurve++ }
         }
         return ChimeraDeckStats(
-            commander = commander, total = names.size, lands = lands.size, types = types, curve = curve,
+            commander = ChimeraPartners.full(commander, second), total = names.size, lands = lands.size, types = types, curve = curve,
             averageValue = spells.map { manaValue(it.manaCost) }.average().takeIf { !it.isNaN() } ?: 0.0,
             pips = pipCount, sources = sourceCount, rocks = spells.count { isRamp(it) },
             landsByTurn = landTotals.map { it / games },
@@ -462,7 +462,8 @@ private fun TableController.RevealWindow() {
     var pop by remember { mutableStateOf<String?>(null) }
     ChimeraWindow("Their decks", { ChimeraFeatures.revealOpen = false }, "chimera-reveal") {
         ChimeraReveal.decks().forEach { d ->
-            val commander = d.optString("commander").takeIf { it.isNotBlank() && it != "null" }
+            val commander = ChimeraPartners.full(d.optString("commander").takeIf { it.isNotBlank() && it != "null" },
+                d.optString("secondCommander").takeIf { it.isNotBlank() && it != "null" })
             Heading(d.optString("player") + (commander?.let { " · $it" } ?: ""))
             val cards = d.optJSONArray("cards")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
                 .map { it.optString("name") to it.optInt("count", 1) }
@@ -490,9 +491,10 @@ private fun TableController.DeckStatsWindow() {
     LaunchedEffect(activeDeckId) {
         stats = null
         val (names, commander) = activeDeckCards()
+        val second = activeSecondCommander()
         if (names.isEmpty()) { failed = true; return@LaunchedEffect }
         val catalog = runCatching { loadSupportCatalog() }.getOrNull()
-        stats = withContext(Dispatchers.Default) { ChimeraDeckMath.compute(names, commander, catalog) }
+        stats = withContext(Dispatchers.Default) { ChimeraDeckMath.compute(names, commander, catalog, second = second) }
     }
     ChimeraWindow("Deck stats", { ChimeraFeatures.statsOpen = false }, "chimera-deck-stats") {
         val s = stats

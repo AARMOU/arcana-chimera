@@ -2,6 +2,15 @@
 
 What players will notice in each Arcana Table build. The source for each build is on the [releases page](https://github.com/AARMOU/arcana-chimera/releases).
 
+## Unreleased
+
+### New
+- Decks with two commanders can be imported and played: Partner, Partner with, Friends forever and the other Partner groups, Backgrounds, and Doctor's companions. This works offline, over Wi-Fi, online and for AI players.
+
+### Fixed
+- Preconstructed decks with two commanders start with both in the command zone. The second one used to be shuffled into the library.
+- The deck builder accepts a Background as the second commander.
+
 ## Build 165 (December 26, 2026)
 
 Changes since Build 163, including those from Build 164.

@@ -56,6 +56,9 @@ timeout 300s java -Xmx512m -Djava.awt.headless=true -Dchimera.lazyBlocks=true -D
 # Run the prompt scenarios before the long board and random game checks.
 timeout 900s java -Xmx4g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.PromptScenarios "$FORGE/forge-gui/"
+# Owner, Dec 27: two commanders per seat (Partner, Partner with, Background, Doctor's companion), you, a friend and two AIs
+timeout 600s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.PartnerProof "$FORGE/forge-gui/"
 # Owner, Nov 21: what Forge keeps in memory, under the phone's 512 MB limit (report only; never fails the proof)
 timeout 600s java -Xmx512m -Djava.awt.headless=true -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.ForgeMemoryProbe "$FORGE/forge-gui/" || echo "MEMORY PROBE · did not finish (exit $?)"

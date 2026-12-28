@@ -122,6 +122,27 @@ internal object ChimeraCommanders {
     }
 
     fun forSeat(seat: String?): List<Entry> = seat?.let { bySeat[it] }.orEmpty()
+
+    /** Owner, Dec 27: both names of a two-commander player while both are on view, else [single]. */
+    fun names(seat: String?, single: String?): String? =
+        forSeat(seat).takeIf { it.size > 1 }?.joinToString(" + ") { it.card.name } ?: single
+
+    /** The commanders to show as chips: both of a two-commander player, else [single]. */
+    fun chips(seat: String?, single: GameCard?): List<GameCard> =
+        forSeat(seat).takeIf { it.size > 1 }?.map { it.card } ?: listOfNotNull(single)
+
+    /** Whether this commander can still be cast from the command zone ([elseUnavailable]: the answer for a lone one). */
+    fun unavailable(seat: String?, card: GameCard, elseUnavailable: Boolean): Boolean =
+        forSeat(seat).takeIf { it.size > 1 }?.firstOrNull { it.card.id == card.id }?.let { it.zone != "Command zone" } ?: elseUnavailable
+
+    private fun inCommandZone(seat: String?): List<GameCard> =
+        forSeat(seat).takeIf { it.size > 1 }?.filter { it.zone == "Command zone" }?.map { it.card }.orEmpty()
+
+    fun anyInCommandZone(seat: String?): Boolean = inCommandZone(seat).isNotEmpty()
+
+    /** "Cast commander" for a two-commander player: the one that can be cast now, else one still in the command zone. */
+    fun toCast(seat: String?, playable: Set<Int>, single: GameCard?): GameCard? =
+        inCommandZone(seat).let { zone -> zone.firstOrNull { it.id in playable } ?: zone.firstOrNull() } ?: single
     fun clear() = bySeat.clear()
 }
 
