@@ -75,13 +75,16 @@ private fun ChimeraFanHand(cards: List<GameCard>, playable: Set<Int>, selected: 
             CardFace(card,
                 Modifier.offset(x0 + step * i, y).width(cardW).zIndex(if (up) 1000f else i.toFloat())
                     .graphicsLayer { rotationZ = angle; transformOrigin = TransformOrigin(0.5f, 1f) }
-                    .then(if (up || card.id == highlighted) Modifier.border(3.dp, Mint, RoundedCornerShape(8.dp)) else Modifier)
+                    .then(if (up || card.id == highlighted) Modifier.chimeraPicked() else Modifier)
                     .tutorialTarget("hand-card:${card.name}"),
                 onClick = { onCard(card) }, onLongClick = { onPreview(card) }, showCounters = false,
                 glow = card.id in playable, tutorialZone = "hand")
         }
     }
 }
+
+/** Owner, Dec 28: the picked card's ring is white, outside the card's own border: green always means "playable now". */
+internal fun Modifier.chimeraPicked(): Modifier = border(3.dp, androidx.compose.ui.graphics.Color.White, RoundedCornerShape(8.dp)).padding(3.dp)
 
 /**
  * The owner's reference picture, sized for the drawer: one card large in the middle, its neighbours peeking in at the
@@ -135,7 +138,7 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
                     CardFace(card,
                         Modifier.offset(centre + step * d, 0.dp).width(cardW).zIndex(-abs(d))
                             .graphicsLayer { val s = 1f - 0.16f * near; scaleX = s; scaleY = s; alpha = 1f - 0.3f * near }
-                            .then(if (focused && (card.id == selected || card.id == highlighted)) Modifier.border(3.dp, Mint, RoundedCornerShape(8.dp)) else Modifier)
+                            .then(if (focused && (card.id == selected || card.id == highlighted)) Modifier.chimeraPicked() else Modifier)
                             .tutorialTarget("hand-card:${card.name}"),
                         onClick = { if (focused) onCard(card) else scope.launch { pos.animateTo(i.toFloat(), spring(stiffness = 300f)) } },
                         onLongClick = { onPreview(card) }, showCounters = false, glow = card.id in playable, tutorialZone = "hand")

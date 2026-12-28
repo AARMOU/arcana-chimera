@@ -184,6 +184,7 @@ public final class SoakTest {
             Class<?> k = Class.forName("forge.game.ChimeraStacks");
             System.out.println("SOAK STACKS joined " + k.getField("joined").get(null) + " made " + k.getField("made").get(null) + " unmade " + k.getField("unmade").get(null) + " restacked " + k.getField("restacked").get(null) + " unpacked " + k.getField("MATERIALIZED").get(null) + " diffs " + k.getField("DIFFS").get(null));
         } catch (Throwable ignored) { }
+        System.out.println("SOAK DUDS " + Game.duds.values().stream().mapToInt(Integer::intValue).sum() + " of " + Game.tries.get() + " highlighted plays tried did nothing");
         System.out.println("SOAK RESULT " + (failures.isEmpty() ? "PASS" : "FAIL"));
         System.exit(failures.isEmpty() ? 0 : 1);
     }
@@ -373,6 +374,10 @@ public final class SoakTest {
             if (fpGame != null || host.gameForTest() == null) return;
             forge.game.Game g = host.gameForTest();
             fpGame = g;
+            g.subscribeToEvents(new Object() {
+                @com.google.common.eventbus.Subscribe
+                public void cast(forge.game.event.GameEventSpellAbilityCast e) { casts++; }
+            });
             if (boostTurn > 0 && !aiSeat0) g.subscribeToEvents(new Object() { // the bot's games (seat0=ai boosts in watchAiGame)
                 @com.google.common.eventbus.Subscribe
                 public void turn(forge.game.event.GameEventTurnBegan e) { if (e.turnNumber() == boostTurn) boost(g); }
@@ -658,6 +663,41 @@ public final class SoakTest {
             done.await();
         }
 
+        /**
+         * Owner, Dec 28 ("it highlights cards that aren't playable"): a highlighted spell or ability the bot tried that
+         * asked nothing and never reached the stack. Counted per game and printed as SOAK DUD lines.
+         */
+        static final java.util.Map<String, Integer> duds = new java.util.concurrent.ConcurrentSkipListMap<>();
+        static final java.util.concurrent.atomic.AtomicInteger tries = new java.util.concurrent.atomic.AtomicInteger();
+        volatile int casts;
+        private int castsWhenTried;
+        private String tried;
+
+        private void checkTried(JSONObject d) {
+            if (tried != null && d == null && casts == castsWhenTried) {
+                duds.merge(tried, 1, Integer::sum);
+                System.out.println("SOAK DUD seed=" + seed + " " + stepKey + " " + tried + (errorSinceAct ? " | " + lastError : ""));
+            }
+            tried = null;
+            errorSinceAct = false;
+        }
+
+        private void noteTry(JSONArray legal, JSONObject chosen, JSONObject st) {
+            String type = chosen.optString("type");
+            if (!type.equals("CastSpell") && !type.equals("ActivateAbility")) return;
+            for (int i = 0; i < legal.length(); i++) {
+                JSONObject a = legal.getJSONObject(i);
+                if (!chosen.similar(a.optJSONObject("action"))) continue;
+                if (a.optBoolean("isManaAbility")) return;
+                JSONObject c = st.getJSONObject("cards").optJSONObject(chosen.optString(type.equals("CastSpell") ? "cardId" : "sourceId"));
+                tried = (c == null ? "?" : c.optString("name")) + ": " + a.optString("description");
+                castsWhenTried = casts;
+                errorSinceAct = false;
+                tries.incrementAndGet();
+                return;
+            }
+        }
+
         String lastActedSig; boolean errorSinceAct;   // dev, side-by-side runs
         void act(ArcanaForgeHost host, JSONObject m, JSONObject st) throws Exception {
             if (System.getProperty("soak.engine") != null && !engineSeeded && st.optInt("turnNumber") >= 2
@@ -666,6 +706,7 @@ public final class SoakTest {
                 seedEngine(host);
             }
             JSONObject d = m.optJSONObject("pendingDecision");
+            checkTried(d);
             if (d != null) {
                 if (!answered.add(d.optString("id"))) return; // a re-sent copy
                 decisions++;
@@ -733,6 +774,7 @@ public final class SoakTest {
             actionsThisStep++;
             actions++;
             if (chosen.optString("type").equals("DeclareBlockers")) blockSent = true;
+            noteTry(legal, chosen, st);
             send(host, new JSONObject().put("type", "submitAction").put("action", chosen));
         }
 

@@ -1285,7 +1285,8 @@ public final class ArcanaForgeHost {
             Card host = sa.getHostCard();
             if (host == null || sa.getPayCosts() == null || sa.getPayCosts().getCostMana() == null) return false;
             boolean convoke = host.hasKeyword(forge.game.keyword.Keyword.CONVOKE), improvise = host.hasKeyword(forge.game.keyword.Keyword.IMPROVISE);
-            if ((!convoke && !improvise) || sa.hasParam("TapCreaturesForMana")) return false; // other helpers: leave it to Forge
+            boolean waterbend = sa.getMaxWaterbend() != null && sa.getMaxWaterbend() > 0; // Dec 28: Aang's Iceberg, offered with too little mana
+            if ((!convoke && !improvise && !waterbend) || sa.hasParam("TapCreaturesForMana")) return false; // other helpers: leave it to Forge
             forge.card.mana.ManaCost cost = sa.getPayCosts().getTotalMana();
             if (cost == null || cost.countX() > 0) return false;
             for (ZoneType zone : new ZoneType[] { ZoneType.Battlefield, ZoneType.Command })
@@ -1297,7 +1298,7 @@ public final class ArcanaForgeHost {
             int have = forge.ai.ComputerUtilMana.getAvailableManaEstimate(me, true) + me.getManaPool().totalMana();
             for (Card c : me.getCardsIn(ZoneType.Battlefield)) {
                 if (c.isTapped()) continue;
-                if ((convoke && c.isCreature()) || (improvise && c.isArtifact())) have++;
+                if (((convoke || waterbend) && c.isCreature()) || ((improvise || waterbend) && c.isArtifact())) have++;
             }
             return have < cost.getCMC();
         } catch (RuntimeException e) { return false; } // could not count: offer it, as before
@@ -1368,6 +1369,77 @@ public final class ArcanaForgeHost {
     private static String twinKind(Card c, SpellAbility sa) {
         int index = c.getSpellAbilities().indexOf(sa);
         return index < 0 ? null : twinCard(c) + "|" + index + "|" + sa;   // granted or alternative: priced one by one
+    }
+
+    /**
+     * Owner, Dec 28 (Fierce Guardianship offered with no noncreature spell to counter: tapping it did nothing): Forge
+     * lists a spell or ability by timing and cost, and looks for targets only once you play it. False when it needs a
+     * target (or modes) that isn't there. Anything that depends on a choice made while casting (X, an optional cost,
+     * the first target) counts as fine: an extra offer is better than a missing one.
+     */
+    private static boolean hasLegalTargets(SpellAbility sa) {
+        try {
+            if (targetsExist(sa)) return true;
+            for (forge.game.spellability.OptionalCostValue extra : forge.game.GameActionUtil.getOptionalCostValues(sa)) // kicked or bargained it may differ
+                if (targetsExist(forge.game.GameActionUtil.addOptionalCosts(sa, new ArrayList<>(java.util.Arrays.asList(extra))))) return true;
+            return false;
+        } catch (RuntimeException e) { return true; }
+    }
+
+    private static boolean targetsExist(SpellAbility sa) {
+        if (sa.getApi() == forge.game.ability.ApiType.Charm) {
+            String min = sa.hasParam("MinCharmNum") ? sa.getParam("MinCharmNum") : sa.hasParam("CharmNum") ? sa.getParam("CharmNum") : "1";
+            if (!min.matches("\\d+") || Integer.parseInt(min) == 0 || sa.hasParam("Chooser")) return true;
+            int possible = forge.game.ability.effects.CharmEffect.makePossibleOptions(sa).size();
+            return sa.hasParam("CanRepeatModes") ? possible > 0 : possible >= Integer.parseInt(min);
+        }
+        for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
+            forge.game.spellability.TargetRestrictions tgt = part.getTargetRestrictions();
+            if (tgt == null || !part.usesTargeting() || part.hasParam("TargetingPlayer")) continue;
+            if (part != sa && dependsOnFirstTarget(part)) continue;
+            if (dependsOnCasting(tgt.getValidTgts(), part)) continue;
+            int need = tgt.getMinTargets(part.getHostCard(), part);
+            if (need > 0 && !enoughTargets(part, tgt, need)) return false;
+        }
+        return true;
+    }
+
+    private static boolean dependsOnFirstTarget(SpellAbility part) {
+        for (String key : part.getMapParams().keySet()) if (key.startsWith("TargetsWith") || key.startsWith("Condition") || key.equals("TargetUnique")) return true;
+        for (String v : part.getTargetRestrictions().getValidTgts()) if (v.contains("Targeted") || v.contains("Parent") || v.contains("Remembered") || v.contains("Chosen")) return true;
+        return false;
+    }
+
+    /** "cmcLEX", "powerLEY"...: a limit that is a number only once X, a sacrifice or another choice is made. */
+    private static final java.util.regex.Pattern VARIABLE_LIMIT = java.util.regex.Pattern.compile("(?:EQ|LE|GE|LT|GT|NE)[A-Z]");
+    private static boolean dependsOnCasting(String[] valid, SpellAbility part) {
+        if (valid != null) for (String v : valid)
+            if (VARIABLE_LIMIT.matcher(v).find() || v.contains("Sacrificed") || v.contains("Discarded") || v.contains("Exiled") || v.contains("ChosenType") || v.contains("Tapped.")) return true;
+        return false;
+    }
+
+    private static boolean enoughTargets(SpellAbility part, forge.game.spellability.TargetRestrictions tgt, int need) {
+        List<ZoneType> zones = tgt.getZone();
+        if (zones == null || zones.contains(ZoneType.Library)) return true;
+        Game game = part.getActivatingPlayer().getGame();
+        int found = 0;
+        if (zones.contains(ZoneType.Stack)) {
+            for (forge.game.spellability.SpellAbilityStackInstance si : game.getStack())
+                if (part.canTargetSpellAbility(si.getSpellAbility()) && ++found >= need) return true;
+            if (zones.size() == 1) return false;
+        }
+        boolean perController = tgt.isDifferentControllers() || tgt.isForEachPlayer();
+        java.util.Set<Player> controllers = new java.util.HashSet<>();
+        if (!perController) for (Player p : game.getPlayers()) if (part.canTarget(p) && ++found >= need) return true;
+        for (ZoneType z : zones) {
+            if (z == ZoneType.Stack) continue;
+            for (Card c : game.getCardsIn(z)) {
+                if (c == part.getHostCard() && part.isSpell()) continue; // it will be on the stack by then
+                if (!part.canTarget(c) || perController && !controllers.add(c.getController())) continue;
+                if (++found >= need) return true;
+            }
+        }
+        return false;
     }
 
     private boolean affordable(SpellAbility sa, Player me) {
@@ -2300,7 +2372,7 @@ public final class ArcanaForgeHost {
                     for (SpellAbility sa : c.getAllPossibleAbilities(me, true)) {
                         if (sa.isLandAbility() || sa.isManaAbility()) continue;
                         if (!sa.isSpell() && !isAnswer(sa)) continue;
-                        if (affordable(sa, me)) return true;
+                        if (affordable(sa, me) && hasLegalTargets(sa)) return true;
                     }
         } catch (RuntimeException ignored) { return true; } // can't tell: show it rather than skip it
         return false;
@@ -2707,6 +2779,8 @@ public final class ArcanaForgeHost {
                         if (kind != null && known == null) pricedKinds.put(kind, affordable);
                         if (CHECK_KINDS && known != null && known != affordable(sa, me))
                             throw new IllegalStateException("Chimera: priced kind " + kind + " differs for " + c);
+                        boolean noTarget = affordable && !sa.isLandAbility() && !sa.isManaAbility() && !hasLegalTargets(sa);
+                        if (noTarget) affordable = false;
                         if (affordable) {
                             offered.put(key(type, cardId, abilityId), sa);
                             // An action built without an ability id (an older client, or the app's own cast/replay
@@ -2723,6 +2797,7 @@ public final class ArcanaForgeHost {
                         }
                         JSONObject offer = action(type, label, a).put("isAffordable", affordable);
                         if (sa.isManaAbility()) offer.put("isManaAbility", true);
+                        if (noTarget) offer.put("chimeraWhyNot", sa.getApi() == forge.game.ability.ApiType.Charm ? "No mode has a legal target right now." : "There's no legal target right now.");
                         legal.put(offer);
                     }
                 }
@@ -4345,6 +4420,8 @@ public final class ArcanaForgeHost {
         JSONObject caps = new JSONObject();
         for (Map.Entry<?, ?> e : targets.entrySet()) {
             String id = idOf(e.getKey());
+            // Dec 28 (soak 306): mana "in any combination of colors" is divided between colors, which have no table id
+            if (id == null) id = "mana:" + (e.getKey() instanceof forge.card.MagicColor.Color color ? color.getTranslatedName() : label(e.getKey()));
             byId.put(id, e.getKey()); ids.put(id);
             caps.put(id, e.getValue() instanceof Integer cap ? Math.min(cap, amount) : amount);
         }
@@ -4357,7 +4434,7 @@ public final class ArcanaForgeHost {
             int total = 0; boolean ok = chosen != null;
             if (chosen != null) for (String id : keys(chosen)) {
                 int n = chosen.optInt(id, -1);
-                if (n < 0 || !byId.containsKey(id)) { ok = false; break; }
+                if (n < 0 || !byId.containsKey(id) || n > caps.optInt(id, amount)) { ok = false; break; }
                 out.put(byId.get(id), n); total += n;
             }
             if (ok && total == amount) { for (Object t : byId.values()) out.putIfAbsent(t, 0); return out; }
@@ -5006,7 +5083,7 @@ public final class ArcanaForgeHost {
         try {
             for (Card c : playSources(me))
                     for (SpellAbility sa : c.getAllPossibleAbilities(me, true))
-                        if (!sa.isManaAbility() && !sa.isLandAbility() && affordable(sa, me)) return true;
+                        if (!sa.isManaAbility() && !sa.isLandAbility() && affordable(sa, me) && hasLegalTargets(sa)) return true;
         } catch (RuntimeException ignored) { } // a rules edge case shouldn't stop the game: just don't add the stop
         return false;
     }

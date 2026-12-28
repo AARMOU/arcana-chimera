@@ -14,6 +14,9 @@ What players will notice in each Arcana Table build. The source for each build i
 - Choosing what to return to your hand warns you when tokens are among the choices, and a note says when a returned token left the game. A note also says when an effect found no card in your hand to put onto the battlefield.
 
 ### Fixed
+- Green on a card now always means you can play or use it now. The card you picked has a white ring, tapped cards have a plain border, and the glow goes away as soon as you pass.
+- Spells and abilities with no legal target are no longer highlighted, and the card says why.
+- Dividing mana between colors no longer ends the game.
 - Commanders always show their own name, even while copying another creature.
 - Phased-out permanents stay visible, marked PHASED OUT. They used to disappear from the table.
 - Commander damage on a player's card is listed per commander. It used to be one total, which could look lethal when it wasn't.
