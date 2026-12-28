@@ -19,3 +19,8 @@ def test_every_offer_and_every_auto_pass_stop_checks_targets():
 
 def test_the_patch_is_part_of_the_build():
     assert "patch_play_highlight.py" in (ROOT / "scripts/build_arcana_forge_apk.sh").read_text(encoding="utf-8")
+
+
+def test_opening_hand_cards_are_large():
+    assist = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraTableAssist.kt").read_text(encoding="utf-8")
+    assert "minOf(maxWidth * 0.76f, maxHeight / 1.4f)" in assist

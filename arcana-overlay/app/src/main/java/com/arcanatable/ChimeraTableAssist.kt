@@ -346,7 +346,7 @@ internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, 
             fontWeight = FontWeight.Black, modifier = Modifier.padding(bottom = 6.dp).testTag("opening-hand-chosen"))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             if (n == 0) return@BoxWithConstraints
-            val big = minOf(maxWidth * 0.54f, maxHeight / 1.42f)
+            val big = minOf(maxWidth * 0.76f, maxHeight / 1.4f) // owner, Dec 28: bigger (was 0.54 of the width); the side cards still peek in
             val near = big * 0.62f   // middle → first side card
             val far = big * 0.36f    // first → second side card
             val stepPx = with(LocalDensity.current) { near.toPx() }.coerceAtLeast(1f)
