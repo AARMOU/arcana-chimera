@@ -21,7 +21,8 @@ What players will notice in each Arcana Table build. The source for each build i
 - Yes/no questions, including the command zone question, have a VIEW TABLE button.
 - Revealed cards now look and act like the played-card pop-up: no button, they leave by themselves, a tap closes them and holding keeps them. The recent-plays strip can show them again.
 - Options has a Card pop-ups section: played cards and revealed cards each have an on/off switch and a time.
-- Options in pop-ups, menus and card actions are taller and spaced apart, so they are easier to tap.
+- Question pop-ups are compact, and their buttons are outlined, spaced apart and never drawn over each other.
+- Pinch the board, the table or the hand drawer to any card size; it scrolls when the cards no longer fit. Pinch back to the fitted size, or tap Fit to screen, to undo it.
 - When a game ends, its auto-pass stops and repeated answers are forgotten. The log, recent plays and everything else from it are cleared when you leave or start another.
 - Dividing mana between colors no longer ends the game.
 - Commanders always show their own name, even while copying another creature.

@@ -20,7 +20,8 @@ internal object ChimeraHandFit {
     const val REGION = "cards-region"
 
     /** [availableHeight]: the drawer's room for the design, in design units. */
-    fun fit(elements: List<StudioElement>, cardCount: Int, availableHeight: Float, origin: Float, style: String = "grid"): List<StudioElement> {
+    fun fit(elements: List<StudioElement>, cardCount: Int, availableHeight: Float, origin: Float, style: String = "grid",
+            pinched: Float? = null): List<StudioElement> {
         val cards = elements.filter { it.kind == "card" }
         if (cards.isEmpty() || cardCount <= 0 || !availableHeight.isFinite() || availableHeight <= 0f) return elements
         val template = cards.minBy { it.binding.removePrefix("card").toIntOrNull() ?: Int.MAX_VALUE }
@@ -46,7 +47,7 @@ internal object ChimeraHandFit {
                 return below(top + h) + region
             }
             "row" -> {
-                val h = max(min(forCards, regionW / aspect), template.h)
+                val h = pinched?.let { it / aspect } ?: max(min(forCards, regionW / aspect), template.h)
                 val w = h * aspect
                 val step = if (cardCount <= 1) 0f else min(w + GAP, (regionW - w) / (cardCount - 1)).coerceAtLeast(w * 0.18f)
                 val total = w + step * (cardCount - 1)
@@ -67,6 +68,10 @@ internal object ChimeraHandFit {
         }
         if (w < template.w) { // never smaller than designed: the designed size, extra rows scroll in the drawer
             w = template.w
+            cols = floor((regionW + GAP) / (w + GAP)).toInt().coerceAtLeast(1)
+        }
+        if (pinched != null) { // owner, Dec 28: exactly the size you pinched to; the drawer scrolls
+            w = pinched
             cols = floor((regionW + GAP) / (w + GAP)).toInt().coerceAtLeast(1)
         }
         w = min(w, regionW)

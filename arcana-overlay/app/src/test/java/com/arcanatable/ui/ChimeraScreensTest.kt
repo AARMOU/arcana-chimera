@@ -1,0 +1,135 @@
+package com.arcanatable.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import com.arcanatable.*
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+private const val PHONE = "w372dp-h862dp-port-420dpi" // the owner's Fold, closed
+
+private fun shoot(activity: android.app.Activity, name: String) {
+    val png = UiTestSupport.screenshot(activity, name)
+    File(png.parentFile, "$name.jpg").outputStream().use { BitmapFactory.decodeFile(png.path).compress(Bitmap.CompressFormat.JPEG, 55, it) }
+}
+
+/** Owner, Dec 28: "YES · ALWAYS" and "No" were drawn over each other. The real app, the real questions, every pop-up button measured. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = PHONE)
+class ChimeraPopupScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun question(type: String, prompt: String) = JSONObject().put("type", type).put("id", "q").put("prompt", prompt)
+
+    private fun check(name: String, decision: JSONObject, maxHeight: Int, vararg wanted: String) {
+        UiTestSupport.settle(rule, 800)
+        rule.activity.runOnUiThread {
+            val t = checkNotNull(rule.activity.tableController); t.homeOpen = false; t.argentumPendingDecision = decision
+        }
+        UiTestSupport.settle(rule, 1_200)
+        shoot(rule.activity, name)
+        val density = rule.density.density
+        val popup = rule.onNodeWithTag("chimera-popup").fetchSemanticsNode()
+        val buttons = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("chimera-popup"))).fetchSemanticsNodes()
+            .map { (it.config.getOrNull(SemanticsProperties.Text)?.joinToString() ?: "?") to it.boundsInRoot }
+        println("POPUP $name ${popup.size.width / density} x ${popup.size.height / density} dp: " + buttons.joinToString { "${it.first} ${it.second}" })
+        for (w in wanted) assertTrue("$name: no $w in ${buttons.map { it.first }}", buttons.any { it.first.equals(w, ignoreCase = true) })
+        for (i in buttons.indices) for (j in i + 1 until buttons.size) {
+            val (a, ra) = buttons[i]; val (b, rb) = buttons[j]
+            val gap = maxOf(rb.left - ra.right, ra.left - rb.right, rb.top - ra.bottom, ra.top - rb.bottom) / density
+            assertTrue("$name: \"$a\" and \"$b\" are ${gap}dp apart", gap >= 7.5f)
+        }
+        buttons.forEach { (n, r) -> assertTrue("$name: \"$n\" is ${r.height / density}dp tall", r.height / density >= 47f) }
+        assertTrue("$name is ${popup.size.height / density}dp tall", popup.size.height / density <= maxHeight)
+    }
+
+    @Test fun payLife() = check("pay-life", question("YesNoDecision", "Do you want to pay 3 life?"), 200, "Yes", "No", "YES · ALWAYS THIS TURN", "VIEW TABLE")
+    @Test fun trigger() = check("trigger", question("YesNoDecision", "Soul Warden: Gain 1 life?").put("alwaysAvailable", true), 260, "Yes", "No", "NO · ALWAYS THIS GAME")
+    @Test fun batch() = check("batch", question("BatchYesNoDecision", "Use this ability for each of the 4 triggers?"), 300, "VIEW TABLE")
+    @Test fun options() = check("options", question("ChooseOptionDecision", "Choose a creature type")
+        .put("options", JSONArray(listOf("Artificer", "Construct", "Human", "Thopter"))), 460, "Artificer", "Thopter", "VIEW TABLE")
+    @Test @Config(qualifiers = "w820dp-h700dp-420dpi") fun payLifeUnfolded() = check("pay-life-open", question("YesNoDecision", "Do you want to pay 3 life?"), 200, "Yes", "No", "VIEW TABLE")
+}
+
+/** Owner, Dec 28: "The pinch to zoom is capped?" Two fingers make cards as big as wanted, and the place scrolls. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = PHONE)
+class ChimeraPinchScreensTest {
+    @get:Rule val rule: AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity> = createAndroidComposeRule<ComponentActivity>()
+    private val cards = (1..8).map { GameCard(it, "Card $it", "Creature", Color.DarkGray) }
+
+    private fun cardWidth(n: Int) = rule.onAllNodesWithText("Card $n").fetchSemanticsNodes().first().size.width / rule.density.density
+
+    private fun spread(tag: String, out: Boolean) {
+        rule.onNodeWithTag(tag, useUnmergedTree = true).performTouchInput {
+            val near = 40f; val far = width * 0.45f
+            val (from, to) = if (out) near to far else far to near
+            val y = minOf(height * 0.3f, 300f)
+            pinch(Offset(centerX - from, y), Offset(centerX - to, y), Offset(centerX + from, y), Offset(centerX + to, y))
+        }
+        rule.waitForIdle()
+    }
+
+    private fun resize(name: String, tag: String) {
+        rule.waitForIdle(); shoot(rule.activity, "$name-1-fit")
+        val fitted = cardWidth(1)
+        spread(tag, out = true); shoot(rule.activity, "$name-2-big")
+        val big = cardWidth(1)
+        println("PINCH $name fitted $fitted big $big")
+        assertTrue("$name: $fitted to $big", big > fitted * 1.6f)
+        rule.onNodeWithTag("chimera-fit-cards", useUnmergedTree = true).performScrollTo()
+        rule.waitForIdle(); shoot(rule.activity, "$name-3-end")
+        rule.onNodeWithTag("chimera-fit-cards", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals(fitted, cardWidth(1), 1f)
+    }
+
+    @Test fun hand() {
+        rule.setContent { BoxWithConstraints(Modifier.fillMaxSize()) {
+            val h = maxHeight * 0.6f
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                HandSheet(cards, false, h, null, false, true, true, false, emptyList(), 2,
+                    {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, argentumMode = true, argentumPrimaryLabel = "PASS", legalActionCount = 3)
+            }
+        } }
+        resize("hand", "hand-grid")
+    }
+
+    @Test fun table() {
+        val zoom = mutableFloatStateOf(1f)
+        rule.setContent { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            PlayerOverview(player = TablePlayer(id = "p", name = "YOU", battlefield = cards), index = 0, modifier = Modifier.fillMaxWidth(), compact = true,
+                turnNumber = 1, phaseName = "MAIN", turnTime = null, showTurnTimer = false, onToggleTimer = {}, onMoveUp = {}, onMoveDown = {}, onOpen = {},
+                onZone = {}, onPreview = {}, onPublicPreview = {}, canReorder = false, tableZoom = zoom, onTableZoomEnd = {}, chimeraAutoExpand = true, chimeraFitHeightDp = 420f)
+        } }
+        resize("table", "table-card-zoom")
+    }
+}

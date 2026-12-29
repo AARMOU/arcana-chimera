@@ -118,9 +118,10 @@ internal fun ChimeraBoardFitLook() {
         listOf(true to "Fit to screen", false to "Fixed").forEach { (fit, label) ->
             StudioChip(label, true, "chimera-board-fit-${if (fit) "on" else "off"}", selected = ChimeraAssist.boardFit.value == fit) {
                 ChimeraAssist.boardFit.set(fit)
+                if (fit) ChimeraPinch.fitBoards()
             }
         }
     }
-    Text(if (ChimeraAssist.boardFit.value) "Cards shrink so the whole board fits, until they're as small as they can be; then it scrolls. Pinch sets the largest size."
+    Text(if (ChimeraAssist.boardFit.value) "Cards shrink so the whole board fits, until they're as small as they can be; then it scrolls. Pinch to choose your own size."
         else "Cards stay the size you pinch them to; the board scrolls.", color = darkTableColors.muted, fontSize = 11.sp)
 }

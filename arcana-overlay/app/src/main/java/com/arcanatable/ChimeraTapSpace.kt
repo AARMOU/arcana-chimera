@@ -1,8 +1,10 @@
 package com.arcanatable
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -15,11 +17,18 @@ import androidx.compose.ui.unit.dp
  */
 internal val LocalPopupTap = staticCompositionLocalOf { false }
 
+/** Buttons draw an outline here, so the edge of what you can tap shows (question pop-ups). */
+internal val LocalPopupOutline = staticCompositionLocalOf { false }
+
 internal object ChimeraTapSpace {
-    val HEIGHT = 52.dp
-    val GAP = 5.dp
-    val MENU_HEIGHT = 56.dp
-    val MENU_GAP = 3.dp
+    val HEIGHT = 48.dp
+    val GAP = 4.dp
+    val MENU_HEIGHT = 48.dp
+    val MENU_GAP = 2.dp
+    val SHAPE = RoundedCornerShape(12.dp)
+
+    @Composable
+    fun outline(enabled: Boolean) = BorderStroke(1.dp, if (enabled) Mint.copy(alpha = 0.55f) else Muted.copy(alpha = 0.25f))
 }
 
 internal fun Modifier.popupTap(): Modifier = padding(vertical = ChimeraTapSpace.GAP).heightIn(min = ChimeraTapSpace.HEIGHT)
@@ -29,7 +38,8 @@ internal fun Modifier.menuTap(): Modifier = padding(vertical = ChimeraTapSpace.M
 /** Material's text button with pop-up spacing. */
 @Composable
 internal fun ChimeraTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
-    androidx.compose.material3.TextButton(onClick = onClick, modifier = modifier.popupTap(), enabled = enabled, content = content)
+    androidx.compose.material3.TextButton(onClick = onClick, modifier = modifier.popupTap(), enabled = enabled,
+        shape = ChimeraTapSpace.SHAPE, border = if (LocalPopupOutline.current) ChimeraTapSpace.outline(enabled) else null, content = content)
 
 /** Material's menu item with pop-up spacing. */
 @Composable
