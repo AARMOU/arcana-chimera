@@ -259,11 +259,18 @@ python3 "$ROOT/scripts/third_party_notices.py" --jars "$APP/libs/forge" --jars "
   --out "$APP/src/main/assets/legal/THIRD-PARTY-NOTICES.txt" --report "$ROOT/reports/license-audit/notices.json"
 python3 "$ROOT/scripts/write_source_access.py" --app "$APP"
 echo "== Build"
-(cd "$ARCANA/android" && ./gradlew --no-daemon --max-workers=2 :custom-cards:exportCards :app:assembleDebug "-Parcana.debugLabel=Arcana Forge B142 Studio")
+# Owner, Dec 28 (reports kept coming from an old build after installing newer links): every test build is its own app,
+# named by its commit. It never has to replace another one (each run signs with a new key, which Android refuses as an
+# update), and the name under the icon says which build it is.
+CHIMERA_ID="$(git -C "$ROOT" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
+(cd "$ARCANA/android" && ./gradlew --no-daemon --max-workers=2 :custom-cards:exportCards :app:assembleDebug "-Parcana.debugLabel=Arcana $CHIMERA_ID" "-Parcana.debugApplicationIdSuffix=.t$CHIMERA_ID")
 APK="$(ls "$APP"/build/outputs/apk/debug/*.apk | head -1)"
 # Dec 28: every test build had the same file name, so an old download looked like the new one. Name it by its commit.
-NAMED="$(dirname "$APK")/Arcana-Test-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local).apk"
+NAMED="$(dirname "$APK")/Arcana-Test-$CHIMERA_ID.apk"
 mv "$APK" "$NAMED"; APK="$NAMED"
+# The APK itself must be this build: its package, its name and the version the diagnostic report shows.
+python3 "$ROOT/scripts/verify_apk_identity.py" "$APK" "$CHIMERA_ID" "$CHIMERA_BUILD"
+echo "CHIMERA_ID=$CHIMERA_ID" >> "${GITHUB_ENV:-/dev/null}"
 # Which key signed it: Android only updates an installed app signed with the same key.
 SIGNER="$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | tail -1)"
 [ -z "$SIGNER" ] || "$SIGNER" verify --print-certs "$APK" | grep -i 'SHA-256 digest' || true

@@ -129,7 +129,7 @@ jobs:
       - name: Keep the test APK together with its exact source
         uses: actions/upload-artifact@v4
         with:
-          name: chimera-test-apk-with-source
+          name: arcana-test-${{ env.CHIMERA_ID }} # the zip has the build in its name too (owner, Dec 28)
           path: |
             reports/gpl-release/*.apk
             reports/gpl-release/chimera-source-CANDIDATE.tar.gz

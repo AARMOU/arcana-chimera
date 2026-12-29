@@ -12,4 +12,4 @@ def test_each_build_is_its_own_app_named_by_commit():
 
 
 def test_the_finished_apk_is_checked():
-    assert "dump badging" in BUILD and "VERIFIED:" in BUILD
+    assert "verify_apk_identity.py" in BUILD and (ROOT / "scripts/verify_apk_identity.py").is_file()
