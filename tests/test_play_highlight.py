@@ -23,4 +23,4 @@ def test_the_patch_is_part_of_the_build():
 
 def test_opening_hand_cards_are_large():
     assist = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraTableAssist.kt").read_text(encoding="utf-8")
-    assert "minOf(maxWidth * 0.76f, maxHeight / 1.4f)" in assist
+    assert "minOf(maxWidth * 0.78f, maxHeight / 1.4f)" in assist

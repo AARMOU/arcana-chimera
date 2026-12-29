@@ -2326,7 +2326,7 @@ public final class ArcanaForgeHost {
         if (top == null) return false;
         if (top.getActivatingPlayer() == me) return !(respondToOwnStack || practiceBoard); // lessons show your spell on the stack
         if (!quietOpponentTurns || game.getPhaseHandler().getPlayerTurn() == me) return false;
-        for (forge.game.spellability.SpellAbilityStackInstance si : game.getStack()) if (targetsYours(si, me)) return false;
+        for (forge.game.spellability.SpellAbilityStackInstance si : game.getStack()) if (targetsYours(si, me) || hitsYours(si.getSpellAbility(), me)) return false;
         // Owner, Nov 30 (like MTG Arena): never skip a spell you could answer (a counterspell, an instant, an ability).
         return !canRespond(me);
     }
@@ -2348,6 +2348,52 @@ public final class ArcanaForgeHost {
         try {
             for (SpellAbility part = si.getSpellAbility(); part != null; part = part.getSubAbility()) add.accept(part.getTargets());
         } catch (RuntimeException ignored) { }
+    }
+
+    private static final java.util.Set<forge.game.ability.ApiType> HITS_CARDS = java.util.EnumSet.of(
+            forge.game.ability.ApiType.Destroy, forge.game.ability.ApiType.DestroyAll, forge.game.ability.ApiType.ChangeZone,
+            forge.game.ability.ApiType.ChangeZoneAll, forge.game.ability.ApiType.DealDamage, forge.game.ability.ApiType.DamageAll,
+            forge.game.ability.ApiType.Sacrifice, forge.game.ability.ApiType.SacrificeAll, forge.game.ability.ApiType.PumpAll,
+            forge.game.ability.ApiType.Tap, forge.game.ability.ApiType.TapAll, forge.game.ability.ApiType.GainControl,
+            forge.game.ability.ApiType.Airbend, forge.game.ability.ApiType.Phases);
+
+    /**
+     * Owner, Dec 28 (Avatar's Wrath airbent every creature while "Pass to my turn" ran; it targets nothing, so nothing
+     * stopped): would another player's spell or ability destroy, move, damage, shrink, tap, take or make you sacrifice
+     * permanents of yours without targeting them? Read from the effect itself (which cards it applies to), so it covers
+     * any board-wide card. Life loss and discards don't count: they'd stop auto-pass for every small ping.
+     */
+    static boolean hitsYours(SpellAbility sa, Player me) {
+        try {
+            if (sa == null || sa.getActivatingPlayer() == null || sa.getActivatingPlayer() == me) return false;
+            Card host = sa.getHostCard();
+            List<Card> mine = new ArrayList<>();
+            for (Card c : me.getCardsIn(ZoneType.Battlefield)) mine.add(c);
+            for (SpellAbility part = sa; part != null && !mine.isEmpty(); part = part.getSubAbility()) {
+                forge.game.ability.ApiType api = part.getApi();
+                if (api == null || !HITS_CARDS.contains(api)) continue;
+                boolean all = api.name().endsWith("All");
+                String defined = part.getParam("Defined"), valid = null;
+                if (all) {
+                    if (api == forge.game.ability.ApiType.ChangeZoneAll) {
+                        if (!part.hasParam("Origin") || !part.getParam("Origin").contains("Battlefield")) continue;
+                        valid = part.getParam("ChangeType");
+                    } else valid = part.getParam("ValidCards");
+                    if (api == forge.game.ability.ApiType.PumpAll && !(part.hasParam("NumDef") && part.getParam("NumDef").startsWith("-"))) continue;
+                    if (defined != null && !defined.startsWith("Valid") && !forge.game.ability.AbilityUtils.getDefinedPlayers(host, defined, part).contains(me)) continue;
+                    if (part.usesTargeting() && part.getTargets().getTargetPlayers().iterator().hasNext()) continue; // "all creatures target player controls": you, or not yours
+                    if (valid == null) valid = "Permanent";
+                } else if (defined != null && defined.startsWith("Valid ")) {
+                    if (api == forge.game.ability.ApiType.ChangeZone && part.hasParam("Origin") && !part.getParam("Origin").contains("Battlefield") && !part.getParam("Origin").equals("All")) continue;
+                    valid = defined.substring("Valid ".length());
+                } else if (api == forge.game.ability.ApiType.Sacrifice && defined != null && part.hasParam("SacValid")
+                        && forge.game.ability.AbilityUtils.getDefinedPlayers(host, defined, part).contains(me)) {
+                    valid = part.getParam("SacValid"); // "each opponent sacrifices a creature"
+                }
+                if (valid != null && !forge.game.card.CardLists.getValidCards(mine, valid, part.getActivatingPlayer(), host, part).isEmpty()) return true;
+            }
+        } catch (RuntimeException e) { return false; }
+        return false;
     }
 
     /** Does this stack item target you, a card you control or own, or a spell or ability of yours? */
@@ -3708,6 +3754,8 @@ public final class ArcanaForgeHost {
             if (host != null) targets.put(new JSONObject().put("cardId", cardId(host)).put("name", host.getName()));
         }
         item.put("targets", targets);
+        PlayerControllerHuman viewer = humanController();
+        if (viewer != null && viewer.getPlayer() != null && hitsYours(si.getSpellAbility(), viewer.getPlayer())) item.put("chimeraHitsYou", true);
         return fill(item, "card");
     }
 

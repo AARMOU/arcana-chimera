@@ -73,9 +73,20 @@ internal object ChimeraHandFit {
         val h = w / aspect
         val rows = ceil(cardCount / cols.toFloat()).toInt()
         val x0 = left + (regionW - (cols * w + (cols - 1) * GAP)) / 2f
+        val used = rows * (h + GAP) - GAP
+        if (used <= forCards + 0.5f) { // owner, Dec 28: "fill the entire drawer all the time": spread over all of it
+            val gapY = (forCards - rows * h) / (rows + 1)
+            val laid = (0 until cardCount).map { i ->
+                val row = i / cols
+                val inRow = min(cols, cardCount - row * cols)
+                val gapX = (regionW - inRow * w) / (inRow + 1)
+                template.copy(id = "fit$i", binding = "card$i", x = left + gapX + (i % cols) * (w + gapX), y = top + gapY + row * (h + gapY), w = w, h = h)
+            }
+            return below(top + forCards) + laid
+        }
         val laid = (0 until cardCount).map { i ->
             template.copy(id = "fit$i", binding = "card$i", x = x0 + (i % cols) * (w + GAP), y = top + (i / cols) * (h + GAP), w = w, h = h)
         }
-        return below(top + rows * (h + GAP) - GAP) + laid
+        return below(top + used) + laid
     }
 }

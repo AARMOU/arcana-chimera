@@ -222,6 +222,8 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPartners.kt" "
 python3 "$ROOT/scripts/patch_two_commanders.py" "$APP" # owner, Dec 27: Partner, Background and Doctor's companion decks play with both commanders
 python3 "$ROOT/scripts/patch_copies.py" "$APP" # owner, Dec 28: a COPY tag on every copy, and commanders by their own name
 python3 "$ROOT/scripts/patch_play_highlight.py" "$APP" # owner, Dec 28: green only on what you can play or use now
+python3 "$ROOT/scripts/patch_auto_pass_stops.py" "$APP" # owner, Dec 28: auto-pass stops for board wipes; VIEW TABLE on yes/no questions
+python3 "$ROOT/scripts/patch_hand_grid_fill.py" "$APP" # owner, Dec 28: the grid hand fills the whole drawer
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
@@ -259,5 +261,11 @@ python3 "$ROOT/scripts/write_source_access.py" --app "$APP"
 echo "== Build"
 (cd "$ARCANA/android" && ./gradlew --no-daemon --max-workers=2 :custom-cards:exportCards :app:assembleDebug "-Parcana.debugLabel=Arcana Forge B142 Studio")
 APK="$(ls "$APP"/build/outputs/apk/debug/*.apk | head -1)"
+# Dec 28: every test build had the same file name, so an old download looked like the new one. Name it by its commit.
+NAMED="$(dirname "$APK")/Arcana-Test-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local).apk"
+mv "$APK" "$NAMED"; APK="$NAMED"
+# Which key signed it: Android only updates an installed app signed with the same key.
+SIGNER="$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | tail -1)"
+[ -z "$SIGNER" ] || "$SIGNER" verify --print-certs "$APK" | grep -i 'SHA-256 digest' || true
 ls -la "$APK"
 echo "APK=$APK" >> "${GITHUB_ENV:-/dev/null}"

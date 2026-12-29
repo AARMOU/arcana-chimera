@@ -293,7 +293,7 @@ internal fun ChimeraAutoPassMenu(autoPassing: Boolean, enabled: Boolean, onAutoP
     ChimeraCheckItem("Skip when I can't respond", ChimeraAssist.skipWhenCantRespond)
     Text("Always stop when", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
     ChimeraCheckItem("I'm attacked", ChimeraAssist.stopAttacked)
-    ChimeraCheckItem("Something targets me or my permanents", ChimeraAssist.stopTargeted)
+    ChimeraCheckItem("Something targets me or hits my permanents", ChimeraAssist.stopTargeted)
     ChimeraCheckItem("A spell is cast", ChimeraAssist.stopSpellCast)
 }
 
@@ -346,7 +346,7 @@ internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, 
             fontWeight = FontWeight.Black, modifier = Modifier.padding(bottom = 6.dp).testTag("opening-hand-chosen"))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             if (n == 0) return@BoxWithConstraints
-            val big = minOf(maxWidth * 0.76f, maxHeight / 1.4f) // owner, Dec 28: bigger (was 0.54 of the width); the side cards still peek in
+            val big = minOf(maxWidth * 0.78f, maxHeight / 1.4f) // owner, Dec 28: the size they outlined on a screenshot (was 0.54 of the width)
             val near = big * 0.62f   // middle → first side card
             val far = big * 0.36f    // first → second side card
             val stepPx = with(LocalDensity.current) { near.toPx() }.coerceAtLeast(1f)
