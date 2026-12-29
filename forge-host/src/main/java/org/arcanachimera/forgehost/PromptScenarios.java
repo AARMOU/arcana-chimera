@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-visibility", "Z-krrik-extort", "Z-replicate-one", "Z-replicate-two", "Z-replicate-none", "Z-offspring-short", "Z-offspring-paid", "Z-kicker-short", "Z-kicker-paid", "Z-tutor-text", "Z-transmuter-card", "Z-transmuter-token", "Z-transmuter-token-hand", "Z-targets-none", "Z-targets-some", "Z-hits-yours", "Z-undo-casts")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-visibility", "Z-krrik-extort", "Z-replicate-one", "Z-replicate-two", "Z-replicate-none", "Z-offspring-short", "Z-offspring-paid", "Z-kicker-short", "Z-kicker-paid", "Z-tutor-text", "Z-transmuter-card", "Z-transmuter-token", "Z-transmuter-token-hand", "Z-targets-none", "Z-targets-some", "Z-hits-yours", "Z-undo-casts", "Z-added-abilities")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -57,7 +57,7 @@ public final class PromptScenarios {
                     : name.equals("Z-offspring-paid") ? extraCost("Agate Instigator", "", "Mountain", 4, 2, -1)
                     : name.equals("Z-kicker-short") ? extraCost("Goblin Bushwhacker", "", "Mountain", 1, 1)
                     : name.equals("Z-kicker-paid") ? extraCost("Goblin Bushwhacker", "", "Mountain", 2, 1, -2)
-                    : name.equals("Z-undo-casts") ? undoCasts() : name.equals("Z-hits-yours") ? hitsYours() : name.startsWith("Z-targets") ? legalTargets(name.endsWith("some")) : name.startsWith("Z-transmuter") ? transmuter(!name.equals("Z-transmuter-card"), name.endsWith("hand")) : name.equals("Z-tutor-text") ? tutorText() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("Z-added-abilities") ? addedAbilities() : name.equals("Z-undo-casts") ? undoCasts() : name.equals("Z-hits-yours") ? hitsYours() : name.startsWith("Z-targets") ? legalTargets(name.endsWith("some")) : name.startsWith("Z-transmuter") ? transmuter(!name.equals("Z-transmuter-card"), name.endsWith("hand")) : name.equals("Z-tutor-text") ? tutorText() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1608,6 +1608,34 @@ public final class PromptScenarios {
                 if (any != hits.contains(n)) wrong.add(n + "=" + any);
             }
             return wrong.isEmpty() ? "PASS: " + names.size() + " cards" : "FAIL: " + wrong;
+        } finally { s.close(); }
+    }
+
+    /** Owner, Dec 28: a card's view lists what it has gained and from what, and never its own printed abilities as gained. */
+    private static String addedAbilities() throws Exception {
+        Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true", "humanlife=40", "ailife=40",
+                "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY,
+                "humanbattlefield=Serra Angel;Llanowar Elves;Concordant Crossroads;Cryptolith Rite;Dionus, Elvish Archdruid;Forest", "humanhand=", "aibattlefield=", "aihand="), "Serra Angel");
+        try {
+            while (true) {
+                JSONObject m = s.next(60);
+                if (!interactive(m) || !hasCard(m, "Serra Angel")) continue;
+                JSONObject cards = m.getJSONObject("state").getJSONObject("cards");
+                java.util.Map<String, String> got = new java.util.TreeMap<>();
+                for (String id : cards.keySet()) {
+                    JSONObject c = cards.getJSONObject(id); JSONArray a = c.optJSONArray("chimeraAdded");
+                    if (a != null) got.put(c.optString("name"), a.toString());
+                }
+                String angel = got.getOrDefault("Serra Angel", ""), elves = got.getOrDefault("Llanowar Elves", ""), forest = got.getOrDefault("Forest", "");
+                System.out.println("  " + got);
+                List<String> wrong = new ArrayList<>();
+                if (!angel.contains("Haste") || !angel.contains("Concordant Crossroads")) wrong.add("no haste from Concordant Crossroads");
+                if (!angel.contains("Add") || !angel.contains("Cryptolith Rite")) wrong.add("no mana ability from Cryptolith Rite");
+                if (angel.contains("Flying") || angel.contains("Vigilance")) wrong.add("printed keywords listed as gained");
+                if (!elves.contains("becomes tapped") || !elves.contains("Dionus")) wrong.add("no trigger from Dionus");
+                if (!forest.isEmpty()) wrong.add("Forest gained " + forest);
+                return wrong.isEmpty() ? "PASS: " + got.size() + " cards with gained abilities" : "FAIL: " + wrong + " " + got;
+            }
         } finally { s.close(); }
     }
 

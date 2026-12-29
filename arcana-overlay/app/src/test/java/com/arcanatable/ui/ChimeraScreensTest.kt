@@ -147,4 +147,32 @@ class ChimeraPinchScreensTest {
         rule.onNodeWithText("Animar cast", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Grizzly Bears deals", substring = true).assertExists()
     }
+
+    private val rich = GameCard(1, "Serra Angel", "Creature — Angel", Color(0xFFC9B98A), oracleText = "Flying, vigilance", power = "8", toughness = "8", basePower = 4, baseToughness = 4,
+        counters = mapOf("+1/+1" to 2, "shield" to 1), damage = 3, attachments = listOf("Lightning Greaves (Equipment)"), facts = listOf("Goaded by AI · Bello: must attack, and not them if able"),
+        added = listOf(CardAddition("Haste: This creature can attack and {T} as soon as it comes under your control.", "Lightning Greaves"), CardAddition("{T}: Add one mana of any color.", "Cryptolith Rite")))
+
+    @Test fun cardDetails() {
+        rule.setContent { ChimeraCardView(rich, {}) }
+        rule.waitForIdle(); shoot(rule.activity, "card-1-view")
+        for (t in listOf("Counters", "Added abilities", "from Cryptolith Rite", "Lightning Greaves (Equipment)")) rule.onAllNodesWithText(t, substring = true).onFirst().performScrollTo().assertIsDisplayed()
+        shoot(rule.activity, "card-2-end")
+    }
+
+    @Test fun actionSheetDetails() {
+        rule.setContent { ArgentumActionSheet(card = rich, choices = StudioPreviews.actions(), hidManaAbilities = false, busy = false, onChoose = {}, onDismiss = {}) }
+        rule.waitForIdle(); shoot(rule.activity, "card-3-sheet")
+        rule.onNodeWithTag("card-details", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun plainCard() { rule.setContent { ChimeraCardView(cards[0].copy(oracleText = "Trample"), {}) }; rule.waitForIdle(); shoot(rule.activity, "card-4-plain") }
+
+    @Test fun revealed() {
+        val list = JSONArray(listOf("Forest", "Island", "Serra Angel").map { JSONObject().put("name", it).put("typeLine", "Card") })
+        ChimeraRevealedCards.clear(); ChimeraRevealedCards.receive(JSONObject().put("title", "AI · Bello's library · Cultivate").put("cards", list))
+        rule.setContent { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) { ChimeraRevealedPopup(null, 60f) } }
+        rule.mainClock.advanceTimeBy(600); shoot(rule.activity, "reveal")
+        rule.onNodeWithText("From AI · Bello's library").assertIsDisplayed()
+        ChimeraRevealedCards.clear()
+    }
 }

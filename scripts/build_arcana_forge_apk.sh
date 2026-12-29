@@ -154,6 +154,7 @@ cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraRevealLayoutTe
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraPartnersTest.kt" "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraPopupLayoutTest.kt" "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraLogSearchTest.kt" "$APP/src/test/java/com/arcanatable/"
+cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraCardPanelTest.kt" "$APP/src/test/java/com/arcanatable/"
 mkdir -p "$APP/src/test/java/com/arcanatable/ui"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ui/ChimeraScreensTest.kt" "$APP/src/test/java/com/arcanatable/ui/"
 mkdir -p "$APP/src/test/java/com/arcanatable/engine"
@@ -219,6 +220,7 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraTapSpace.kt" "
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPopupLayout.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: compact pop-ups whose buttons never overlap
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPinch.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: pinch sets the exact card size
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraLogSearch.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: search and filter the game log
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraCardPanel.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: cards on a panel, with what they have gained
 python3 "$ROOT/scripts/patch_revealed_hands.py" "$APP" # owner, Dec 20: hands you may see (Telepathy) under REVEALED
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraNames.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_card_names.py" "$APP" # owner, Dec 20: accent-free card names (Lorien Revealed)
@@ -238,6 +240,7 @@ python3 "$ROOT/scripts/patch_tap_space.py" "$APP" # owner, Dec 28: room to tap i
 python3 "$ROOT/scripts/patch_pinch.py" "$APP" # owner, Dec 28: pinch the board, table and hand to any size
 python3 "$ROOT/scripts/patch_log_search.py" "$APP" # owner, Dec 28: search and filters over the whole game's log
 python3 "$ROOT/scripts/patch_table_scroll.py" "$APP" # owner, Dec 28: the table stays where you scroll it
+python3 "$ROOT/scripts/patch_card_panel.py" "$APP" # owner, Dec 28: readable card pop-ups; a tapped card lists what it has gained
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

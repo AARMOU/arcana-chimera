@@ -176,15 +176,19 @@ internal fun BoxScope.ChimeraRevealedPopup(playKey: Int?, seconds: Float) {
         exit = fadeOut(tween(250)), modifier = Modifier.align(Alignment.Center).testTag("chimera-revealed")) {
         val r = last ?: return@AnimatedVisibility
         val screen = LocalConfiguration.current
-        val fit = ChimeraRevealLayout.fit(r.cards.size, screen.screenWidthDp * 0.92f, screen.screenHeightDp * 0.55f)
-        val width = if (r.cards.isEmpty()) 230f else maxOf(230f, fit.cardWidth * fit.columns + ChimeraRevealLayout.GAP * (fit.columns - 1))
+        val fit = ChimeraRevealLayout.fit(r.cards.size, screen.screenWidthDp * 0.96f - 28f, screen.screenHeightDp * 0.5f)
+        val width = if (r.cards.isEmpty()) 260f else maxOf(260f, fit.cardWidth * fit.columns + ChimeraRevealLayout.GAP * (fit.columns - 1))
         val color = TurnColors.forSeat(r.yours)
-        Column(Modifier.width(width.dp).pointerInput(r) {
+        val (place, by) = revealWords(r.title)
+        Column(Modifier.width((width + 28f).dp).pointerInput(r) {
             detectTapGestures(onTap = { ChimeraRevealedCards.dismiss(r) }, onPress = { holding = true; tryAwaitRelease(); holding = false })
-        }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (r.cards.size > 1) "REVEALED · ${r.cards.size} CARDS" else "REVEALED", color = color, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        }.chimeraCardPanel(color), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (r.cards.size > 1) "REVEALED · ${r.cards.size} CARDS" else "REVEALED", color = color, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            Text(place, color = SoftWhite, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            Text((listOfNotNull(by) + r.items).joinToString("\n"), color = Color(0xFFB9C6C1), fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 8.dp))
             if (r.cards.isNotEmpty()) Column(
-                Modifier.heightIn(max = (screen.screenHeightDp * 0.56f).dp).then(if (fit.scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                Modifier.heightIn(max = (screen.screenHeightDp * 0.51f).dp).then(if (fit.scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(ChimeraRevealLayout.GAP.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 r.cards.chunked(fit.columns).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(ChimeraRevealLayout.GAP.dp)) {
@@ -199,10 +203,18 @@ internal fun BoxScope.ChimeraRevealedPopup(playKey: Int?, seconds: Float) {
                     }
                 }
             }
-            Text((r.items + r.title).joinToString("\n"), color = SoftWhite, fontSize = 12.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCC101615)).padding(horizontal = 8.dp, vertical = 3.dp))
+            ChimeraPanelHint("Tap to close · hold to keep reading")
         }
     }
+}
+
+private val REVEAL_PLACE = Regex("^(.*(?:library|hand|graveyard|exile|sideboard|command zone)) · (.+)$", RegexOption.IGNORE_CASE)
+
+/** "AI · Bello's library · Cultivate" as "From AI · Bello's library" and "by Cultivate". */
+internal fun revealWords(title: String): Pair<String, String?> {
+    val m = REVEAL_PLACE.find(title.trim()) ?: return title to null
+    val place = m.groupValues[1].let { if (it.startsWith("Your ")) "your " + it.drop(5) else it }
+    return "From $place" to "by ${m.groupValues[2]}"
 }
 
 /** Options › Card pop-ups: the played-card and revealed-card switches and times (also in Studio › Game). */

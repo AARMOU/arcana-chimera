@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,7 +114,7 @@ internal object ChimeraChoice {
 @Composable
 internal fun ChimeraChoiceCards(entries: List<ChimeraChoice.Entry>) {
     if (entries.isNotEmpty()) {
-        Text("TAP A NAME TO SEE THE CARD", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Text("Tap a name to see the card", color = SoftWhite, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             entries.forEach { e ->
                 val label = e.name + (e.text?.let { t -> " · " + (if (t.length > 32) t.take(31) + "…" else t) } ?: "")
@@ -130,14 +132,14 @@ internal fun ChimeraChoiceCards(entries: List<ChimeraChoice.Entry>) {
 internal fun ChimeraCardPop(name: String, image: String?, text: String?, onDismiss: () -> Unit) {
     val screen = LocalConfiguration.current
     // Owner, Nov 19: a large view of the card. As big as the screen allows, not capped at phone size.
-    val w = minOf(screen.screenWidthDp * 0.92f, screen.screenHeightDp * (if (text != null) 0.5f else 0.64f), 560f).dp
+    val w = minOf(screen.screenWidthDp * 0.94f - 28f, screen.screenHeightDp * (if (text != null) 0.42f else 0.56f), 560f).dp
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(w + 28.dp).chimeraCardPanel(), horizontalAlignment = Alignment.CenterHorizontally) {
                 PickFace(PickCard(name, name, image, group = "Choice", groupOrder = 0), Modifier.width(w).aspectRatio(0.716f).clip(RoundedCornerShape(14.dp)))
-                if (text != null) Text(text, color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.widthIn(max = w + 40.dp).padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xEE101615)).padding(12.dp))
-                Text("Tap anywhere to close", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                if (text != null) Text(text, color = SoftWhite, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                    .heightIn(max = (screen.screenHeightDp * 0.25f).dp).verticalScroll(rememberScrollState()))
+                ChimeraPanelHint("Tap to close")
             }
         }
     }

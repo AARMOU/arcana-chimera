@@ -407,7 +407,7 @@ internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, 
             }
         }
         Text("${c + 1} of ${n} · swipe or tap a side card" + if (selectable) " · tap the middle card to put it on the bottom" else "",
-            color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).fillMaxWidth())
+            color = SoftWhite, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).fillMaxWidth())
     }
 }
 

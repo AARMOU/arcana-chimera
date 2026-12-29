@@ -3354,6 +3354,7 @@ public final class ArcanaForgeHost {
         if (v.isExertedThisTurn()) f.add("Exerted: won't untap next untap step", "Exerted");
         if (c.isSuspected()) f.add("Suspected: has menace and can't block", "Suspected");
         if (c.isRingBearer()) f.add("Ring-bearer", "Ring-bearer");
+        if (inPlay && c.hasRemoveIntrinsic()) f.add("Has lost its printed abilities", null);
         if (c.isMonstrous()) f.add("Monstrous", null);
         if (c.isRenowned()) f.add("Renowned", null);
         if (c.isSaddled()) f.add("Saddled", "Saddled");
@@ -3397,6 +3398,57 @@ public final class ArcanaForgeHost {
         if (c.hasKeyword(forge.game.keyword.Keyword.STORM) && c.getGame() != null)
             f.add("Spells cast this turn: " + c.getGame().getStack().getSpellsCastThisTurn().size(), null);
         return f;
+    }
+
+    /** Names of the permanents and effects whose static abilities give things out, by the ability's id (this game). */
+    private final Map<Long, String> staticSources = new java.util.concurrent.ConcurrentHashMap<>();
+    private Game staticSourcesOf;
+
+    private String sourceOf(Game game, long staticId) {
+        if (staticId <= 0 || game == null) return "";
+        if (staticSourcesOf != game) { staticSources.clear(); staticSourcesOf = game; }
+        String known = staticSources.get(staticId);
+        if (known != null) return known;
+        for (ZoneType z : new ZoneType[] { ZoneType.Battlefield, ZoneType.Command })
+            for (Card s : game.getCardsIn(z)) for (forge.game.staticability.StaticAbility st : s.getStaticAbilities())
+                staticSources.putIfAbsent((long) st.getId(), s.isFaceDown() ? "" : s.getName().replaceAll("'s Effect$|\\s*\\(\\d+\\)'s Effect$", ""));
+        return staticSources.computeIfAbsent(staticId, k -> "");
+    }
+
+    private static final Map<String, String> REMINDERS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Owner, Dec 28 ("when you tap on a card to view it... display all added abilities, counters, etc"): every keyword and
+     * ability the card has now that isn't its own, each as {"text":..,"source":..}; the source is empty when Forge doesn't
+     * keep it (an effect that lasts until end of turn). Nothing is read for a card nothing has changed.
+     */
+    private JSONArray added(Card c) throws Exception {
+        JSONArray out = new JSONArray();
+        if (c.isChimeraDormant()) return out;
+        java.util.LinkedHashMap<String, String> found = new java.util.LinkedHashMap<>();
+        java.util.Set<String> own = new java.util.HashSet<>();
+        for (forge.game.keyword.KeywordInterface k : c.getCurrentState().getIntrinsicKeywords()) own.add(k.getOriginal());
+        for (forge.game.keyword.KeywordInterface k : c.getKeywords()) {
+            if (k == null || k.getTitle() == null || k.getTitle().trim().isEmpty() || own.contains(k.getOriginal())) continue;
+            String title = k.getTitle().trim();
+            String reminder = REMINDERS.computeIfAbsent(k.getOriginal(), o -> { String r = k.getReminderText(); return r == null ? "" : plain(r.replaceAll("^\\s*\\(|\\)\\s*$", "")); });
+            found.putIfAbsent(reminder.isEmpty() ? title : title + ": " + reminder, k.getStatic() == null ? "" : sourceOf(c.getGame(), k.getStatic().getId()));
+        }
+        for (com.google.common.collect.Table.Cell<Long, Long, forge.game.card.ICardTraitChanges> cell : c.getChangedCardTraits().cellSet()) {
+            if (!(cell.getValue() instanceof forge.game.card.CardTraitChanges t)) continue;
+            String from = sourceOf(c.getGame(), cell.getColumnKey());
+            for (SpellAbility a : t.getAbilities()) addTrait(found, a.toString(), from);
+            for (forge.game.trigger.Trigger a : t.getTriggers()) addTrait(found, a.toString(), from);
+            for (forge.game.replacement.ReplacementEffect a : t.getReplacements()) addTrait(found, a.toString(), from);
+            for (forge.game.staticability.StaticAbility a : t.getStaticAbilities()) addTrait(found, a.toString(), from);
+        }
+        for (Map.Entry<String, String> f : found.entrySet()) if (out.length() < 16) out.put(new JSONObject().put("text", f.getKey()).put("source", f.getValue()));
+        return out;
+    }
+
+    private static void addTrait(Map<String, String> found, String text, String from) {
+        String t = text == null ? "" : plain(text.trim());
+        if (!t.isEmpty()) found.putIfAbsent(t, from);
     }
 
     private static String join(String a, String b) { return (a == null ? "" : a) + (b == null || b.isEmpty() ? "" : ", " + b); }
@@ -3628,6 +3680,8 @@ public final class ArcanaForgeHost {
             Facts f = facts(c, youPlayer());
             if (!f.lines.isEmpty()) card.put("chimeraFacts", new JSONArray(f.lines));
             if (!f.tags.isEmpty()) card.put("chimeraTags", new JSONArray(f.tags));
+            JSONArray more = added(c);
+            if (more.length() > 0) card.put("chimeraAdded", more);
         } catch (RuntimeException ignored) { } // a card mid-change: its facts come with the next table
         String copy = copyKind(c);
         if (copy != null) card.put("chimeraCopy", copy);

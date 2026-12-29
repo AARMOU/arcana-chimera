@@ -89,7 +89,7 @@ internal object ChimeraCardMarks {
     }
 
     /** What makes two same-named permanents look different: kept apart in grouped lists. */
-    fun key(card: GameCard): String = listOf(card.copyNote, card.facts.joinToString(), counters(card).joinToString(), attachments(card).joinToString(), card.power, card.toughness,
+    fun key(card: GameCard): String = listOf(card.copyNote, card.facts.joinToString(), card.added.joinToString(), counters(card).joinToString(), attachments(card).joinToString(), card.power, card.toughness,
         card.keywords.sorted().joinToString(), card.damage).joinToString("|")
 }
 
