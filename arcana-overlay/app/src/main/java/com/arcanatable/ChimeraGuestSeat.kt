@@ -130,8 +130,8 @@ internal fun TableController.ChimeraGuestRejoinPrompt() {
         title = { Text("Rejoin your game?") },
         text = { Text("The app was closed during your online game in room ${saved.code}. Rejoin to take back your seat " +
             "(player ${saved.seat + 1}). The host keeps an empty seat for up to 45 minutes.") },
-        confirmButton = { TextButton(onClick = { chimeraRejoinOnlineGame(saved) }) { Text("REJOIN") } },
-        dismissButton = { TextButton(onClick = {
+        confirmButton = { ChimeraTextButton(onClick = { chimeraRejoinOnlineGame(saved) }) { Text("REJOIN") } },
+        dismissButton = { ChimeraTextButton(onClick = {
             ChimeraGuestSeat.clear(context)
             recordDiagnostic("Multiplayer rejoin declined", DiagnosticCategory.ACTION)
         }) { Text("LEAVE GAME") } },

@@ -189,7 +189,7 @@ fun ChimeraTokenArtPicker(onDismiss: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
                         placeholder = { Text("Token name, e.g. Treasure", color = Muted) })
-                    TextButton(onClick = { ChimeraArt.tokenBase(query).takeIf { it.isNotEmpty() }?.let { searched = it } }) { Text("Find") }
+                    ChimeraTextButton(onClick = { ChimeraArt.tokenBase(query).takeIf { it.isNotEmpty() }?.let { searched = it } }) { Text("Find") }
                 }
                 val name = searched
                 val list = printings
@@ -203,7 +203,7 @@ fun ChimeraTokenArtPicker(onDismiss: () -> Unit) {
                                 Column(Modifier.clip(RoundedCornerShape(8.dp))) {
                                     CardArt(image, Modifier.fillMaxWidth().aspectRatio(0.716f).clickable { query = label; searched = label }, ContentScale.Fit, fallbackName = label)
                                     Text(label, color = SoftWhite, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
-                                    TextButton(onClick = { ChimeraArt.set(key, null); choices = ChimeraArt.tokenChoices() }) { Text("Use default", fontSize = 11.sp) }
+                                    ChimeraTextButton(onClick = { ChimeraArt.set(key, null); choices = ChimeraArt.tokenChoices() }) { Text("Use default", fontSize = 11.sp) }
                                 }
                             }
                         }
@@ -229,8 +229,8 @@ fun ChimeraTokenArtPicker(onDismiss: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { searched = null; printings = null; problem = null }, enabled = searched != null) { Text("Your choices") }
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    ChimeraTextButton(onClick = { searched = null; printings = null; problem = null }, enabled = searched != null) { Text("Your choices") }
+                    ChimeraTextButton(onClick = onDismiss) { Text("Close") }
                 }
             }
         }
@@ -275,8 +275,8 @@ fun ChimeraArtPicker(name: String, onDismiss: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { ChimeraArt.set(name, null); current = null; onDismiss() }, enabled = current != null) { Text("Use default art") }
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    ChimeraTextButton(onClick = { ChimeraArt.set(name, null); current = null; onDismiss() }, enabled = current != null) { Text("Use default art") }
+                    ChimeraTextButton(onClick = onDismiss) { Text("Close") }
                 }
             }
         }

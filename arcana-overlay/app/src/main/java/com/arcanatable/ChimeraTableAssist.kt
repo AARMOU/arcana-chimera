@@ -258,7 +258,7 @@ internal fun TableController.ChimeraPermanentPopups() {
     }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 52.dp, start = 12.dp, end = 12.dp),
         contentAlignment = Alignment.TopCenter) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             items.toList().forEach { p ->
                 Row(Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel.copy(alpha = 0.96f))
                     .border(1.dp, Mint.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
@@ -269,7 +269,7 @@ internal fun TableController.ChimeraPermanentPopups() {
                         onLongClick = {}, showCounters = false)
                     Text(p.text, color = SoftWhite, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
-                    Text("✕", color = Muted, fontSize = 14.sp, modifier = Modifier.clickable { ChimeraPopups.dismiss(p) }.padding(6.dp))
+                    Text("✕", color = Muted, fontSize = 14.sp, modifier = Modifier.clickable { ChimeraPopups.dismiss(p) }.padding(horizontal = 16.dp, vertical = 14.dp))
                 }
             }
         }

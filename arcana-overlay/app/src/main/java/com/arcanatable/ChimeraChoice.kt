@@ -113,12 +113,12 @@ internal object ChimeraChoice {
 internal fun ChimeraChoiceCards(entries: List<ChimeraChoice.Entry>) {
     if (entries.isNotEmpty()) {
         Text("TAP A NAME TO SEE THE CARD", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             entries.forEach { e ->
                 val label = e.name + (e.text?.let { t -> " · " + (if (t.length > 32) t.take(31) + "…" else t) } ?: "")
                 Text(label, color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(PanelLight).clickable { ChimeraChoice.open = e }
-                        .heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 9.dp).testTag("chimera-choice-card"))
+                        .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 15.dp).testTag("chimera-choice-card"))
             }
         }
     }

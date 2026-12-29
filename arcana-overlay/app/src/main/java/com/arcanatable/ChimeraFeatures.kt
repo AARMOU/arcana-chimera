@@ -327,7 +327,7 @@ private fun ChimeraWindow(title: String, onDismiss: () -> Unit, tag: String, con
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = SoftWhite, fontSize = 17.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
                 Text("CLOSE", color = Mint, fontSize = 13.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onDismiss).padding(horizontal = 12.dp, vertical = 12.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onDismiss).padding(horizontal = 16.dp, vertical = 16.dp))
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = content)
         }
@@ -346,7 +346,7 @@ private fun Line(text: String, color: Color = SoftWhite, size: Int = 13, bold: B
 private fun Chip(text: String, on: Boolean = false, onClick: () -> Unit) = Text(text, color = if (on) Ink else SoftWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold,
     maxLines = 1, overflow = TextOverflow.Ellipsis,
     modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) Mint else PanelLight).clickable(onClick = onClick)
-        .heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 9.dp))
+        .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 15.dp))
 
 /** Everything this file draws on the table: the shortcut buttons, the windows and the game history recorder. */
 @Composable
@@ -371,7 +371,6 @@ internal fun TableController.ChimeraFeatureLayer() {
     if (ChimeraFeatures.statsOpen) DeckStatsWindow()
     if (ChimeraFeatures.historyOpen) HistoryWindow()
     if (ChimeraLegal.open) ChimeraLegalDialog()
-    ChimeraRevealedCardsWindow() // owner, Dec 20: cards Forge showed you (Peek, a tutor's reveal...)
     ChimeraKnownLibraryOpener() // owner, Dec 21: your top card tapped on your area or in the hand drawer
 }
 
@@ -474,7 +473,7 @@ private fun TableController.RevealWindow() {
             groups.toSortedMap(compareBy<String> { listOf("Creature", "Planeswalker", "Instant", "Sorcery", "Artifact", "Enchantment", "Battle", "Land", "Other").indexOf(it) })
                 .forEach { (type, list) ->
                     Line("$type (${list.sumOf { it.second }})", Muted, 11, true)
-                    FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         list.sortedBy { it.first }.forEach { (name, n) -> Chip(if (n > 1) "$n × $name" else name) { pop = name } }
                     }
                 }

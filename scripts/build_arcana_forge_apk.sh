@@ -210,6 +210,7 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraJudge.kt" "$AP
 python3 "$ROOT/scripts/patch_rules_judge.py" "$APP" # owner, Dec 19: rules judge (why a card left play) in the game log
 python3 "$ROOT/scripts/patch_multiplayer_formats.py" "$APP" # owner, Dec 20: every format in multiplayer rooms
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraRevealedCards.kt" "$APP/src/main/java/com/arcanatable/"
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraTapSpace.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: room to tap in pop-ups
 python3 "$ROOT/scripts/patch_revealed_hands.py" "$APP" # owner, Dec 20: hands you may see (Telepathy) under REVEALED
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraNames.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_card_names.py" "$APP" # owner, Dec 20: accent-free card names (Lorien Revealed)
@@ -223,7 +224,9 @@ python3 "$ROOT/scripts/patch_two_commanders.py" "$APP" # owner, Dec 27: Partner,
 python3 "$ROOT/scripts/patch_copies.py" "$APP" # owner, Dec 28: a COPY tag on every copy, and commanders by their own name
 python3 "$ROOT/scripts/patch_play_highlight.py" "$APP" # owner, Dec 28: green only on what you can play or use now
 python3 "$ROOT/scripts/patch_auto_pass_stops.py" "$APP" # owner, Dec 28: auto-pass stops for board wipes; VIEW TABLE on yes/no questions
-python3 "$ROOT/scripts/patch_hand_grid_fill.py" "$APP" # owner, Dec 28: the grid hand fills the whole drawer
+python3 "$ROOT/scripts/patch_card_popups.py" "$APP" # owner, Dec 28: revealed cards pop up like played cards; both set in Options
+python3 "$ROOT/scripts/patch_forget_game.py" "$APP" # owner, Dec 28: nothing from an old game carries over
+python3 "$ROOT/scripts/patch_tap_space.py" "$APP" # owner, Dec 28: room to tap in every pop-up; after the other patches
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

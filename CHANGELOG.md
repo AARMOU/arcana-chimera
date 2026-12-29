@@ -11,7 +11,6 @@ What players will notice in each Arcana Table build. The source for each build i
 - Cards show their current state and choices: goaded, detained, exerted, suspected, saddled, a chosen color, type, number, player or card name, Class level and more. The enlarged card lists all of it, including what the card exiled.
 - Players show public effects such as hexproof, no maximum hand size, extra turns, and Auras and Curses on them.
 - Cards on the opening hand and mulligan screen are bigger: about 45% wider on a phone.
-- The hand drawer's grid always uses the whole drawer: the largest cards that fit, spread over its full width and height.
 - Modal spells on the stack show the chosen modes, and X spells show X.
 - Choosing what to return to your hand warns you when tokens are among the choices, and a note says when a returned token left the game. A note also says when an effect found no card in your hand to put onto the battlefield.
 
@@ -20,6 +19,10 @@ What players will notice in each Arcana Table build. The source for each build i
 - Spells and abilities with no legal target are no longer highlighted, and the card says why.
 - "Pass to my turn" stops when an opponent's spell or ability would hit your permanents without targeting them, such as a board wipe.
 - Yes/no questions, including the command zone question, have a VIEW TABLE button.
+- Revealed cards now look and act like the played-card pop-up: no button, they leave by themselves, a tap closes them and holding keeps them. The recent-plays strip can show them again.
+- Options has a Card pop-ups section: played cards and revealed cards each have an on/off switch and a time.
+- Options in pop-ups, menus and card actions are taller and spaced apart, so they are easier to tap.
+- When a game ends, its auto-pass stops and repeated answers are forgotten. The log, recent plays and everything else from it are cleared when you leave or start another.
 - Dividing mana between colors no longer ends the game.
 - Commanders always show their own name, even while copying another creature.
 - Phased-out permanents stay visible, marked PHASED OUT. They used to disappear from the table.

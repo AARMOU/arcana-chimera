@@ -1034,7 +1034,7 @@ public final class ArcanaForgeHost {
                 // for its seat and the game start again first, then the table and any open question as usual.
                 if (message.optBoolean("resume") && resumeLobby != null && resumeStarted != null) {
                     sink.accept(new JSONObject(resumeLobby.toString()));
-                    sink.accept(new JSONObject(resumeStarted.toString()));
+                    sink.accept(new JSONObject(resumeStarted.toString()).put("chimeraResumed", true)); // the same game: the app keeps its stops
                     lastPrompted = null;
                 }
                 Input now = you.getInputQueue().getActualInput(you);

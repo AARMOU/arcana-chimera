@@ -522,7 +522,7 @@ private fun TLabel(s: String) = Text(s, color = Color(0xFF9DB0AA), fontSize = 12
 @Composable
 private fun TChip(s: String, on: Boolean, tag: String, click: () -> Unit) = Text(s, color = if (on) Color(0xFF0B0F0E) else Color.White, fontSize = 13.sp,
     fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Color(0xFF89E3B0) else Color(0xFF26302D))
-        .clickable(onClick = click).heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag))
+        .clickable(onClick = click).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp).testTag(tag))
 
 @Composable
 internal fun ChimeraTerminalSettings(onDismiss: () -> Unit) {
@@ -533,11 +533,11 @@ internal fun ChimeraTerminalSettings(onDismiss: () -> Unit) {
             .verticalScroll(rememberScrollState()).padding(16.dp).testTag("terminal-settings"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Terminal settings", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
             TLabel("LAYOUT")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 p.LAYOUTS.forEach { (id, name) -> TChip(name, p.layout == id, "terminal-layout-$id") { p.changeLayout(id) } }
             }
             TLabel("COLOURS")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 p.THEMES.forEach { (id, name) -> TChip(name, p.theme == id, "terminal-theme-$id") { p.changeTheme(id) } }
             }
             if (p.theme == "custom") FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

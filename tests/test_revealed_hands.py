@@ -42,7 +42,7 @@ def test_app_shows_reveals_in_a_window():
     kt = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraRevealedCards.kt").read_text()
     features = (ROOT / "arcana-overlay/app/src/main/java/com/arcanatable/ChimeraFeatures.kt").read_text()
     patch = (ROOT / "scripts/patch_revealed_hands.py").read_text()
-    assert "fun receive(message: JSONObject)" in kt and "ChimeraRevealedCardsWindow()" in features
+    assert "fun receive(message: JSONObject, popup: Boolean = true)" in kt and "fun BoxScope.ChimeraRevealedPopup(" in kt and "ChimeraRevealedCardsWindow" not in features
     assert '"chimeraRevealCards" -> ChimeraRevealedCards.receive(incoming)' in patch
     assert "ChimeraRevealedCards.kt" in (ROOT / "scripts/build_arcana_forge_apk.sh").read_text()
 

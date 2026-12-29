@@ -55,6 +55,12 @@ internal object ChimeraPhaseStops {
         prefs?.edit()?.putStringSet("stops", stops)?.apply()
     }
 
+    /** Owner, Dec 28: stops belong to one game; they're forgotten when it ends. */
+    fun clear() {
+        stops = emptySet(); menuFor = null; skip = null
+        prefs?.edit()?.remove("stops")?.apply()
+    }
+
     fun phaseOf(step: String): String? = when (step.uppercase().replace(' ', '_')) {
         "UNTAP", "UPKEEP", "DRAW" -> "BEGIN"
         "PRECOMBAT_MAIN" -> "MAIN 1"
@@ -98,7 +104,7 @@ internal fun ChimeraPhaseStopMenu() {
             Column {
                 Text("\"Pass to my turn\" stops here so you can act.", color = Muted)
                 listOf("mine:$phase" to "Stop here on my turn", "opp:$phase" to "Stop here on opponents' turns").forEach { (key, label) ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { ChimeraPhaseStops.set(key, key !in ChimeraPhaseStops.stops) },
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 52.dp).clickable { ChimeraPhaseStops.set(key, key !in ChimeraPhaseStops.stops) },
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(key in ChimeraPhaseStops.stops, { ChimeraPhaseStops.set(key, it) })
                         Text(label, modifier = Modifier.padding(start = 4.dp))
@@ -106,7 +112,7 @@ internal fun ChimeraPhaseStopMenu() {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { ChimeraPhaseStops.menuFor = null }) { Text("Done") } })
+        confirmButton = { ChimeraTextButton(onClick = { ChimeraPhaseStops.menuFor = null }) { Text("Done") } })
 }
 
 // ------------------------------------------------------------------ Concede (owner, Nov 9: replaces "Propose ending the game")
@@ -121,6 +127,48 @@ internal fun ChimeraConcedeDialog(onConcede: () -> Unit) {
     AlertDialog(onDismissRequest = { ChimeraConcede.asking = false },
         title = { Text("Concede this game?") },
         text = { Text("You lose this game. This can't be undone. You can stay and watch, or leave from the menu.") },
-        confirmButton = { TextButton(onClick = { ChimeraConcede.asking = false; onConcede() }) { Text("Concede", color = androidx.compose.ui.graphics.Color(0xFFE9978B)) } },
-        dismissButton = { TextButton(onClick = { ChimeraConcede.asking = false }) { Text("Cancel") } })
+        confirmButton = { ChimeraTextButton(onClick = { ChimeraConcede.asking = false; onConcede() }) { Text("Concede", color = androidx.compose.ui.graphics.Color(0xFFE9978B)) } },
+        dismissButton = { ChimeraTextButton(onClick = { ChimeraConcede.asking = false }) { Text("Cancel") } })
+}
+
+// ------------------------------------------------------------------ nothing carries over between games (owner, Dec 28)
+
+/**
+ * The game is over: its auto-pass stops, "always" and "same again" answers go now. Some were kept by turn number, so an
+ * answer from an old game could repeat itself in the next one. The final board and log stay until you leave.
+ */
+internal fun TableController.chimeraForgetChoices() {
+    ChimeraPhaseStops.clear()
+    ChimeraPlayState.newGame()
+    ChimeraAlways.update(null)
+    ChimeraConcede.asking = false
+    passToMyTurnFrom = null
+    chimeraPassSent = false
+    argentumAutoYes = emptyMap()
+    argentumLastTargetPrompt = ""; argentumSameTargets = null
+    argentumLastOption = "" to ""; argentumSameOption = null
+    argentumLastDamageTurn = -1; argentumAcceptDamageTurn = -1
+}
+
+/** Leaving a finished game, or a new one starting: everything else from the old one. [keepChoices]: it can be resumed. */
+internal fun TableController.chimeraForgetGame(keepChoices: Boolean = false) {
+    if (!keepChoices) chimeraForgetChoices()
+    ChimeraRevealedCards.clear(); ChimeraPopups.clear(); ChimeraCommanders.clear()
+    ChimeraPlayerStatus.clear(); ChimeraKnownLibrary.clear()
+    ChimeraFollow.defenderIds = emptySet(); ChimeraFollow.pausedTurn = Int.MIN_VALUE
+    ChimeraUndoState.update(false, 0, "")
+    ChimeraCoach.open = false; ChimeraCoach.answer = null
+    ChimeraReveal.data = null; ChimeraFeatures.revealOpen = false; ChimeraFeatures.boardOpen = false
+    ChimeraChoice.open = null
+    playPopup = null; playFeed = emptyList(); playBanner = null; recapText = null; aiRecaps = emptyList()
+    argentumActionChoices = emptyList(); argentumActionCard = null; argentumComposer = null; argentumXChecking = null
+    argentumAttackPlan = null; argentumBlockPlan = null; argentumStackUse = null; argentumDeferredDecisionId = null
+    argentumUndoAvailable = false; argentumNextStop = null
+    argentumMulliganPrompt = false; argentumOpeningHand = emptyList()
+    argentumBottomCardIds = null; argentumBottomCardCount = 0; argentumBottomSelection = emptySet()
+    highlightedHandCardId = null; preview = null; zoneDialog = null
+    stackOpen = false; logOpen = false
+    gameLog = listOf("New game")
+    turnNumber = 1; phaseIndex = 0
+    if (!keepChoices) { elapsedGameSeconds = 0; elapsedTurnSeconds = 0 }
 }
