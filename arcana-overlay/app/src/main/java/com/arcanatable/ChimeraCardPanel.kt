@@ -94,7 +94,7 @@ internal fun ChimeraCardDetails(card: GameCard, modifier: Modifier = Modifier) {
         }
         if (card.added.isNotEmpty()) Part("Added abilities") {
             card.added.forEach { a -> Column {
-                ManaSymbolText(a.text, SoftWhite, 14.sp)
+                ManaSymbolText(tapWords(a.text), SoftWhite, 14.sp)
                 if (a.source.isNotBlank()) Text("from ${a.source}", color = Color(0xFFB9C6C1), fontSize = 12.sp)
             } }
         }
@@ -102,6 +102,9 @@ internal fun ChimeraCardDetails(card: GameCard, modifier: Modifier = Modifier) {
         if (card.facts.isNotEmpty()) Part("Also") { card.facts.forEach { Fact(it) } }
     }
 }
+
+/** "{T}: Add {G}." as "Tap: Add {G}.", and "attack and {T}" as "attack and tap". */
+internal fun tapWords(text: String): String = text.replace("{T}:", "Tap:").replace("{T},", "Tap,").replace("{T}", "tap")
 
 @Composable
 private fun Fact(text: String, color: Color = SoftWhite) = Text(text, color = color, fontSize = 14.sp)
@@ -123,7 +126,7 @@ internal fun ChimeraCardView(card: GameCard, onDismiss: () -> Unit, tag: String 
     Box(Modifier.fillMaxSize().background(Color(0xCC000000)).clickable(quiet, null, onClick = onDismiss).testTag(tag), contentAlignment = Alignment.Center) {
         // With nothing extra to say the picture stays as large as it was; otherwise it leaves room for the words.
         val art = if (wide) minOf(screen.screenHeightDp * 0.8f * 0.716f, 380f, screen.screenWidthDp * 0.42f)
-            else minOf(screen.screenWidthDp * 0.8f, screen.screenHeightDp * (if (rich) 0.40f else 0.56f) * 0.716f, 380f)
+            else minOf(screen.screenWidthDp * 0.8f, screen.screenHeightDp * (if (rich) 0.34f else 0.56f) * 0.716f, 380f)
         val words: @Composable () -> Unit = {
             Text(if (card.isFaceDown && card.imageUrl.isNullOrBlank()) "Face-down card" else card.name, color = SoftWhite, fontSize = 19.sp, fontWeight = FontWeight.Black)
             Text(listOfNotNull(card.type.ifBlank { null }, if (card.power != null && card.toughness != null) "${card.power}/${card.toughness}" else null).joinToString(" · "),

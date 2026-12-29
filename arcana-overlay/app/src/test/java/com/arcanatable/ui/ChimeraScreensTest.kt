@@ -155,14 +155,17 @@ class ChimeraPinchScreensTest {
     @Test fun cardDetails() {
         rule.setContent { ChimeraCardView(rich, {}) }
         rule.waitForIdle(); shoot(rule.activity, "card-1-view")
-        for (t in listOf("Counters", "Added abilities", "from Cryptolith Rite", "Lightning Greaves (Equipment)")) rule.onAllNodesWithText(t, substring = true).onFirst().performScrollTo().assertIsDisplayed()
+        for (t in listOf("Counters", "Added abilities", "from Cryptolith Rite", "Lightning Greaves (Equipment)")) rule.onAllNodesWithText(t, substring = true, useUnmergedTree = true).onFirst().performScrollTo().assertIsDisplayed()
         shoot(rule.activity, "card-2-end")
     }
 
     @Test fun actionSheetDetails() {
         rule.setContent { ArgentumActionSheet(card = rich, choices = StudioPreviews.actions(), hidManaAbilities = false, busy = false, onChoose = {}, onDismiss = {}) }
         rule.waitForIdle(); shoot(rule.activity, "card-3-sheet")
-        rule.onNodeWithTag("card-details", useUnmergedTree = true).assertExists()
+        // the actions are in sight without scrolling, and the details follow them
+        val first = rule.onNodeWithTag("card-details", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val actions = rule.onNodeWithText("WHAT YOU CAN DO NOW", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(actions.top < first.top)
     }
 
     @Test fun plainCard() { rule.setContent { ChimeraCardView(cards[0].copy(oracleText = "Trample"), {}) }; rule.waitForIdle(); shoot(rule.activity, "card-4-plain") }
@@ -172,7 +175,7 @@ class ChimeraPinchScreensTest {
         ChimeraRevealedCards.clear(); ChimeraRevealedCards.receive(JSONObject().put("title", "AI · Bello's library · Cultivate").put("cards", list))
         rule.setContent { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) { ChimeraRevealedPopup(null, 60f) } }
         rule.mainClock.advanceTimeBy(600); shoot(rule.activity, "reveal")
-        rule.onNodeWithText("From AI · Bello's library").assertIsDisplayed()
+        rule.onNodeWithText("From AI · Bello's library", useUnmergedTree = true).assertIsDisplayed()
         ChimeraRevealedCards.clear()
     }
 }

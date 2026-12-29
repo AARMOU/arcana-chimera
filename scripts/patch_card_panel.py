@@ -60,10 +60,12 @@ sub("ArgentumCombatBoard.kt", "copyKind = copyKind, copyOwnName = ownName)", "co
 sub("ArgentumCombatBoard.kt", "copyKind = card.copyKind, copyOwnName = card.ownName)", "copyKind = card.copyKind, copyOwnName = card.ownName, card = card)")
 sub("CombatStackBoard.kt", "copyKind = copyKind, copyOwnName = ownName)", "copyKind = copyKind, copyOwnName = ownName, card = this)")
 sub("TableArgentum.kt", "copyKind = card.copyKind, copyOwnName = card.ownName)", "copyKind = card.copyKind, copyOwnName = card.ownName, card = card)")
-# Tapping your own card: under its text, before what you can do with it
+# Tapping your own card: what you can do stays on top, everything on the card follows, and the sheet opens to its full height
 S = "ArgentumScreens.kt"
-sub(S, "            StudioText(\"ArgentumScreens.Text.5\", \"Stack and actions\", true, if (card == null) \"ACTIONS\"",
-    "            if (card != null) ChimeraCardDetails(card)\n            StudioText(\"ArgentumScreens.Text.5\", \"Stack and actions\", true, if (card == null) \"ACTIONS\"")
+sub(S, "            // Two tiny invisible spots on this row:", "            if (card != null) ChimeraCardDetails(card)\n            // Two tiny invisible spots on this row:")
+sub(S, "    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {\n      Box {\n        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)",
+    "    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {\n"
+    "      Box {\n        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)")
 sub(S, "card.oracleText?.let { ManaSymbolText(it, SoftWhite, 12.sp, Modifier.padding(top = 6.dp)) }", "card.oracleText?.let { ManaSymbolText(it, SoftWhite, 14.sp, Modifier.padding(top = 6.dp)) }")
 sub(S, "\"Hold a card to see it large.\", color = Muted, fontSize = 11.sp", "\"Hold a card to see it large.\", color = SoftWhite, fontSize = 13.sp")
 # The played card

@@ -20,6 +20,7 @@ class ChimeraCardPanelTest {
         assertEquals("From AI · Bello's library" to "by Gamble", revealWords("AI · Bello's library · Gamble"))
         assertEquals("Peek" to null, revealWords("Peek"))
     }
+    @Test fun tapIsAWord() = assertEquals("Tap: Add {G}. It can attack and tap.", tapWords("{T}: Add {G}. It can attack and {T}."))
     @Test fun additionsAreReadAndCount() {
         val added = CardAddition.parse(JSONArray("[{\"text\":\"Haste\",\"source\":\"Concordant Crossroads\"},{\"text\":\"\"}]"))
         assertEquals(listOf(CardAddition("Haste", "Concordant Crossroads")), added)
