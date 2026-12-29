@@ -5,10 +5,16 @@ package com.arcanatable
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import kotlinx.coroutines.Job
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.height
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +28,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -335,16 +340,28 @@ internal fun ChimeraAssistSettingsRows() {
  * cards and eases onto the nearest one, cards grow and shrink smoothly as they move to and from the middle, and tapping
  * a side card (or a dot) glides it to the middle. While choosing cards for the bottom, tap the middle card to choose
  * it; its BOTTOM badge pops in and out. Hold any card to see it large.
+ *
+ * Owner, Dec 29 ("still kinda buggy and won't scroll smoothly sometimes"): passing a card resized the dots, which resized
+ * the cards by a few pixels, which restarted the swipe handler and dropped the finger. Nothing changes size now, the
+ * handler lives as long as the hand, a new swipe takes over from a glide at once, and a moving hand only redraws the
+ * cards' positions instead of building all of them again on every frame. Side cards are dimmed, not see-through.
  */
 @Composable
 internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, selectable: Boolean, selection: Set<Int>,
                                      onToggle: (GameCard) -> Unit, needed: Int) {
     val n = cards.size
-    val pos = remember(cards.map { it.id }) { Animatable(0f) }
+    val pos = remember(cards.map { it.id }) { mutableFloatStateOf(0f) }
+    val glide = remember(pos) { arrayOfNulls<Job>(1) }
+    val ink = Ink
     val scope = rememberCoroutineScope()
-    val settle = spring<Float>(dampingRatio = 0.9f, stiffness = 90f)
-    val glideTo: (Int) -> Unit = { i -> scope.launch { pos.animateTo(i.coerceIn(0, (n - 1).coerceAtLeast(0)).toFloat(), spring(dampingRatio = 0.85f, stiffness = 260f)) } }
-    val c = pos.value.roundToInt().coerceIn(0, (n - 1).coerceAtLeast(0))
+    val moveTo: (Int, Float, Float, Float) -> Unit = { i, speed, damping, stiffness ->
+        glide[0]?.cancel()
+        glide[0] = scope.launch {
+            animate(pos.floatValue, i.coerceIn(0, (n - 1).coerceAtLeast(0)).toFloat(), speed, spring(dampingRatio = damping, stiffness = stiffness)) { v, _ -> pos.floatValue = v }
+        }
+    }
+    val glideTo: (Int) -> Unit = { i -> moveTo(i, 0f, 0.85f, 260f) }
+    val c by remember(pos, n) { derivedStateOf { pos.floatValue.roundToInt().coerceIn(0, (n - 1).coerceAtLeast(0)) } }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (selectable) Text("${selection.size} of ${if (needed > 0) needed else selection.size} chosen", color = Mint, fontSize = 14.sp,
             fontWeight = FontWeight.Black, modifier = Modifier.padding(bottom = 6.dp).testTag("opening-hand-chosen"))
@@ -353,39 +370,45 @@ internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, 
             val big = minOf(maxWidth * 0.78f, maxHeight / 1.4f) // owner, Dec 28: the size they outlined on a screenshot (was 0.54 of the width)
             val near = big * 0.62f   // middle → first side card
             val far = big * 0.36f    // first → second side card
-            val stepPx = with(LocalDensity.current) { near.toPx() }.coerceAtLeast(1f)
+            val stepPx = rememberUpdatedState(with(LocalDensity.current) { near.toPx() }.coerceAtLeast(1f))
             // Owner, Dec 2: after a game, swiping did nothing (only tapping a side card moved it). The swipe handler was
             // keyed on the hand size only, so a new hand of the same size kept driving the old hand's position.
-            Box(Modifier.fillMaxSize().pointerInput(pos, n, stepPx) {
+            Box(Modifier.fillMaxSize().testTag("opening-hand-row").pointerInput(pos, n) {
                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectHorizontalDragGestures(
-                    onDragStart = { tracker.resetTracking() },
+                    onDragStart = { glide[0]?.cancel(); tracker.resetTracking() },
                     onDragEnd = {
-                        val cardsPerSecond = -tracker.calculateVelocity().x / stepPx
-                        val glide = (pos.value + cardsPerSecond * 0.3f).coerceIn(0f, n - 1f)
-                        scope.launch { pos.animateTo(glide.roundToInt().coerceIn(0, n - 1).toFloat(), settle, initialVelocity = cardsPerSecond) }
+                        val cardsPerSecond = -tracker.calculateVelocity().x / stepPx.value
+                        moveTo((pos.floatValue + cardsPerSecond * 0.3f).coerceIn(0f, n - 1f).roundToInt(), cardsPerSecond, 0.9f, 90f)
                     },
-                    onDragCancel = { scope.launch { pos.animateTo(pos.value.roundToInt().coerceIn(0, n - 1).toFloat(), settle) } },
+                    onDragCancel = { moveTo(pos.floatValue.roundToInt(), 0f, 0.9f, 90f) },
                     onHorizontalDrag = { change, dx ->
                         change.consume(); tracker.addPosition(change.uptimeMillis, change.position)
-                        scope.launch { pos.snapTo((pos.value - dx / stepPx).coerceIn(0f, n - 1f)) }
+                        pos.floatValue = (pos.floatValue - dx / stepPx.value).coerceIn(0f, n - 1f)
                     })
             }) {
-                cards.withIndex().sortedByDescending { abs(it.index - pos.value) }.forEach { (i, card) ->
-                    val d = i - pos.value
-                    val ad = abs(d)
-                    if (ad > 2.6f) return@forEach
-                    val first = min(ad, 1f)
-                    val second = (ad - 1f).coerceIn(0f, 1f)
-                    val x = (near * first + far * second) * (if (d < 0) -1f else 1f)
-                    val scale = 1f - 0.34f * first - 0.12f * second
-                    val fade = 1f - 0.26f * first - 0.3f * second - 0.3f * (ad - 2f).coerceAtLeast(0f)
-                    val focused = ad < 0.5f
+                cards.forEachIndexed { i, card ->
+                    if (abs(i - c) > 3) return@forEachIndexed
+                    val focused = i == c
                     val chosen = card.id in selection
                     key(card.id) {
                         val badge by animateFloatAsState(if (chosen) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "opening-bottom-badge")
-                        Box(Modifier.align(Alignment.Center).offset(x = x).width(big).zIndex(-ad)
-                            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = fade }) {
+                        Box(Modifier.align(Alignment.Center).width(big).zIndex(-abs(i - c).toFloat())
+                            .graphicsLayer {
+                                val d = i - pos.floatValue
+                                val first = min(abs(d), 1f)
+                                val second = (abs(d) - 1f).coerceIn(0f, 1f)
+                                translationX = (near * first + far * second).toPx() * (if (d < 0) -1f else 1f)
+                                val scale = 1f - 0.34f * first - 0.12f * second
+                                scaleX = scale; scaleY = scale
+                                alpha = (1f - (abs(d) - 2f) / 0.6f).coerceIn(0f, 1f) // the outermost fade in and out
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                val ad = abs(i - pos.floatValue)
+                                val dim = 0.3f * min(ad, 1f) + 0.3f * (ad - 1f).coerceIn(0f, 1f)
+                                if (dim > 0f) drawRoundRect(ink.copy(alpha = dim), cornerRadius = CornerRadius(size.width * 0.05f))
+                            }) {
                             CardFace(card,
                                 Modifier.width(big).testTag(if (focused) "opening-hand-card" else "opening-hand-side")
                                     .then(if (focused) Modifier.tutorialTarget("opening-hand-card") else Modifier),
@@ -398,10 +421,10 @@ internal fun ChimeraOpeningCatalogue(modifier: Modifier, cards: List<GameCard>, 
                 }
             }
         }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 10.dp).height(12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             cards.forEachIndexed { i, card ->
-                val dot by animateDpAsState(if (i == c) 12.dp else 8.dp, spring(stiffness = 400f), label = "opening-dot")
-                Box(Modifier.size(dot).clip(CircleShape)
+                val dot by animateFloatAsState(if (i == c) 1f else 0.67f, spring(stiffness = 400f), label = "opening-dot")
+                Box(Modifier.size(12.dp).graphicsLayer { scaleX = dot; scaleY = dot }.clip(CircleShape)
                     .background(when { card.id in selection -> Mint; i == c -> SoftWhite; else -> Muted.copy(alpha = 0.6f) })
                     .clickable { glideTo(i) })
             }

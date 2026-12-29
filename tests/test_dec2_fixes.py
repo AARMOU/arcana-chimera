@@ -30,7 +30,7 @@ class Dec2Tests(unittest.TestCase):
 
     def test_opening_hand_swipe_follows_the_new_hand(self):
         assist = (OVERLAY / "ChimeraTableAssist.kt").read_text(encoding="utf-8")
-        self.assertIn("pointerInput(pos, n, stepPx)", assist)
+        self.assertIn("pointerInput(pos, n)", assist)  # Dec 29: not the step, which restarted a swipe
 
     def test_strip_overlay_exists(self):
         strip = (OVERLAY / "ChimeraStackStrip.kt").read_text(encoding="utf-8")

@@ -164,7 +164,7 @@ internal object ChimeraPictureLog {
     fun loaded(name: String?) { name?.let { synchronized(failed) { failed.remove(it) } } }
 
     fun lines(): List<String> = synchronized(failed) {
-        if (failed.isEmpty()) listOf("Pictures that didn't load: none")
+        listOf(ChimeraPictureHealth.line()) + if (failed.isEmpty()) listOf("Pictures that didn't load: none")
         else listOf("Pictures that didn't load (${failed.size}, newest last):") + failed.map { (k, v) -> "  $k — $v" }
     }
 }

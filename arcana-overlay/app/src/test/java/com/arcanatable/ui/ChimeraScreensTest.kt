@@ -170,6 +170,36 @@ class ChimeraPinchScreensTest {
 
     @Test fun plainCard() { rule.setContent { ChimeraCardView(cards[0].copy(oracleText = "Trample"), {}) }; rule.waitForIdle(); shoot(rule.activity, "card-4-plain") }
 
+    /** Owner, Dec 29: a swipe in the opening hand was dropped whenever a card passed the middle. One slow drag across it. */
+    private fun openingHand(name: String) {
+        rule.setContent { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            ChimeraOpeningCatalogue(Modifier.fillMaxSize(), cards.take(7), false, emptySet(), {}, 0) } }
+        rule.waitForIdle(); shoot(rule.activity, "$name-1")
+        val row = rule.onNodeWithTag("opening-hand-row", useUnmergedTree = true)
+        val size = row.fetchSemanticsNode().size
+        val card = rule.onNodeWithTag("opening-hand-card", useUnmergedTree = true).fetchSemanticsNode().size
+        val steps = 40; val dx = -size.width * 0.9f / steps
+        row.performTouchInput { down(Offset(width * 0.95f, centerY)) }
+        repeat(steps) {
+            row.performTouchInput { moveBy(Offset(dx, 0f)) }
+            rule.mainClock.advanceTimeByFrame()
+            assertEquals("the row changed size mid-swipe", size, row.fetchSemanticsNode().size)
+        }
+        shoot(rule.activity, "$name-2-dragging")
+        val moved = size.width * 0.9f / (card.width * 0.62f)
+        rule.mainClock.advanceTimeBy(300)               // the finger rests, so there is no flick
+        row.performTouchInput { advanceEventTime(300); up() }
+        rule.waitForIdle(); shoot(rule.activity, "$name-3-settled")
+        val at = (1..7).first { rule.onAllNodesWithText("$it of 7", substring = true).fetchSemanticsNodes().isNotEmpty() } - 1
+        println("OPENING $name moved $moved cards by finger, settled on $at")
+        assertEquals("$name: followed the finger", moved, at.toFloat(), 0.8f)
+        rule.onAllNodesWithTag("opening-hand-side", useUnmergedTree = true).onFirst().performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("${at + 1} of 7", substring = true).assertCountEquals(0) // tapping a side card moves to it
+    }
+    @Test fun openingHandClosed() = openingHand("opening-closed")
+    @Test @Config(qualifiers = "w820dp-h700dp-420dpi") fun openingHandOpen() = openingHand("opening-open")
+
     @Test fun revealed() {
         val list = JSONArray(listOf("Forest", "Island", "Serra Angel").map { JSONObject().put("name", it).put("typeLine", "Card") })
         ChimeraRevealedCards.clear(); ChimeraRevealedCards.receive(JSONObject().put("title", "AI · Bello's library · Cultivate").put("cards", list))
