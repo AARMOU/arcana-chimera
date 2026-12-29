@@ -2741,6 +2741,7 @@ public final class ArcanaForgeHost {
         boolean priority = input instanceof InputPassPriority;
         if (priority && input != lastAutoPassed && autoPassStack(game, you.getPlayer())) {
             lastAutoPassed = input;
+            game.getUndoManager().promptPassedFor(you.getPlayer()); // owner, Dec 28: undo goes back past it
             if (forge.game.undo.UndoManager.CHIMERA_LIFE_UNDO && primary == this) {
                 game.getUndoManager().chimeraAutoLifePass(game, you.getPlayer(),
                         () -> !respondToOwnStack && !practiceBoard && pending == null);
@@ -2751,7 +2752,7 @@ public final class ArcanaForgeHost {
         boolean blockStep = game.getPhaseHandler().getPhase() == PhaseType.COMBAT_DECLARE_BLOCKERS;
         if (priority && fastPass) {
             if (!showAfterBlocks && !blockStep && game.getStack().isEmpty() && game.getPhaseHandler().getPlayerTurn() != you.getPlayer()) {
-                if (input != lastAutoPassed) { lastAutoPassed = input; fastPassedAt = System.nanoTime(); ok(you); return; }
+                if (input != lastAutoPassed) { lastAutoPassed = input; fastPassedAt = System.nanoTime(); game.getUndoManager().promptPassedFor(you.getPlayer()); ok(you); return; }
                 // The same window again: Forge is still taking the pass. If it hasn't after 1.5 s, show the table instead.
                 if (System.nanoTime() - fastPassedAt < 1_500_000_000L) return;
             }

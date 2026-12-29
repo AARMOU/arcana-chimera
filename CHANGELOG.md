@@ -22,6 +22,9 @@ What players will notice in each Arcana Table build. The source for each build i
 - Revealed cards now look and act like the played-card pop-up: no button, they leave by themselves, a tap closes them and holding keeps them. The recent-plays strip can show them again.
 - Options has a Card pop-ups section: played cards and revealed cards each have an on/off switch and a time.
 - Question pop-ups are compact, and their buttons are outlined, spaced apart and never drawn over each other.
+- Undo takes back a spell you cast. It used to return to the spell on the stack, which then resolved again.
+- The table stays where you scroll it: boards keep their size and nothing moves it until the next turn.
+- The game log has search and filters (you, opponents, spells, combat, life, lands, cards moved), and keeps the whole game instead of the last 200 lines.
 - Pinch the board, the table or the hand drawer to any card size; it scrolls when the cards no longer fit. Pinch back to the fitted size, or tap Fit to screen, to undo it.
 - When a game ends, its auto-pass stops and repeated answers are forgotten. The log, recent plays and everything else from it are cleared when you leave or start another.
 - Dividing mana between colors no longer ends the game.

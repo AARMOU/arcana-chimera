@@ -36,7 +36,7 @@ private const val PHONE = "w372dp-h862dp-port-420dpi" // the owner's Fold, close
 
 private fun shoot(activity: android.app.Activity, name: String) {
     val png = UiTestSupport.screenshot(activity, name)
-    File(png.parentFile, "$name.jpg").outputStream().use { BitmapFactory.decodeFile(png.path).compress(Bitmap.CompressFormat.JPEG, 55, it) }
+    File(png.parentFile, "$name.jpg").outputStream().use { BitmapFactory.decodeFile(png.path).let { b -> Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true) }.compress(Bitmap.CompressFormat.JPEG, 60, it) }
 }
 
 /** Owner, Dec 28: "YES · ALWAYS" and "No" were drawn over each other. The real app, the real questions, every pop-up button measured. */
@@ -72,7 +72,7 @@ class ChimeraPopupScreensTest {
 
     @Test fun payLife() = check("pay-life", question("YesNoDecision", "Do you want to pay 3 life?"), 200, "Yes", "No", "YES · ALWAYS THIS TURN", "VIEW TABLE")
     @Test fun trigger() = check("trigger", question("YesNoDecision", "Soul Warden: Gain 1 life?").put("alwaysAvailable", true), 260, "Yes", "No", "NO · ALWAYS THIS GAME")
-    @Test fun batch() = check("batch", question("BatchYesNoDecision", "Use this ability for each of the 4 triggers?"), 300, "VIEW TABLE")
+    @Test fun batch() = check("batch", question("BatchYesNoDecision", "Use this ability for each of the 4 triggers?"), 340, "VIEW TABLE")
     @Test fun options() = check("options", question("ChooseOptionDecision", "Choose a creature type")
         .put("options", JSONArray(listOf("Artificer", "Construct", "Human", "Thopter"))), 460, "Artificer", "Thopter", "VIEW TABLE")
     @Test @Config(qualifiers = "w820dp-h700dp-420dpi") fun payLifeUnfolded() = check("pay-life-open", question("YesNoDecision", "Do you want to pay 3 life?"), 200, "Yes", "No", "VIEW TABLE")
@@ -131,5 +131,20 @@ class ChimeraPinchScreensTest {
                 onZone = {}, onPreview = {}, onPublicPreview = {}, canReorder = false, tableZoom = zoom, onTableZoomEnd = {}, chimeraAutoExpand = true, chimeraFitHeightDp = 420f)
         } }
         resize("table", "table-card-zoom")
+    }
+
+    @Test fun logSearch() {
+        val text = listOf("Turn 1 (You)", "You cast Sol Ring", "Turn 2 (Animar)", "Animar cast Grizzly Bears", "Grizzly Bears deals 2 damage to You", "You: 40 → 38 (−2), combat damage")
+        rule.setContent { GameLogDialog(entries = text, ownership = listOf(null, true, null, false, false, true), turnMarkers = text.map { it.startsWith("Turn") },
+            types = listOf("turnChanged", "stack_add", "turnChanged", "stack_add", "damage", "life"), previewableCards = emptyList(), onPreviewCard = { _, _ -> }, onDismiss = {}) }
+        rule.waitForIdle(); shoot(rule.activity, "log-1-all")
+        rule.onNodeWithTag("log-search").performTextInput("bears")
+        rule.waitForIdle(); shoot(rule.activity, "log-2-bears")
+        rule.onNodeWithText("Grizzly Bears deals", substring = true).assertExists()
+        rule.onNodeWithText("Sol Ring", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Combat & damage").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Animar cast", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Grizzly Bears deals", substring = true).assertExists()
     }
 }

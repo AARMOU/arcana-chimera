@@ -154,7 +154,7 @@ internal fun TableController.chimeraForgetChoices() {
 internal fun TableController.chimeraForgetGame(keepChoices: Boolean = false) {
     if (!keepChoices) chimeraForgetChoices()
     ChimeraRevealedCards.clear(); ChimeraPopups.clear(); ChimeraCommanders.clear()
-    ChimeraPlayerStatus.clear(); ChimeraKnownLibrary.clear()
+    ChimeraPlayerStatus.clear(); ChimeraKnownLibrary.clear(); ChimeraLogHistory.clear()
     ChimeraFollow.defenderIds = emptySet(); ChimeraFollow.pausedTurn = Int.MIN_VALUE
     ChimeraUndoState.update(false, 0, "")
     ChimeraCoach.open = false; ChimeraCoach.answer = null

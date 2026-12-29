@@ -108,7 +108,7 @@ jobs:
           echo "Full legacy Arcana test certification remains UNPASSED."
       - name: Verify in-app exact-version source access logic (real Android donor)
         run: |
-          (cd third_party/arcana/android && ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.arcanatable.ChimeraLegalSourceTest' --tests 'com.arcanatable.ChimeraBlockGuardTest' --tests 'com.arcanatable.ChimeraRevealLayoutTest' --tests 'com.arcanatable.ChimeraPartnersTest' --tests 'com.arcanatable.ChimeraPopupLayoutTest' --tests 'com.arcanatable.ArgentumBlockSubmissionGuardTest' --tests 'com.arcanatable.engine.ForgeIpcPackTest' --tests 'com.arcanatable.CardFiltersTest.commanderLegalOnlyKeepsCardsWithoutLegalityData' --tests 'com.arcanatable.CardFiltersTest.legalityFollowsTheFormat' --tests 'com.arcanatable.CardFiltersTest.presetsRoundTripAndSummaries')
+          (cd third_party/arcana/android && ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.arcanatable.ChimeraLegalSourceTest' --tests 'com.arcanatable.ChimeraBlockGuardTest' --tests 'com.arcanatable.ChimeraRevealLayoutTest' --tests 'com.arcanatable.ChimeraPartnersTest' --tests 'com.arcanatable.ChimeraPopupLayoutTest' --tests 'com.arcanatable.ChimeraLogSearchTest' --tests 'com.arcanatable.ArgentumBlockSubmissionGuardTest' --tests 'com.arcanatable.engine.ForgeIpcPackTest' --tests 'com.arcanatable.CardFiltersTest.commanderLegalOnlyKeepsCardsWithoutLegalityData' --tests 'com.arcanatable.CardFiltersTest.legalityFollowsTheFormat' --tests 'com.arcanatable.CardFiltersTest.presetsRoundTripAndSummaries')
       - name: Enforce release hold
         run: |
           python3 - <<'PY'
@@ -150,7 +150,7 @@ jobs:
           RC=$?
           grep -ohE '(POPUP|PINCH) .*' third_party/arcana/android/app/build/test-results/testDebugUnitTest/TEST-com.arcanatable.ui.Chimera*.xml
           for f in third_party/arcana/android/app/build/screenshots/*.jpg; do
-            [ -s "$f" ] && echo "SHOT $(basename "$f") $(base64 -w 0 "$f")"
+            [ -s "$f" ] && base64 -w 2000 "$f" | sed "s/^/SHOT $(basename "$f") /"
           done
           exit $RC
       - name: Unsigned Play-identity AAB (no key; kept only when a versionCode was given)

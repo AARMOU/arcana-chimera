@@ -57,6 +57,7 @@ python3 "$(dirname "$0")/patch_forge_sliver_board.py" "$FORGE"   # Dec 26: repli
 python3 "$(dirname "$0")/patch_forge_lazy_blocks.py" "$FORGE"   # optional combat scans and grouped life undo
 python3 "$(dirname "$0")/patch_forge_replacement_speed.py" "$FORGE"   # Dec 28: cheaper replacement-effect checks (same game, faster)
 python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
+python3 "$(dirname "$0")/patch_forge_undo_casts.py" "$FORGE"   # Dec 28: undo takes a cast back instead of resolving it again
 python3 "$(dirname "$0")/check_min_api.py" --forge-diff "$FORGE" "$FORGE_SHA"   # owner, Dec 15: Chimera's Forge code must run on minSdk 26 too
 
 echo "== Forge libraries"
@@ -152,6 +153,7 @@ cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraBlockGuardTest
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraRevealLayoutTest.kt" "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraPartnersTest.kt" "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraPopupLayoutTest.kt" "$APP/src/test/java/com/arcanatable/"
+cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraLogSearchTest.kt" "$APP/src/test/java/com/arcanatable/"
 mkdir -p "$APP/src/test/java/com/arcanatable/ui"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ui/ChimeraScreensTest.kt" "$APP/src/test/java/com/arcanatable/ui/"
 mkdir -p "$APP/src/test/java/com/arcanatable/engine"
@@ -216,6 +218,7 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraRevealedCards.
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraTapSpace.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: room to tap in pop-ups
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPopupLayout.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: compact pop-ups whose buttons never overlap
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPinch.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: pinch sets the exact card size
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraLogSearch.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: search and filter the game log
 python3 "$ROOT/scripts/patch_revealed_hands.py" "$APP" # owner, Dec 20: hands you may see (Telepathy) under REVEALED
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraNames.kt" "$APP/src/main/java/com/arcanatable/"
 python3 "$ROOT/scripts/patch_card_names.py" "$APP" # owner, Dec 20: accent-free card names (Lorien Revealed)
@@ -233,6 +236,8 @@ python3 "$ROOT/scripts/patch_card_popups.py" "$APP" # owner, Dec 28: revealed ca
 python3 "$ROOT/scripts/patch_forget_game.py" "$APP" # owner, Dec 28: nothing from an old game carries over
 python3 "$ROOT/scripts/patch_tap_space.py" "$APP" # owner, Dec 28: room to tap in every pop-up; after the other patches
 python3 "$ROOT/scripts/patch_pinch.py" "$APP" # owner, Dec 28: pinch the board, table and hand to any size
+python3 "$ROOT/scripts/patch_log_search.py" "$APP" # owner, Dec 28: search and filters over the whole game's log
+python3 "$ROOT/scripts/patch_table_scroll.py" "$APP" # owner, Dec 28: the table stays where you scroll it
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

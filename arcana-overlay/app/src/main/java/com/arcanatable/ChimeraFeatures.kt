@@ -352,7 +352,7 @@ private fun Chip(text: String, on: Boolean = false, onClick: () -> Unit) = Text(
 @Composable
 internal fun TableController.ChimeraFeatureLayer() {
     val t = this
-    LaunchedEffect(argentumSnapshot, gameGeneration) { ChimeraHistory.observe(t) }
+    LaunchedEffect(argentumSnapshot, gameGeneration) { ChimeraHistory.observe(t); argentumSnapshot?.let { ChimeraLogHistory.record(it.fullLog) } }
     LaunchedEffect(gameEndedOnline) { if (gameEndedOnline) ChimeraHistory.finish(t) }
 
     val playing = argentumEnabled && gameInProgress && !homeOpen && !gameEndedOnline

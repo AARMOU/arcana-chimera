@@ -159,14 +159,18 @@ internal object ChimeraFollow {
     fun following(turn: Int) = ChimeraAssist.expandActive.value && pausedTurn != turn
     fun pause(turn: Int) { pausedTurn = turn }
 
+    private var shown: Set<Int> = emptySet() // the boards drawn full size, kept as they are while paused
+
     fun defenders(snapshot: ArgentumTableSnapshot?, players: List<TablePlayer>): List<Int> =
         if (!ChimeraAssist.expandDefender.value || snapshot == null || snapshot.stepKey !in COMBAT) emptyList()
         else players.indices.filter { players[it].id in defenderIds }
 
     /** The boards drawn full size: the active player's, and during an attack the defenders'. Empty = everyone full size. */
     fun expanded(snapshot: ArgentumTableSnapshot?, players: List<TablePlayer>, active: Int, turn: Int): Set<Int> =
-        if (players.size < 2 || !following(turn)) emptySet()
-        else (listOf(active) + defenders(snapshot, players)).filter { it in players.indices }.toSet()
+        if (players.size < 2 || !ChimeraAssist.expandActive.value) emptySet()
+        // Owner, Dec 28 (table scrolling): pausing used to make every board full size under the finger that scrolled.
+        else if (!following(turn)) shown.filter { it in players.indices }.toSet()
+        else (listOf(active) + defenders(snapshot, players)).filter { it in players.indices }.toSet().also { shown = it }
 
     fun scrollTarget(snapshot: ArgentumTableSnapshot?, players: List<TablePlayer>, active: Int): Int =
         defenders(snapshot, players).firstOrNull() ?: active
