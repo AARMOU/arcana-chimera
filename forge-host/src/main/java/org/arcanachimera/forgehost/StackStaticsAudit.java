@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
  * Hatchery Sliver, The First Sliver, ...), each on your side and on an opponent's, against a hand of varied spells in
  * both players' hands. Run with -Dchimera.checkStatics=true: every skipped spell is then also worked out the slow way
  * and must get the same options; any difference fails and names the cards.
+ * Dec 29: also every card whose static reaches cards in hand, and hands with double-faced, morph, bestow and prototype cards.
  * Usage: StackStaticsAudit forgeGuiDir
  */
 public final class StackStaticsAudit {
@@ -34,7 +35,10 @@ public final class StackStaticsAudit {
             "Llanowar Elves", "Sol Ring", "Pacifism", "Rancor", "Lightning Helix", "Merfolk Looter", "Academic Probation",
             "Atraxa, Praetors' Voice", "Ugin's Conjurant", "Fireball", "Brainstorm", "Murderous Rider", "Fire // Ice",
             "Faithless Looting", "Mulldrifter", "Cultivate", "Wrath of God", "Opt", "Sliver Queen", "Emrakul, the Aeons Torn",
-            "Omen of the Sea", "Eladamri's Call", "Ocelot Pride", "Kiki-Jiki, Mirror Breaker"};
+            "Omen of the Sea", "Eladamri's Call", "Ocelot Pride", "Kiki-Jiki, Mirror Breaker",
+            // Dec 29: cards judged on a copy showing another face (patch_forge_board_look_speed.py)
+            "Ishgard, the Holy See", "Valki, God of Lies", "Shatterskull Smashing", "Phyrexian Fleshgorger", "Exalted Angel", "Boon Satyr",
+            "Brazen Borrower", "Bonecrusher Giant", "Commit // Memory", "Dryad Arbor"};
 
     public static void main(String[] args) throws Exception {
         boolean bench = args.length > 1 && args[1].equals("bench");
@@ -80,6 +84,8 @@ public final class StackStaticsAudit {
                                 try { GameActionUtil.getAlternativeCosts(sa, p, false); }
                                 catch (RuntimeException e) { failures.add(pc.getName() + (owner == you ? " (yours)" : " (an opponent's)") + " vs " + c.getName() + ": " + e.getMessage()); }
                                 if (GameActionUtil.chimeraStackSkips() > skippedBefore) n[2]++;
+                                try { GameActionUtil.getOptionalCostValues(sa); }
+                                catch (RuntimeException e) { failures.add(pc.getName() + (owner == you ? " (yours)" : " (an opponent's)") + " optional costs of " + c.getName() + ": " + e.getMessage()); }
                             }
                         }
                     }
@@ -139,8 +145,9 @@ public final class StackStaticsAudit {
         System.out.println("STACK STATICS AUDIT named: " + n[3] + " cards whose statics name what they affect (" + n[5] + " not attachable directly); " + n[4] + " spell checks skipped and matched");
         System.out.println("STACK STATICS AUDIT: " + n[0] + " cards with statics that reach the stack, " + n[1] + " spell checks, "
                 + n[2] + " of them skipped the passes and matched the slow way");
+        System.out.println("STACK STATICS AUDIT looks: " + GameActionUtil.chimeraLookSkips() + " passes for another face or a plain keyword skipped and matched");
         failures.forEach(f -> System.out.println("STACK STATICS FAIL " + f));
-        boolean pass = failures.isEmpty() && n[0] >= 50 && n[2] > n[1] / 4 && n[3] >= 100 && n[4] > 0;
+        boolean pass = failures.isEmpty() && n[0] >= 50 && n[2] > n[1] / 4 && n[3] >= 100 && n[4] > 0 && GameActionUtil.chimeraLookSkips() > 0;
         System.out.println("STACK STATICS RESULT " + (pass ? "PASS" : "FAIL"));
         System.exit(pass ? 0 : 1);
     }
@@ -186,7 +193,7 @@ public final class StackStaticsAudit {
     static boolean reachesStackText(PaperCard pc) {
         for (forge.card.ICardFace face : new forge.card.ICardFace[] { pc.getRules().getMainPart(), pc.getRules().getOtherPart() }) {
             if (face == null) continue;
-            for (String st : face.getStaticAbilities()) if (st.matches(".*AffectedZone\\$ [^|]*Stack.*")) return true;
+            for (String st : face.getStaticAbilities()) if (st.matches(".*AffectedZone\\$ [^|]*(Stack|Hand).*")) return true;
         }
         return false;
     }

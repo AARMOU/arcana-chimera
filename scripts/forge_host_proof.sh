@@ -34,6 +34,9 @@ python3 "$(dirname "$0")/patch_forge_sliver_board.py" "$FORGE"   # Dec 26: repli
 python3 "$(dirname "$0")/patch_forge_lazy_blocks.py" "$FORGE"   # optional combat scans and grouped life undo
 python3 "$(dirname "$0")/patch_forge_replacement_speed.py" "$FORGE"   # Dec 28: cheaper replacement-effect checks (same game, faster)
 python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wizards' Dec 14 Game Changers list
+python3 "$(dirname "$0")/patch_forge_undo_casts.py" "$FORGE"   # Dec 28: undo takes a cast back instead of resolving it again
+python3 "$(dirname "$0")/patch_forge_board_look_speed.py" "$FORGE"   # Dec 29: no whole-board pass per card an AI looks at (same game, faster)
+python3 "$(dirname "$0")/patch_forge_self_rule_speed.py" "$FORGE"   # Dec 29: AI combat plans on boards full of protection (same game, faster)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -109,6 +112,13 @@ timeout 300s java -Xmx512m -Djava.awt.headless=true -Dstorm.crash=true -Dstorm.e
 # matched in a full run, Dec 13: 77,711 skipped checks)
 timeout 2400s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -Daudit.definedEvery=3 -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.StackStaticsAudit "$FORGE/forge-gui/"
+# Owner, Dec 29 (a 311 s wait on turn 43): the Rebbec artifact board, 150 permanents. One look through the AI's hand took
+# 10,900 ms and one combat plan 101,500 ms before; about 50 and 2,600 now. The second run works out every shortcut the
+# slow way too and stops on any difference
+timeout 900s java -Xmx2g -Djava.awt.headless=true -Dcopies=3 -Dtop=0 -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.ArtifactBoardProbe "$FORGE/forge-gui/" 600
+timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -Dcopies=1 -Dconstructs=12 -Dbirds=4 -Drounds=1 -Dtop=0 -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.ArtifactBoardProbe "$FORGE/forge-gui/"
 # Owner, Dec 13 (Treasures showed as Dinosaurs): every token printing Forge knows gets a link to that printing
 timeout 600s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.TokenPictureAudit "$FORGE/forge-gui/"
 # Owner, Dec 12 ("Cheaper": each token entering costs less): patch_forge_token_entry_speed.py lets a card entering use

@@ -15,6 +15,7 @@ What players will notice in each Arcana Table build. The source for each build i
 - Choosing what to return to your hand warns you when tokens are among the choices, and a note says when a returned token left the game. A note also says when an effect found no card in your hand to put onto the battlefield.
 
 ### Fixed
+- Big boards are much faster. The AI no longer recalculates every continuous effect for each card it looks at, and it plans combat far quicker against boards full of protection, such as Rebbec with many artifacts. Your triggers resolve faster for the same reason. The rules are unchanged.
 - Green on a card now always means you can play or use it now. The card you picked has a white ring, tapped cards have a plain border, and the glow goes away as soon as you pass.
 - Spells and abilities with no legal target are no longer highlighted, and the card says why.
 - "Pass to my turn" stops when an opponent's spell or ability would hit your permanents without targeting them, such as a board wipe.
