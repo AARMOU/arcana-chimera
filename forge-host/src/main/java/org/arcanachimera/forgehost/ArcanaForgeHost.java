@@ -1376,7 +1376,7 @@ public final class ArcanaForgeHost {
     static boolean payableWithFilters(SpellAbility sa, Player me) {
         if (sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost() || !hasFilter(me)) return false;
         forge.game.mana.ManaCostBeingPaid need = forge.ai.ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, me, true, 0, false);
-        return need != null && filterPlan(need, sa, me, java.util.List.of()) != null;
+        return need != null && filterPlan(need, sa, me, java.util.Collections.emptyList()) != null;
     }
 
     private static boolean hasFilter(Player me) {
@@ -1526,7 +1526,7 @@ public final class ArcanaForgeHost {
 
     private static List<Tap> filterPlanFor(Input input, SpellAbility paidFor, Player payer) {
         if (paidFor == null || !(field(input, "manaCost") instanceof forge.game.mana.ManaCostBeingPaid mc) || !hasFilter(payer)) return null;
-        try { return filterPlan(new forge.game.mana.ManaCostBeingPaid(mc), paidFor, payer, java.util.List.of()); }
+        try { return filterPlan(new forge.game.mana.ManaCostBeingPaid(mc), paidFor, payer, java.util.Collections.emptyList()); }
         catch (RuntimeException e) { return null; }
     }
 
@@ -1561,7 +1561,7 @@ public final class ArcanaForgeHost {
     private void tapAndPay(InputPayMana input, SpellAbility paidFor, PlayerControllerHuman you, List<Tap> plan) {
         Player me = you.getPlayer();
         Game game = me.getGame();
-        diag("Paying for " + (paidFor.getHostCard() == null ? "an ability" : paidFor.getHostCard().getName()) + " with " + String.join(", ", plan.stream().map(t -> t.ability().getHostCard().getName()).toList()), "");
+        diag("Paying for " + (paidFor.getHostCard() == null ? "an ability" : paidFor.getHostCard().getName()) + " with " + plan.stream().map(t -> t.ability().getHostCard().getName()).collect(java.util.stream.Collectors.joining(", ")), "");
         game.getAction().invoke(() -> {
             forge.gui.FThreads.invokeInEdtAndWait(() -> { });   // Forge may still be working out what to highlight for this payment
             // Forge's automatic payer taps, as when it pays by itself: nothing to ask, the colors are already chosen
