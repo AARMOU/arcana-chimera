@@ -16,3 +16,10 @@ def test_nothing_that_moves_with_the_hand_restarts_the_swipe():
     text = (APP / "ChimeraTableAssist.kt").read_text(encoding="utf-8")
     hand = text[text.index("internal fun ChimeraOpeningCatalogue"):text.index("private fun ChimeraBottomBadge")]
     assert "pointerInput(pos, n)" in hand and "animateDpAsState" not in hand and "snapTo" not in hand
+
+
+def test_only_test_builds_share_pictures():
+    main = (ROOT / "scripts/patch_picture_store.py").read_text(encoding="utf-8")
+    debug = (ROOT / "arcana-overlay/app/src/debug/AndroidManifest.xml").read_text(encoding="utf-8")
+    assert "provider" not in main and "ChimeraPictureProvider" in debug
+    assert "patch_picture_store.py" in BUILD and "src/debug/AndroidManifest.xml" in BUILD

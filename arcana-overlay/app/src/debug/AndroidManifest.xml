@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Owner, Dec 29: test builds install side by side; a new one copies the card pictures the others already have. -->
+    <queries>
+        <intent><action android:name="com.arcanatable.CARD_PICTURES" /></intent>
+    </queries>
+    <application>
+        <provider android:name="com.arcanatable.ChimeraPictureProvider" android:authorities="${applicationId}.cardpictures"
+            android:exported="true">
+            <intent-filter><action android:name="com.arcanatable.CARD_PICTURES" /></intent-filter>
+        </provider>
+    </application>
+</manifest>

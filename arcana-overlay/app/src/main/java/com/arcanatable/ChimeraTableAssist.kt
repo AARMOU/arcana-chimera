@@ -85,6 +85,8 @@ internal object ChimeraAssist {
     val stopAttacked = ChimeraFlag("stop_attacked", true)
     val stopTargeted = ChimeraFlag("stop_targeted", true)
     val stopSpellCast = ChimeraFlag("stop_spell_cast", false)
+    // Card pictures (owner, Dec 29)
+    val picturesAhead = ChimeraFlag("pictures_ahead", true)
 
     // Pop-ups (Options)
     val popups = ChimeraFlag("popups", true)
@@ -103,7 +105,7 @@ internal object ChimeraAssist {
     val catalogueOpeningHand = ChimeraFlag("opening_hand_catalogue", true)
     val boardFit = ChimeraFlag("board_fit", true) // owner, Nov 29: cards shrink to fit the board before it scrolls
 
-    private val all = listOf(skipWhenCantRespond, stopAttacked, stopTargeted, stopSpellCast, popups, popTargeted, popRemoved,
+    private val all = listOf(picturesAhead, skipWhenCantRespond, stopAttacked, stopTargeted, stopSpellCast, popups, popTargeted, popRemoved,
         popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, catalogueOpeningHand, boardFit)
 
     /** The running auto-pass stops when the turn it started on ends (Pass to end of turn), not at your next turn. */
@@ -316,6 +318,9 @@ private fun ChimeraCheckItem(label: String, flag: ChimeraFlag) {
 
 @Composable
 internal fun ChimeraAssistSettingsRows() {
+    val pictures = androidx.compose.ui.platform.LocalContext.current.let { c -> remember { ChimeraPictureStore.summary(c) } }
+    SettingsToggle("Save card pictures ahead", "On Wi-Fi, a new game saves the pictures of every deck in it, so they show without the internet. $pictures",
+        ChimeraAssist.picturesAhead.value, { ChimeraAssist.picturesAhead.set(it) })
     SettingsToggle("Expand the active player on the table", "The table view shows whose turn it is full size and shrinks the others to fit, " +
         "scrolling to them. Scrolling or zooming the table pauses this until the next turn.", ChimeraAssist.expandActive.value, { ChimeraAssist.expandActive.set(it) })
     if (ChimeraAssist.expandActive.value) SettingsToggle("Also expand the player being attacked", "While attackers and blockers are declared and combat damage is dealt.",

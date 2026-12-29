@@ -30,3 +30,8 @@ def test_only_keywords_that_add_no_way_to_cast_skip_the_stack_look():
     plain = LOOK[LOOK.index("CHIMERA_NO_NEW_SPELL"):LOOK.index("CHIMERA_KEYWORD_ONLY_KEYS")]
     for keyword in ("Flashback", "Escape", "Warp", "Evoke", "Replicate", "Madness", "Emerge"):
         assert keyword not in plain
+
+
+def test_the_slow_card_families_are_watched():
+    assert "patch_forge_condition_speed.py" in BUILD and "patch_forge_condition_speed.py" in PROOF
+    assert PROOF.count("SlowCardAudit \"$FORGE") == 2 and "-DfailOver=" in PROOF

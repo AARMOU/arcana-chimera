@@ -37,6 +37,7 @@ python3 "$(dirname "$0")/patch_forge_game_changers.py" "$FORGE"   # Dec 24: Wiza
 python3 "$(dirname "$0")/patch_forge_undo_casts.py" "$FORGE"   # Dec 28: undo takes a cast back instead of resolving it again
 python3 "$(dirname "$0")/patch_forge_board_look_speed.py" "$FORGE"   # Dec 29: no whole-board pass per card an AI looks at (same game, faster)
 python3 "$(dirname "$0")/patch_forge_self_rule_speed.py" "$FORGE"   # Dec 29: AI combat plans on boards full of protection (same game, faster)
+python3 "$(dirname "$0")/patch_forge_condition_speed.py" "$FORGE"   # Dec 29: conditions counted once per decision, for every card (same game, faster)
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -119,6 +120,13 @@ timeout 900s java -Xmx2g -Djava.awt.headless=true -Dcopies=3 -Dtop=0 -cp "$OUT/c
   org.arcanachimera.forgehost.ArtifactBoardProbe "$FORGE/forge-gui/" 600
 timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -Dcopies=1 -Dconstructs=12 -Dbirds=4 -Drounds=1 -Dtop=0 -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.ArtifactBoardProbe "$FORGE/forge-gui/"
+# Owner, Dec 29 ("all cards/combos in general"): the worst card of each slow family SlowCardAudit found; they were 30 to
+# 130 times slower than the same board without them. Timed, then with every kept answer worked out again
+SLOW="Cautery Sliver;Cloaked Cadet;Fear of the Dark;Elder Arthur Maxson;Gryffwing Cavalry;Consul's Lieutenant;Common Cause;Green Scarab;Angelic Field Marshal;Crabapple Cohort;A-Gutter Skulker;Fangblade Brigand;Expanding Ooze"
+timeout 600s java -Xmx2g -Djava.awt.headless=true -DfailOver=12 "-Dnames=$SLOW" -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.SlowCardAudit "$FORGE/forge-gui/" "$OUT/slow-cards.tsv"
+timeout 600s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true "-Dnames=$SLOW" -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.SlowCardAudit "$FORGE/forge-gui/" "$OUT/slow-cards.tsv"
 # Owner, Dec 13 (Treasures showed as Dinosaurs): every token printing Forge knows gets a link to that printing
 timeout 600s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.TokenPictureAudit "$FORGE/forge-gui/"
 # Owner, Dec 12 ("Cheaper": each token entering costs less): patch_forge_token_entry_speed.py lets a card entering use

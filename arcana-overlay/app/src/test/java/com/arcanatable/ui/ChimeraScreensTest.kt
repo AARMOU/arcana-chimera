@@ -193,7 +193,7 @@ class ChimeraPinchScreensTest {
         val at = (1..7).first { rule.onAllNodesWithText("$it of 7", substring = true).fetchSemanticsNodes().isNotEmpty() } - 1
         println("OPENING $name moved $moved cards by finger, settled on $at")
         assertEquals("$name: followed the finger", moved, at.toFloat(), 0.8f)
-        rule.onAllNodesWithTag("opening-hand-side", useUnmergedTree = true).onFirst().performClick()
+        row.performTouchInput { click(Offset(width * 0.97f, centerY)) }
         rule.waitForIdle()
         rule.onAllNodesWithText("${at + 1} of 7", substring = true).assertCountEquals(0) // tapping a side card moves to it
     }

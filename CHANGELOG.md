@@ -5,6 +5,7 @@ What players will notice in each Arcana Table build. The source for each build i
 ## Unreleased
 
 ### New
+- Card pictures stay on the phone. On Wi-Fi, starting a game saves the pictures of every deck in it, so they show without the internet. Settings shows how many are saved and can turn this off.
 - Decks with two commanders can be imported and played: Partner, Partner with, Friends forever and the other Partner groups, Backgrounds, and Doctor's companions. This works offline, over Wi-Fi, online and for AI players.
 
 - Copies carry a purple COPY tag on the table, in combat and in card choices. A card that became a copy also shows which card it really is.
@@ -17,6 +18,7 @@ What players will notice in each Arcana Table build. The source for each build i
 ### Fixed
 - Card pictures come back by themselves after Scryfall, which supplies them, has been down. Before, a card could stay blank until you left the screen. A short note says when pictures can't load.
 - Swiping through the opening hand follows your finger smoothly and no longer drops the swipe as a card passes the middle.
+- Many more cards no longer slow the AI down: attack triggers with a condition (training, mentor, renown), "as long as" effects, damage prevention, and creatures that pump themselves.
 - Big boards are much faster. The AI no longer recalculates every continuous effect for each card it looks at, and it plans combat far quicker against boards full of protection, such as Rebbec with many artifacts. Your triggers resolve faster for the same reason. The rules are unchanged.
 - Green on a card now always means you can play or use it now. The card you picked has a white ring, tapped cards have a plain border, and the glow goes away as soon as you pass.
 - Spells and abilities with no legal target are no longer highlighted, and the card says why.

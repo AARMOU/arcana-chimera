@@ -38,6 +38,8 @@ object ChimeraPictures {
         }, "chimera-pictures").start()
     }
 
+    fun ready() = map != null
+
     /** The art a seat chose for its deck (empty map: the default printing). */
     fun setChosen(seatId: String, art: Map<String, String>) {
         chosen[seatId] = art.mapKeys { it.key.lowercase(Locale.ROOT) }
