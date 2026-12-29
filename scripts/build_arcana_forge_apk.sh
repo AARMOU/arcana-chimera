@@ -61,6 +61,7 @@ python3 "$(dirname "$0")/patch_forge_undo_casts.py" "$FORGE"   # Dec 28: undo ta
 python3 "$(dirname "$0")/patch_forge_board_look_speed.py" "$FORGE"   # Dec 29: no whole-board pass per card an AI looks at (same game, faster)
 python3 "$(dirname "$0")/patch_forge_self_rule_speed.py" "$FORGE"   # Dec 29: AI combat plans on boards full of protection (same game, faster)
 python3 "$(dirname "$0")/patch_forge_condition_speed.py" "$FORGE"   # Dec 29: conditions counted once per decision, for every card (same game, faster)
+python3 "$(dirname "$0")/patch_forge_helper_price.py" "$FORGE"   # Dec 29: convoke/improvise highlights priced exactly
 python3 "$(dirname "$0")/check_min_api.py" --forge-diff "$FORGE" "$FORGE_SHA"   # owner, Dec 15: Chimera's Forge code must run on minSdk 26 too
 
 echo "== Forge libraries"

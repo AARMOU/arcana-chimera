@@ -1304,6 +1304,64 @@ public final class ArcanaForgeHost {
         } catch (RuntimeException e) { return false; } // could not count: offer it, as before
     }
 
+    /**
+     * Owner, Dec 29 ("Kappa cannoneer pretty much always shows highlighted ... but I don't have the mana"): {@link
+     * #clearlyShort} doesn't look at colors, counts a mana rock twice and gives up when anything in play reduces costs.
+     * This is Forge's own price check, taxes and reductions included, with "which cards help pay?" answered here: every
+     * untapped card that can help and makes no mana, and then each choice of up to {@value #ROCKS} that do (a rock tapped
+     * for improvise makes no mana). True as soon as one way pays; also true whenever this could not be worked out.
+     */
+    private boolean payableWithHelpers(SpellAbility sa, Player me) {
+        Card host = sa.getHostCard();
+        if (host == null || sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost()) return true;
+        forge.card.mana.ManaCost printed = sa.getPayCosts().getTotalMana();
+        if (printed == null || printed.countX() > 0) return true;
+        List<Card> makers = new ArrayList<>();
+        for (Card c : forge.ai.ComputerUtilMana.getAvailableManaSources(me, true))
+            if (c.isInPlay() && !c.isTapped() && (c.isArtifact() || c.isCreature())) makers.add(c);
+        int choices = 1 << Math.min(ROCKS, makers.size());
+        forge.game.card.CardCollection before = new forge.game.card.CardCollection(sa.getTappedForConvoke());
+        PlayerControllerHuman you = humanController();
+        Input asking = you == null ? null : you.getInputQueue().getInput();
+        for (int choice = 0; choice < choices; choice++) for (boolean leastFlexibleFirst : new boolean[] { true, false }) {
+            java.util.Set<Card> kept = new java.util.HashSet<>();   // cards that stay mana sources
+            for (int i = 0; i < makers.size(); i++) if (i >= ROCKS || (choice & 1 << i) == 0) kept.add(makers.get(i));
+            List<Card> helping = new ArrayList<>();
+            PRICING.set(true);
+            PlayerControllerHuman.CHIMERA_HELPERS.set((cost, untapped, artifacts, creatures, most) -> {
+                List<Card> can = new ArrayList<>();
+                for (Card c : untapped) if (!kept.contains(c) && !helping.contains(c) && c != host) can.add(c);
+                // convoke pays colors too: cards of fewer colors take their color first
+                can.sort(java.util.Comparator.comparingInt(c -> (leastFlexibleFirst ? 1 : -1) * Integer.bitCount(c.getColor().getColor() & 31)));
+                Map<Card, forge.card.mana.ManaCostShard> chosen = forge.ai.ComputerUtilMana.getConvokeOrImproviseFromList(cost, can, artifacts, creatures);
+                if (most != null) while (chosen.size() > most) chosen.remove(chosen.keySet().iterator().next());
+                helping.addAll(chosen.keySet());
+                return chosen;
+            });
+            try {
+                forge.game.mana.ManaCostBeingPaid left = forge.ai.ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, me, true, 0, false);
+                if (left == null || left.isPaid()) return true;
+                forge.ai.ComputerUtilMana.CHIMERA_NOT_SOURCES.set(helping);
+                sa.getTappedForConvoke().addAll(helping);
+                if (forge.ai.ComputerUtilMana.canPayManaCost(left, sa, me, false)) return true;
+            } catch (AskedWhilePricing asked) {
+                if (you != null) { Input stale = you.getInputQueue().getInput(); if (stale != null && stale != asking) you.getInputQueue().removeInput(stale); }
+                return true; // something else needs an answer: Forge asks when you cast
+            } catch (RuntimeException e) {
+                return true;
+            } finally {
+                PlayerControllerHuman.CHIMERA_HELPERS.remove();
+                forge.ai.ComputerUtilMana.CHIMERA_NOT_SOURCES.remove();
+                sa.clearTappedForConvoke();
+                sa.getTappedForConvoke().addAll(before);
+                PRICING.set(false);
+            }
+            if (!host.hasKeyword(forge.game.keyword.Keyword.CONVOKE)) break; // the order only matters for colors
+        }
+        return false;
+    }
+    private static final int ROCKS = 5;
+
     /** Which of a token's own abilities could be played this update, by {@link #twinCard} (null: work it out per card). */
     private final Map<String, int[]> playableKinds = new java.util.HashMap<>();
 
@@ -1445,7 +1503,7 @@ public final class ArcanaForgeHost {
     private boolean affordable(SpellAbility sa, Player me) {
         String failed = failedPayments.get(payKey(sa));
         if (failed != null) { if (failed.equals(manaNow(me))) return false; failedPayments.remove(payKey(sa)); }
-        if (asksWhilePricing(sa)) return !clearlyShort(sa, me);
+        if (asksWhilePricing(sa)) return !clearlyShort(sa, me) && payableWithHelpers(sa, me);
         PlayerControllerHuman you = humanController();
         Input before = you == null ? null : you.getInputQueue().getInput();
         PRICING.set(true);

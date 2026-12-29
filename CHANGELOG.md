@@ -18,6 +18,7 @@ What players will notice in each Arcana Table build. The source for each build i
 - Choosing what to return to your hand warns you when tokens are among the choices, and a note says when a returned token left the game. A note also says when an effect found no card in your hand to put onto the battlefield.
 
 ### Fixed
+- Convoke, improvise and waterbend spells such as Kappa Cannoneer light up only when you can really pay, counting colors, cost reducers and each artifact once.
 - Card pictures come back by themselves after Scryfall, which supplies them, has been down. Before, a card could stay blank until you left the screen. A short note says when pictures can't load.
 - Swiping through the opening hand follows your finger smoothly and no longer drops the swipe as a card passes the middle.
 - Many more cards no longer slow the AI down: attack triggers with a condition (training, mentor, renown), "as long as" effects, damage prevention, and creatures that pump themselves.

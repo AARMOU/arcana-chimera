@@ -35,3 +35,7 @@ def test_only_keywords_that_add_no_way_to_cast_skip_the_stack_look():
 def test_the_slow_card_families_are_watched():
     assert "patch_forge_condition_speed.py" in BUILD and "patch_forge_condition_speed.py" in PROOF
     assert PROOF.count("SlowCardAudit \"$FORGE") == 2 and "-DfailOver=" in PROOF
+
+
+def test_convoke_and_improvise_are_priced():
+    assert "patch_forge_helper_price.py" in BUILD and "patch_forge_helper_price.py" in PROOF
