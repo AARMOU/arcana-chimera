@@ -33,9 +33,10 @@ sub(O, "            onDismissBanner = { playBanner = null }, onDismissRecap = { 
     "            onDismissBanner = { playBanner = null }, onDismissRecap = { recapText = null })\n"
     "        if (argentumEnabled && !homeOpen) ChimeraRevealedPopup(playPopup?.key?.takeIf { showPlayedPopup }, revealedPopupSeconds)\n")
 A = "AdjustUiPage.kt"
-sub(A, "    popupSeconds: Float, onPopupSeconds: (Float) -> Unit,\n",
-    "    popupSeconds: Float, onPopupSeconds: (Float) -> Unit,\n"
-    "    revealed: Boolean, onRevealed: (Boolean) -> Unit, revealedSeconds: Float, onRevealedSeconds: (Float) -> Unit,\n")
+# At the end with defaults: Arcana's own tests call this page with its settings in order.
+sub(A, "    autoOpenHand: Boolean = true, onAutoOpenHand: (Boolean) -> Unit = {},\n",
+    "    autoOpenHand: Boolean = true, onAutoOpenHand: (Boolean) -> Unit = {},\n"
+    "    revealed: Boolean = true, onRevealed: (Boolean) -> Unit = {}, revealedSeconds: Float = 4f, onRevealedSeconds: (Float) -> Unit = {},\n")
 sub(A, "                    Text(\"This time is exact for played cards;",
     "                    AdjustToggle(\"Show revealed card pop-up\", \"Show cards that are revealed to you or that you look at.\", revealed, onRevealed)\n"
     "                    AdjustSlider(\"Revealed-card popup time\", revealedSeconds, 1f..15f, { \"${\"%.1f\".format(it)} sec\" }, onRevealedSeconds)\n"
