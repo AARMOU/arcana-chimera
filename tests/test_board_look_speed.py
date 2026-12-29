@@ -39,3 +39,15 @@ def test_the_slow_card_families_are_watched():
 
 def test_convoke_and_improvise_are_priced():
     assert "patch_forge_helper_price.py" in BUILD and "patch_forge_helper_price.py" in PROOF
+
+
+def test_filter_lands_are_checked_against_every_way_to_tap():
+    audit = PROOF.index("forgehost.ManaPriceAudit")
+    assert audit < PROOF.index("Z-filter-random") and "filter-boards.tsv" in PROOF
+    host = (ROOT / "forge-host/src/main/java/org/arcanachimera/forgehost/ArcanaForgeHost.java").read_text(encoding="utf-8")
+    assert "|| payableWithFilters(sa, me)" in host and "askToPayWithLife(input, paidFor, you, life, () -> tapAndPay" in host
+
+
+def test_color_and_shared_type_conditions_are_kept():
+    text = (ROOT / "scripts/patch_forge_condition_speed.py").read_text(encoding="utf-8")
+    assert "chimeraSafeLate" in text and "sharesCreatureTypeWith" in text

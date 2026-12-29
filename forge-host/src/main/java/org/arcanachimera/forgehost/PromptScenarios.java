@@ -36,7 +36,7 @@ public final class PromptScenarios {
         forgeDir = args.length > 0 ? args[0] : "../forge-gui/";
         List<String> failures = new ArrayList<>();
         String only = args.length > 1 ? args[1] : ""; // optional: run only the scenarios starting with this
-        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-visibility", "Z-krrik-extort", "Z-replicate-one", "Z-replicate-two", "Z-replicate-none", "Z-offspring-short", "Z-offspring-paid", "Z-kicker-short", "Z-kicker-paid", "Z-tutor-text", "Z-transmuter-card", "Z-transmuter-token", "Z-transmuter-token-hand", "Z-targets-none", "Z-targets-some", "Z-hits-yours", "Z-undo-casts", "Z-helper-price", "Z-added-abilities")) {
+        for (String name : List.of("A-ghalta-order", "B-combat-damage", "C-mulligan", "D-trample-short", "E-stack", "F-mana-convoke", "G-you-lose", "H-end-step", "I-may-pay", "J-ayula-fight-0", "J-ayula-fight-1", "J-ayula-fight-2", "K-commander-dies", "L-illegal-block", "M-forced-block", "N-always-yes", "O-life-mana-ask", "O-life-mana-avoid", "O-life-log-damage", "P-always-no", "Q-log-speed", "R-sac-avoid", "R-sac-ask", "S-card-marks", "T-data-counters", "T-data-cancel", "U-dauthi-exile", "U-future-sight", "V-ghalta-walls", "W-two-part-prompts", "X-food-stack-costs", "Y-treasure-stack", "Z-phyrexian-commander", "Z-phyrexian-hand", "Z-phyrexian-mana", "Z-phyrexian-life", "Z-krrik-black", "Z-top-of-library", "Z-hand-revealed", "Z-peek-reveal", "Z-revealed-top", "Z-visibility", "Z-krrik-extort", "Z-replicate-one", "Z-replicate-two", "Z-replicate-none", "Z-offspring-short", "Z-offspring-paid", "Z-kicker-short", "Z-kicker-paid", "Z-tutor-text", "Z-transmuter-card", "Z-transmuter-token", "Z-transmuter-token-hand", "Z-targets-none", "Z-targets-some", "Z-hits-yours", "Z-undo-casts", "Z-filter-lands", "Z-filter-random", "Z-helper-price", "Z-added-abilities")) {
             if (!name.startsWith(only)) continue;
             String r;
             try { r = name.startsWith("A") ? ghalta() : name.startsWith("B") ? combatDamage() : name.startsWith("C") ? mulligan() : name.startsWith("D") ? trampleShort() : name.startsWith("E") ? stack() : name.startsWith("F") ? manaAndConvoke() : name.startsWith("G") ? youLose() : name.startsWith("H") ? endStep() : name.startsWith("I") ? mayPay() : name.startsWith("J") ? ayulaFight(name.charAt(name.length() - 1) - '0') : name.startsWith("K") ? commanderDies()
@@ -57,7 +57,7 @@ public final class PromptScenarios {
                     : name.equals("Z-offspring-paid") ? extraCost("Agate Instigator", "", "Mountain", 4, 2, -1)
                     : name.equals("Z-kicker-short") ? extraCost("Goblin Bushwhacker", "", "Mountain", 1, 1)
                     : name.equals("Z-kicker-paid") ? extraCost("Goblin Bushwhacker", "", "Mountain", 2, 1, -2)
-                    : name.equals("Z-helper-price") ? helperPrice() : name.equals("Z-added-abilities") ? addedAbilities() : name.equals("Z-undo-casts") ? undoCasts() : name.equals("Z-hits-yours") ? hitsYours() : name.startsWith("Z-targets") ? legalTargets(name.endsWith("some")) : name.startsWith("Z-transmuter") ? transmuter(!name.equals("Z-transmuter-card"), name.endsWith("hand")) : name.equals("Z-tutor-text") ? tutorText() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
+                    : name.equals("Z-filter-lands") ? filterLands(FILTER_BOARDS) : name.equals("Z-filter-random") ? filterLands(randomFilterBoards()) : name.equals("Z-helper-price") ? helperPrice() : name.equals("Z-added-abilities") ? addedAbilities() : name.equals("Z-undo-casts") ? undoCasts() : name.equals("Z-hits-yours") ? hitsYours() : name.startsWith("Z-targets") ? legalTargets(name.endsWith("some")) : name.startsWith("Z-transmuter") ? transmuter(!name.equals("Z-transmuter-card"), name.endsWith("hand")) : name.equals("Z-tutor-text") ? tutorText() : name.equals("Z-krrik-black") ? lifePayment(false, "K'rrik, Son of Yawgmoth;", 1, "Vampire Nighthawk", "Pay 4 life", 36) : name.equals("Y-treasure-stack") ? treasureStack() : name.equals("X-food-stack-costs") ? foodStackCosts() : name.equals("W-two-part-prompts") ? twoPartPrompts() : name.equals("V-ghalta-walls") ? ghaltaWalls() : name.equals("U-dauthi-exile") ? dauthiExile() : name.equals("U-future-sight") ? futureSight()
                     : name.equals("O-life-mana-ask") ? lifeManaAsk() : name.equals("O-life-mana-avoid") ? lifeManaAvoid() : name.startsWith("O") ? lifeLogDamage() : forcedBlock(); }
             catch (Throwable t) { t.printStackTrace(); r = "FAIL: " + t; }
             System.out.println("SCENARIO " + name + " " + r);
@@ -1609,6 +1609,72 @@ public final class PromptScenarios {
             }
             return wrong.isEmpty() ? "PASS: " + names.size() + " cards" : "FAIL: " + wrong;
         } finally { s.close(); }
+    }
+
+    private static final String[][] FILTER_BOARDS = {   // your board, the card, can it be cast?, what else is in hand
+            { "Plains;Skycloud Expanse", "Voice of Victory", "yes" },                                // the owner's turn 5
+            { "Skycloud Expanse;Plains", "Voice of Victory", "yes" },                                // in the order the owner played them
+            { "Forest;Skycloud Expanse", "Voice of Victory", "yes" },
+            { "Skycloud Expanse", "Voice of Victory", "no" },
+            { "Skycloud Expanse;Azorius Signet", "Voice of Victory", "no" },                         // neither can pay for the other
+            { "Island;Azorius Signet", "Voice of Victory", "yes" },
+            { "Plains;Plains;Skycloud Expanse;Azorius Signet", "Supreme Verdict", "yes" },           // {1}{W}{W}{U}: both filters
+            { "Plains;Skycloud Expanse;Azorius Signet", "Supreme Verdict", "no" },                   // three mana
+            { "Island;Island;Azorius Signet;Mystic Gate", "Supreme Verdict", "yes" },                // Signet, then the Gate for {W}{W}
+            { "Forest;Forest;Skycloud Expanse", "Voice of Victory", "yes" },
+            // the other cards in hand matter: with a blue one Forge kept the Expanse back and had nothing to run it with
+            { "Skycloud Expanse;Plains", "Voice of Victory", "yes", "Master Transmuter" },
+            { "Skycloud Expanse;Plains", "Voice of Victory", "yes", "Kappa Cannoneer;Cid, Timeless Artificer;Island" } };
+
+    /** Boards where Forge alone found no way to pay and there is one (see ManaPriceAudit): each is really cast. */
+    private static String[][] randomFilterBoards() throws Exception {
+        if (System.getProperty("filterBoards") == null) return new String[0][];   // the proof script names the file
+        List<String[]> out = new ArrayList<>();
+        for (String line : java.nio.file.Files.readAllLines(java.nio.file.Path.of(System.getProperty("filterBoards")))) { String[] b = line.split("\t", -1); out.add(new String[] { b[0], b[1], "yes", b[2] }); }
+        return out.toArray(new String[0][]);
+    }
+
+    /**
+     * Owner, Dec 29 ("Voice of victory didn't highlight as playable"): lands and rocks that cost mana to use, priced and
+     * then really paid with, from one tap on the card.
+     */
+    private static String filterLands(String[][] boards) throws Exception {
+        List<String> wrong = new ArrayList<>();
+        for (String[] b : boards) {
+            Session s = new Session(String.join("\n", "activeplayer=human", "activephase=MAIN1", "removesummoningsickness=true", "humanlife=40", "ailife=40",
+                    "humanlibrary=" + LIBRARY, "ailibrary=" + LIBRARY, "humanbattlefield=" + b[0], "humanhand=" + b[1] + (b.length > 3 && !b[3].isEmpty() ? ";" + b[3] : ""), "aibattlefield=", "aihand="), b[1]);
+            try {
+                boolean cast = false; String got = null;
+                while (got == null) {
+                    JSONObject m = s.next(60);
+                    JSONObject d = m.optJSONObject("pendingDecision");
+                    if (cast && d != null && s.fresh(d)) {
+                        if (d.optString("prompt").contains("Pay with life?")) { s.answer(d, new JSONObject().put("type", "YesNoResponse").put("choice", true)); continue; }
+                        if (d.optString("type").equals("ChooseOptionDecision")) { s.answer(d, new JSONObject().put("type", "OptionChosenResponse").put("optionIndex", 0)); continue; }
+                        got = "asked " + d.optString("prompt"); continue;
+                    }
+                    if (!interactive(m)) continue;
+                    if (cast) {
+                        // your own spell can resolve before the next state arrives, so: did it leave your hand?
+                        java.util.function.Predicate<forge.game.zone.ZoneType> in = z -> s.host.gameForTest().getPlayers().stream().anyMatch(p -> p.getCardsIn(z).anyMatch(c -> c.getName().equals(b[1])));
+                        if (s.host.gameForTest().getStack().size() > 0 || in.test(forge.game.zone.ZoneType.Battlefield) || in.test(forge.game.zone.ZoneType.Graveyard)) got = "yes";
+                        else if (in.test(forge.game.zone.ZoneType.Hand)) got = "highlighted, but the cast was cancelled";
+                        continue;
+                    }
+                    if (!hasCard(m, b[1])) continue;
+                    JSONObject a = castAction(m, b[1]);
+                    if (a == null) got = "no"; else { cast = true; s.send(a); }
+                }
+                if (got.equals("yes")) {   // resolved or waiting on the stack, with nothing left to pay
+                    long until = System.nanoTime() + 5_000_000_000L;
+                    while (s.host.gameForTest().getStack().size() > 0 && System.nanoTime() < until) Thread.sleep(50);
+                }
+                System.out.println("  " + b[1] + " with " + b[0] + (b.length > 3 ? ", holding " + b[3] : "") + ": " + got + ", tapped " + s.host.gameForTest().getCardsIn(forge.game.zone.ZoneType.Battlefield).stream().filter(c -> c.isTapped()).map(c -> c.getName()).toList()
+                        + ", resolved " + s.host.gameForTest().getPlayers().stream().anyMatch(p -> p.getCardsIn(forge.game.zone.ZoneType.Battlefield).anyMatch(c -> c.getName().equals(b[1])) || p.getCardsIn(forge.game.zone.ZoneType.Graveyard).anyMatch(c -> c.getName().equals(b[1]))));
+                if (!got.equals(b[2])) wrong.add(b[1] + " with " + b[0] + " should be " + b[2] + ", was " + got);
+            } finally { s.close(); }
+        }
+        return wrong.isEmpty() ? "PASS: " + boards.length + " boards" : "FAIL: " + wrong;
     }
 
     /**

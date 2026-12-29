@@ -1343,7 +1343,7 @@ public final class ArcanaForgeHost {
                 if (left == null || left.isPaid()) return true;
                 forge.ai.ComputerUtilMana.CHIMERA_NOT_SOURCES.set(helping);
                 sa.getTappedForConvoke().addAll(helping);
-                if (forge.ai.ComputerUtilMana.canPayManaCost(left, sa, me, false)) return true;
+                if (forge.ai.ComputerUtilMana.canPayManaCost(left, sa, me, false) || filterPlan(left, sa, me, helping) != null) return true;
             } catch (AskedWhilePricing asked) {
                 if (you != null) { Input stale = you.getInputQueue().getInput(); if (stale != null && stale != asking) you.getInputQueue().removeInput(stale); }
                 return true; // something else needs an answer: Forge asks when you cast
@@ -1361,6 +1361,235 @@ public final class ArcanaForgeHost {
         return false;
     }
     private static final int ROCKS = 5;
+
+    // ---- Mana that costs mana (owner, Dec 29: "Voice of victory didn't highlight as playable" with a Plains and a
+    // Skycloud Expanse, "{1}, {T}: Add {W}{U}"). Forge picks one land at a time, keeping lands back for the other cards in
+    // your hand (a blue one there kept the Expanse for last, with nothing left to run it), and spends what a filter makes
+    // at once, on whichever part of the cost comes first. So when Forge says a cost can't be paid and you have a filter
+    // land or a Signet, the way to tap is worked out here, and an automatic payment then taps exactly that.
+    // ManaPriceAudit compares this with trying everything; Z-filter-lands and Z-filter-random really cast.
+
+    /** One use of a mana ability: what it makes and, for a filter, which floating mana pays for it (-1: nothing). */
+    private record Tap(SpellAbility ability, int[] makes, int paidWith) { }
+    private static final String[] MANA = { "W", "U", "B", "R", "G", "C" };
+
+    static boolean payableWithFilters(SpellAbility sa, Player me) {
+        if (sa.getPayCosts() == null || !sa.getPayCosts().hasManaCost() || !hasFilter(me)) return false;
+        forge.game.mana.ManaCostBeingPaid need = forge.ai.ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, me, true, 0, false);
+        return need != null && filterPlan(need, sa, me, java.util.List.of()) != null;
+    }
+
+    private static boolean hasFilter(Player me) {
+        for (Card c : me.getCardsIn(ZoneType.Battlefield)) if (!c.isTapped()) for (SpellAbility ma : c.getManaAbilities()) if (ma.getPayCosts() != null && ma.getPayCosts().hasManaCost()) return true;
+        return false;
+    }
+
+    /** An ability that only taps (and, for a filter, costs one mana) and simply makes mana; null for everything else. */
+    private static List<int[]> simplyMakes(SpellAbility ma, SpellAbility paidFor, Player me, boolean painful) {
+        forge.game.spellability.AbilityManaPart part = ma.getManaPart();
+        if (part == null || ma.getPayCosts() == null || ma.getSubAbility() != null && !(painful && ma.getSubAbility().getApi() == forge.game.ability.ApiType.DealDamage && ma.getSubAbility().getSubAbility() == null) || !ma.getPayCosts().hasTapCost()
+                || !ma.getPayCosts().getCostParts().stream().allMatch(p -> p instanceof forge.game.cost.CostPartMana || p instanceof forge.game.cost.CostTap || painful && p instanceof forge.game.cost.CostPayLife)
+                || ma.getPayCosts().hasManaCost() && ma.getPayCosts().getTotalMana().getCMC() != 1) return null;
+        ma.setActivatingPlayer(me);
+        if (!ma.canPlay() || !part.meetsManaRestrictions(paidFor)) return null;
+        String amount = ma.getParamOrDefault("Amount", "1");
+        if (!amount.matches("[1-4]")) return null;
+        int many = Integer.parseInt(amount);
+        List<int[]> out = new ArrayList<>();
+        if (part.isComboMana()) {
+            if (ma.hasParam("Each") || part.getOrigProduced().contains("Different")) return null;
+            List<Integer> colors = new ArrayList<>();
+            for (String c : part.getComboColors(ma).trim().split(" ")) { int k = java.util.Arrays.asList(MANA).indexOf(c); if (k < 0) return null; if (!colors.contains(k)) colors.add(k); }
+            combos(colors, 0, many, new int[6], out);
+        } else if (part.isAnyMana()) {
+            for (int k = 0; k < 5; k++) { int[] one = new int[6]; one[k] = many; out.add(one); }
+        } else {
+            String made = part.isSpecialMana() ? null : part.mana(ma);
+            if (made == null || !made.matches("[WUBRGC]( [WUBRGC])*")) return null;
+            int[] all = new int[6];
+            for (String c : made.split(" ")) all[java.util.Arrays.asList(MANA).indexOf(c)] += many;
+            out.add(all);
+        }
+        return out;
+    }
+
+    private static void combos(List<Integer> colors, int from, int left, int[] so, List<int[]> out) {
+        if (left == 0) { out.add(so.clone()); return; }
+        for (int i = from; i < colors.size(); i++) { so[colors.get(i)]++; combos(colors, i, left - 1, so, out); so[colors.get(i)]--; }
+    }
+
+    /**
+     * How to tap for {@code need} with at least one filter, lands first and then the filters in order, with as few
+     * cards as possible; null when there's no way (or the board is too large to say). Lands that cost life or hurt are
+     * used only when it takes one. {@code helping}: cards already tapped to help pay.
+     */
+    private static List<Tap> filterPlan(forge.game.mana.ManaCostBeingPaid need, SpellAbility sa, Player me, java.util.Collection<Card> helping) {
+        List<Tap> plan = filterPlan(need, sa, me, helping, false);
+        return plan != null || me.getLife() < 6 ? plan : filterPlan(need, sa, me, helping, true);
+    }
+
+    private static List<Tap> filterPlan(forge.game.mana.ManaCostBeingPaid need, SpellAbility sa, Player me, java.util.Collection<Card> helping, boolean painful) {
+        forge.game.mana.ManaPool pool = me.getManaPool();
+        byte[] atom = new byte[6];
+        int[] have = new int[6];
+        for (int k = 0; k < 6; k++) { atom[k] = (byte) forge.card.mana.ManaAtom.fromName(MANA[k]); have[k] = pool.getAmountOfColor(atom[k]); }
+        // the colored part of the cost: for each symbol, which mana pays it
+        List<Integer> symbols = new ArrayList<>();
+        int generic = 0;
+        for (forge.card.mana.ManaCostShard shard : need.getUnpaidShards()) {
+            if (shard == forge.card.mana.ManaCostShard.X || shard.isSnow()) return null;
+            if (shard == forge.card.mana.ManaCostShard.GENERIC) { generic++; continue; }
+            symbols.add(paidBy(shard, atom, pool));
+        }
+        symbols.sort(java.util.Comparator.comparingInt(Integer::bitCount));
+        if (symbols.size() + generic == 0) return null;
+        // each card's uses; cards that can do the same are one kind
+        Map<String, List<List<Tap>>> kinds = new java.util.TreeMap<>();
+        int most = 0;
+        for (int k = 0; k < 6; k++) most += have[k];
+        for (Card c : me.getCardsIn(ZoneType.Battlefield)) {
+            if (c.isTapped() || c.getManaAbilities().isEmpty() || helping.contains(c)) continue;
+            List<Tap> uses = new ArrayList<>();
+            StringBuilder kind = new StringBuilder();
+            boolean filter = false;
+            int best = 0;
+            for (SpellAbility ma : c.getManaAbilities()) {
+                List<int[]> makes = simplyMakes(ma, sa, me, painful);
+                if (makes == null) continue;
+                int costs = 0;
+                if (ma.getPayCosts().hasManaCost()) {
+                    filter = true;
+                    costs = paidBy(new forge.game.mana.ManaCostBeingPaid(ma.getPayCosts().getTotalMana()).getUnpaidShards().get(0), atom, pool);
+                }
+                for (int[] made : makes) {
+                    kind.append(costs).append(java.util.Arrays.toString(made));
+                    best = Math.max(best, java.util.Arrays.stream(made).sum() - (costs == 0 ? 0 : 1));
+                    if (costs == 0) uses.add(new Tap(ma, made, -1));
+                    else for (int k = 0; k < 6; k++) if ((costs >> k & 1) != 0) uses.add(new Tap(ma, made, k));
+                }
+            }
+            if (uses.isEmpty()) continue;
+            most += best;
+            // plain lands first, the least flexible of them first
+            if (painful && c.getManaAbilities().stream().anyMatch(ma -> costsLife(ma) || ma.getSubAbility() != null)) kind.append('!');
+            kinds.computeIfAbsent((filter ? "1" : "0") + (char) ('a' + Math.min(20, uses.size())) + kind, x -> new ArrayList<>()).add(uses);
+        }
+        if (most < symbols.size() + generic) return null;
+        List<List<List<Tap>>> groups = new ArrayList<>(kinds.values());
+        int cards = 0;
+        for (List<List<Tap>> g : groups) cards += g.size();
+        int[] left = { 30_000 };
+        for (int limit = 1; limit <= cards && left[0] > 0; limit++) {
+            List<Tap> plan = tapStep(groups, new int[groups.size()], have, limit, 0, symbols, generic, new java.util.HashSet<>(), left);
+            if (plan != null) return plan;
+        }
+        return null;
+    }
+
+    private static int paidBy(forge.card.mana.ManaCostShard shard, byte[] atom, forge.game.mana.ManaPool pool) {
+        int by = 0;
+        for (int k = 0; k < 6; k++) if (shard == forge.card.mana.ManaCostShard.GENERIC || pool.canPayForShardWithColor(shard, atom[k])) by |= 1 << k;
+        return by;
+    }
+
+    private static boolean covers(int[] have, List<Integer> symbols, int at, int spare) {
+        if (at == symbols.size()) return true;
+        for (int k = 0; k < 6; k++) if ((symbols.get(at) >> k & 1) != 0 && have[k] > 0) {
+            have[k]--;
+            boolean rest = covers(have, symbols, at + 1, spare);
+            have[k]++;
+            if (rest) return true;
+        }
+        return false;
+    }
+
+    /** {@code from}: plain lands are tapped in order (which first doesn't matter), a filter may follow any other. */
+    private static List<Tap> tapStep(List<List<List<Tap>>> groups, int[] used, int[] have, int limit, int from, List<Integer> symbols, int generic, java.util.Set<String> seen, int[] left) {
+        int total = java.util.Arrays.stream(have).sum();
+        if (total >= symbols.size() + generic && covers(have, symbols, 0, 0)) return new ArrayList<>();
+        if (limit == 0 || left[0]-- <= 0 || !seen.add(from + java.util.Arrays.toString(used) + java.util.Arrays.toString(have))) return null;
+        for (int g = 0; g < groups.size(); g++) {
+            if (used[g] == groups.get(g).size()) continue;
+            for (Tap t : groups.get(g).get(used[g])) {
+                if (t.paidWith() < 0 ? g < from : have[t.paidWith()] == 0) continue;
+                int[] next = have.clone();
+                if (t.paidWith() >= 0) next[t.paidWith()]--;
+                for (int k = 0; k < 6; k++) next[k] += t.makes()[k];
+                used[g]++;
+                List<Tap> rest = tapStep(groups, used, next, limit - 1, t.paidWith() < 0 ? g : groups.size(), symbols, generic, seen, left);
+                used[g]--;
+                if (rest != null) { rest.add(0, t); return rest; }
+            }
+        }
+        return null;
+    }
+
+    private static List<Tap> filterPlanFor(Input input, SpellAbility paidFor, Player payer) {
+        if (paidFor == null || !(field(input, "manaCost") instanceof forge.game.mana.ManaCostBeingPaid mc) || !hasFilter(payer)) return null;
+        try { return filterPlan(new forge.game.mana.ManaCostBeingPaid(mc), paidFor, payer, java.util.List.of()); }
+        catch (RuntimeException e) { return null; }
+    }
+
+    /**
+     * The open payment needs a filter land or a Signet: tap for it as planned, every land's mana floating until the end,
+     * then let Forge pay from what floats. Mana that costs life is asked about first. False when there is no such plan.
+     */
+    private boolean payWithFilter(InputPayMana input, SpellAbility paidFor, PlayerControllerHuman you) throws Exception {
+        List<Tap> plan = filterPlanFor(input, paidFor, you.getPlayer());
+        if (plan == null) return false;
+        List<SpellAbility> life = new ArrayList<>();
+        for (Tap t : plan) if (costsLife(t.ability())) life.add(t.ability());
+        if (!life.isEmpty()) askToPayWithLife(input, paidFor, you, life, () -> tapAndPay(input, paidFor, you, plan));
+        else { lastAutoPaid = input; tapAndPay(input, paidFor, you, plan); }
+        return true;
+    }
+
+    /** Would Forge's own payment tap a filter land or a Signet? */
+    private static boolean paysThroughFilter(InputPayMana input, SpellAbility paidFor, Player me) {
+        if (paidFor == null || !(field(input, "manaCost") instanceof forge.game.mana.ManaCostBeingPaid mc) || !hasFilter(me)) return false;
+        PRICING.set(true);
+        try {
+            forge.game.card.CardCollection taps = forge.ai.ComputerUtilMana.getManaSourcesToPayCost(new forge.game.mana.ManaCostBeingPaid(mc), paidFor, me, Boolean.TRUE.equals(field(input, "effect")));
+            return taps != null && taps.anyMatch(c -> c.getManaAbilities().anyMatch(ma -> ma.getPayCosts() != null && ma.getPayCosts().hasManaCost()));
+        } catch (RuntimeException e) {
+            return false;
+        } finally {
+            PRICING.set(false);
+        }
+    }
+
+    private void tapAndPay(InputPayMana input, SpellAbility paidFor, PlayerControllerHuman you, List<Tap> plan) {
+        Player me = you.getPlayer();
+        Game game = me.getGame();
+        diag("Paying for " + (paidFor.getHostCard() == null ? "an ability" : paidFor.getHostCard().getName()) + " with " + String.join(", ", plan.stream().map(t -> t.ability().getHostCard().getName()).toList()), "");
+        game.getAction().invoke(() -> {
+            forge.gui.FThreads.invokeInEdtAndWait(() -> { });   // Forge may still be working out what to highlight for this payment
+            // Forge's automatic payer taps, as when it pays by itself: nothing to ask, the colors are already chosen
+            me.runWithController(() -> { for (Tap t : plan) if (!tap(t, me)) break; }, new forge.ai.PlayerControllerAi(game, me, me.getOriginalLobbyPlayer()));
+            ok(you);
+        });
+    }
+
+    private static boolean tap(Tap t, Player me) {
+        forge.game.spellability.AbilityManaPart part = t.ability().getManaPart();
+        if (part.isAnyMana() || part.isComboMana()) {
+            List<String> colors = new ArrayList<>();
+            for (int k = 0; k < 6; k++) for (int n = 0; n < t.makes()[k]; n++) colors.add(MANA[k]);
+            part.setExpressChoice(part.isAnyMana() ? colors.get(0) : String.join(" ", colors));
+        }
+        // a filter is paid with the planned color: everything else floating is out of reach for that moment
+        List<forge.game.mana.Mana> aside = new ArrayList<>();
+        if (t.paidWith() >= 0) {
+            byte color = (byte) forge.card.mana.ManaAtom.fromName(MANA[t.paidWith()]);
+            boolean kept = false;
+            for (forge.game.mana.Mana m : new ArrayList<>(com.google.common.collect.Lists.newArrayList(me.getManaPool()))) {
+                if (!kept && m.getColor() == color) kept = true; else aside.add(m);
+            }
+            for (forge.game.mana.Mana m : aside) me.getManaPool().removeManaNoEvent(m);
+        }
+        try { return forge.game.player.PlaySpellAbility.playSpellAbility(me.getController(), me, t.ability()); }
+        finally { for (forge.game.mana.Mana m : aside) me.getManaPool().addManaNoEvent(m); }
+    }
 
     /** Which of a token's own abilities could be played this update, by {@link #twinCard} (null: work it out per card). */
     private final Map<String, int[]> playableKinds = new java.util.HashMap<>();
@@ -1507,7 +1736,7 @@ public final class ArcanaForgeHost {
         PlayerControllerHuman you = humanController();
         Input before = you == null ? null : you.getInputQueue().getInput();
         PRICING.set(true);
-        try { return forge.ai.ComputerUtilMana.canPayManaCost(sa, me, 0, false) || payableWithPhyrexianLife(sa, me); }
+        try { return forge.ai.ComputerUtilMana.canPayManaCost(sa, me, 0, false) || payableWithPhyrexianLife(sa, me) || payableWithFilters(sa, me); }
         catch (AskedWhilePricing asked) {
             if (you != null) { Input stale = you.getInputQueue().getInput(); if (stale != null && stale != before) you.getInputQueue().removeInput(stale); }
             return true;
@@ -1726,7 +1955,9 @@ public final class ArcanaForgeHost {
     }
 
     /** Paying needs mana that costs life: ask first. No: the spell is cancelled, and you can tap mana yourself. */
-    private void askToPayWithLife(Input input, SpellAbility paidFor, PlayerControllerHuman you, List<SpellAbility> lifeMana) throws Exception {
+    private void askToPayWithLife(Input input, SpellAbility paidFor, PlayerControllerHuman you, List<SpellAbility> lifeMana) throws Exception { askToPayWithLife(input, paidFor, you, lifeMana, () -> ok(you)); }
+
+    private void askToPayWithLife(Input input, SpellAbility paidFor, PlayerControllerHuman you, List<SpellAbility> lifeMana, Runnable pay) throws Exception {
         final Input payInput = input;
         lifeAsked = input;
         String what = paidFor.getHostCard() == null ? "this" : paidFor.getHostCard().getName();
@@ -1740,7 +1971,7 @@ public final class ArcanaForgeHost {
                 + (sacrifice && life ? " Pay with life and a sacrifice?" : sacrifice ? " Let the game pick what to sacrifice?" : " Pay with life?"))
                 .put("yesText", sacrifice ? "Pay, the game picks" : "Pay with life").put("noText", "Cancel, I'll tap mana myself");
         openForInput(d, new java.util.HashMap<>(), r -> {
-            if (r.optBoolean("choice")) { lastAutoPaid = payInput; ok(you); }
+            if (r.optBoolean("choice")) { lastAutoPaid = payInput; pay.run(); }
             else { lastAutoPaid = payInput; cancel(you); note(what + " was cancelled. Tap the mana you want to use first, then cast it again."); }
         });
     }
@@ -2680,7 +2911,8 @@ public final class ArcanaForgeHost {
                 List<Integer> lifeChoices = lifeChoices(input, paidFor, you.getPlayer(), lifeMana);
                 if (lifeChoices.stream().anyMatch(k -> k > 0)) { chooseLifeSymbols(input, paidFor, you, lifeChoices, lifeMana, true); return; }
                 boolean payable = canPayNow(input, paidFor, you.getPlayer(), new ArrayList<SpellAbility>());
-                if (!asksWhilePricing(paidFor) && !payable) {
+                boolean byFilter = !payable && filterPlanFor(input, paidFor, you.getPlayer()) != null;
+                if (!asksWhilePricing(paidFor) && !payable && !byFilter) {
                     note("You can't pay " + cost + " for " + source + " right now, so it was skipped."); // a note, not an error (owner list, Nov 10)
                     cancel(you);
                     return;
@@ -2693,6 +2925,8 @@ public final class ArcanaForgeHost {
                 openForInput(d, new java.util.HashMap<>(), r -> {
                     if (!r.optBoolean("choice")) { cancel(you); return; }
                     lastAutoPaid = payInput;
+                    List<Tap> plan = byFilter ? filterPlanFor(payInput, paidFor, you.getPlayer()) : null;
+                    if (plan != null) { tapAndPay((InputPayMana) payInput, paidFor, you, plan); return; }
                     if (needsLife || lifeMana.isEmpty()) ok(you); else payWithoutLife(you, lifeMana);
                 });
                 return;
@@ -2705,9 +2939,12 @@ public final class ArcanaForgeHost {
                 // Owner, Dec 16 (K'rrik): Phyrexian symbols, and {B} under K'rrik, may be paid with 2 life each: you pick how many
                 List<Integer> lifeChoices = paidFor == null ? new ArrayList<Integer>() : lifeChoices(input, paidFor, you.getPlayer(), lifeMana);
                 if (lifeChoices.stream().anyMatch(k -> k > 0)) { chooseLifeSymbols(input, paidFor, you, lifeChoices, lifeMana, false); return; }
+                // Forge can say yes and then run its filters in an order that doesn't work out: those go by the exact plan too
+                if (input instanceof InputPayMana paying && paysThroughFilter(paying, paidFor, you.getPlayer()) && payWithFilter(paying, paidFor, you)) return;
                 boolean manaPays = paidFor == null || canPayNow(input, paidFor, you.getPlayer(), lifeMana);
                 if (manaPays && !lifeMana.isEmpty()) { lastAutoPaid = input; payWithoutLife(you, lifeMana); return; }
                 if (!manaPays && !lifeMana.isEmpty() && canPayNow(input, paidFor, you.getPlayer(), new ArrayList<SpellAbility>())) { askToPayWithLife(input, paidFor, you, lifeMana); return; }
+                if (!manaPays && input instanceof InputPayMana paying && payWithFilter(paying, paidFor, you)) return;
                 lastAutoPaid = input; ok(you);
             } else {
                 if (paidFor != null) {

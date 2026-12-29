@@ -18,6 +18,9 @@ ones, each far from the owner's own deck. Speed only; every answer is the same:
 
 5. Whether a creature's own pump ability can be paid for (Fangblade Brigand, Expanding Ooze) is kept too.
 
+6. Effects on "each white creature" (Scion of Draco, Crusade) no longer re-check who is white after every other ability,
+   as colors are settled by then, and "shares a creature type" (Coat of Arms) is counted once per creature.
+
 -Dchimera.checkStatics=true works out every kept answer again and stops on any difference.
 Fail-closed: every anchor must match exactly once. Applied after patch_forge_self_rule_speed.py.
 """
@@ -351,4 +354,30 @@ sub(U, "    private static final boolean CHIMERA_PREVENTION = ", """    /** One 
     }
 
     private static final boolean CHIMERA_PREVENTION = """)
+
+# 6. filters on color, and counts of cards that share a type or a color
+RH = G + "replacement/ReplacementHandler.java"
+sub(RH, "    private static boolean chimeraSafeWord(String w) {\n", """    private static final Set<String> CHIMERA_COLOR_WORDS = Sets.newHashSet("White", "Blue", "Black", "Red", "Green", "Colorless", "MultiColor", "MonoColor");
+
+    /** {@link #chimeraSafeValid} once the color layer is done: from the ability layer on, colors are settled too. */
+    public static boolean chimeraSafeLate(final String valid) {
+        if (valid == null) {
+            return true;
+        }
+        final StringBuilder rest = new StringBuilder();
+        for (final String word : valid.split("(?=[.,+])")) {
+            final String bare = word.replaceAll("^[.,+]", "").replaceAll("^!", "").replaceAll("^non(?=[A-Z])", "");
+            rest.append(CHIMERA_COLOR_WORDS.contains(bare) ? word.replaceAll("[A-Za-z!]+", "Permanent") : word);
+        }
+        return chimeraSafeValid(rest.toString());
+    }
+
+    private static boolean chimeraSafeWord(String w) {
+""")
+sub(G + "GameAction.java", "        return forge.game.replacement.ReplacementHandler.chimeraSafeValid(stAb.getParam(\"Affected\"));\n",
+    "        return forge.game.replacement.ReplacementHandler.chimeraSafeLate(stAb.getParam(\"Affected\"));\n")
+SC = G + "staticability/StaticAbilityContinuous.java"
+sub(SC, "a -> forge.game.replacement.ReplacementHandler.chimeraSafeValid(a)\n", "a -> forge.game.replacement.ReplacementHandler.chimeraSafeLate(a)\n")
+sub(SC, "!forge.game.replacement.ReplacementHandler.chimeraSafeValid(rest.toString())", "!forge.game.replacement.ReplacementHandler.chimeraSafeLate(rest.toString())")
+sub(SC, 'if (w.equals("Other") || w.equals("sharesNameWith")) {', 'if (w.equals("Other") || w.equals("sharesNameWith") || w.equals("sharesCreatureTypeWith") || w.equals("SharesColorWith") || w.equals("sharesCardTypeWith")) {')
 print(f"{NAME}: applied")

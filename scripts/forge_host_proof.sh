@@ -128,6 +128,12 @@ timeout 600s java -Xmx2g -Djava.awt.headless=true -DfailOver=12 "-Dnames=$SLOW" 
   org.arcanachimera.forgehost.SlowCardAudit "$FORGE/forge-gui/" "$OUT/slow-cards.tsv"
 timeout 600s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true "-Dnames=$SLOW" -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.SlowCardAudit "$FORGE/forge-gui/" "$OUT/slow-cards.tsv"
+# Owner, Dec 29 ("Voice of victory didn't highlight as playable"): random lands, filter lands and rocks with random hands;
+# shown as playable exactly when a solver that tries everything can pay, and each board Forge alone gets wrong really cast
+timeout 600s java -Xmx2g -Djava.awt.headless=true "-DboardsOut=$OUT/filter-boards.tsv" -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.ManaPriceAudit "$FORGE/forge-gui/" 5000 1
+timeout 900s java -Xmx2g -Djava.awt.headless=true "-DfilterBoards=$OUT/filter-boards.tsv" -cp "$OUT/classes:$CP" \
+  org.arcanachimera.forgehost.PromptScenarios "$FORGE/forge-gui/" Z-filter-random
 # Owner, Dec 13 (Treasures showed as Dinosaurs): every token printing Forge knows gets a link to that printing
 timeout 600s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.TokenPictureAudit "$FORGE/forge-gui/"
 # Owner, Dec 12 ("Cheaper": each token entering costs less): patch_forge_token_entry_speed.py lets a card entering use
