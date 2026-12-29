@@ -146,7 +146,7 @@ done
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraArt.kt" "$APP/src/main/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraHandFit.kt" "$APP/src/main/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraDrawer.kt" "$APP/src/main/java/com/arcanatable/"
-for f in ChimeraView ChimeraHand ChimeraHandCards ChimeraBackdrops ChimeraPresets ChimeraPlay ChimeraStudio ChimeraSkins ChimeraChoice ChimeraTerminal ChimeraTutorialBoards ChimeraHaptics ChimeraFeatures ChimeraXp ChimeraLegal GooseClippyLines GooseClippyFeature ChimeraRoomHostGuardService ChimeraGuestSeat ChimeraCrashLog ChimeraTableAssist ChimeraQuickStudio ChimeraBoardFit ChimeraStackStrip ChimeraCardMarks ChimeraRulebreaker; do
+for f in ChimeraView ChimeraHand ChimeraHandCards ChimeraBackdrops ChimeraPresets ChimeraPlay ChimeraStudio ChimeraSkins ChimeraChoice ChimeraTerminal ChimeraTutorialBoards ChimeraHaptics ChimeraFeatures ChimeraXp ChimeraLegal GooseClippyLines GooseClippyFeature ChimeraRoomHostGuardService ChimeraGuestSeat ChimeraCrashLog ChimeraTableAssist ChimeraQuickStudio ChimeraBoardFit ChimeraStackStrip ChimeraCardMarks ChimeraRulebreaker ChimeraHandStock ChimeraDeckEdit; do
   cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/$f.kt" "$APP/src/main/java/com/arcanatable/"
 done
 mkdir -p "$APP/src/main/assets/chimera_xp" && cp "$ROOT"/arcana-overlay/app/src/main/assets/chimera_xp/*.jpg "$APP/src/main/assets/chimera_xp/" # XP Desktop wallpapers
@@ -257,6 +257,7 @@ python3 "$ROOT/scripts/patch_picture_store.py" "$APP"
 mkdir -p "$APP/src/debug"; [ ! -e "$APP/src/debug/AndroidManifest.xml" ] || { echo "src/debug/AndroidManifest.xml exists: merge it"; exit 1; }
 cp "$ROOT/arcana-overlay/app/src/debug/AndroidManifest.xml" "$APP/src/debug/"
 python3 "$ROOT/scripts/patch_card_panel.py" "$APP" # owner, Dec 28: readable card pop-ups; a tapped card lists what it has gained
+python3 "$ROOT/scripts/patch_dec29_requests.py" "$APP" # owner, Dec 29: ten requests (Home, hand drawer, Studio, table)
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

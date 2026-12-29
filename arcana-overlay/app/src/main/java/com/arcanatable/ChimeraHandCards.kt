@@ -88,7 +88,7 @@ internal fun Modifier.chimeraPicked(): Modifier = border(3.dp, androidx.compose.
 
 /**
  * The owner's reference picture, sized for the drawer: one card large in the middle, its neighbours peeking in at the
- * sides, smaller and dimmed. Swipe to move through the hand; tap the middle card to select it, a side card to bring
+ * sides (at the ends of the hand it sits at the edge), smaller and dimmed. Swipe to move through the hand; tap the middle card to select it, a side card to bring
  * it to the middle; hold to preview. A one-line caption names the middle card.
  */
 @Composable
@@ -104,12 +104,16 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
     }
     BoxWithConstraints(modifier.fillMaxSize().testTag("hand-catalogue")) {
         val caption: Dp = 20.dp
-        val cardH = min((maxHeight - caption - 6.dp).value, (maxWidth * 0.62f).value / 0.716f).coerceAtLeast(40f).dp
+        // Owner, Dec 29: the cards grow with the drawer until one is as wide as it, and the row reaches from side to side:
+        // at either end of the hand it stops at the edge instead of leaving half the drawer empty.
+        val cardH = min((maxHeight - caption - 6.dp).value, (maxWidth - 8.dp).value / 0.716f).coerceAtLeast(40f).dp
         val cardW = cardH * 0.716f
-        val step = cardW * 0.6f
+        val step = if (n <= 1) cardW else ((maxWidth - cardW) / (n - 1)).coerceIn(cardW * 0.6f, cardW * 0.98f)
+        val total = cardW + step * (n - 1)
+        val width = maxWidth
         val stepPx = with(LocalDensity.current) { step.toPx() }.coerceAtLeast(1f)
         val centre = (maxWidth - cardW) / 2
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
             Box(Modifier.fillMaxWidth().height(cardH).clipToBounds().pointerInput(n, stepPx) {
                 // Owner, Nov 10: scroll smoothly, then settle on a card gently. A flick carries on with its own speed
                 // (gliding past several cards) and eases onto the nearest card instead of snapping to the next one.
@@ -130,13 +134,15 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
                         scope.launch { pos.snapTo((pos.value - dx / stepPx).coerceIn(0f, n - 1f)) }
                     })
             }) {
+                val first = if (total <= width) (width - total) / 2 else (centre - step * pos.value).coerceIn(width - total, 0.dp)
                 cards.withIndex().sortedByDescending { abs(it.index - pos.value) }.forEach { (i, card) ->
                     val d = i - pos.value
-                    if (abs(d) > 4f) return@forEach
+                    val x = first + step * i
+                    if (x > width || x + cardW < 0.dp) return@forEach
                     val near = min(abs(d), 1.5f)
                     val focused = abs(d) < 0.5f
                     CardFace(card,
-                        Modifier.offset(centre + step * d, 0.dp).width(cardW).zIndex(-abs(d))
+                        Modifier.offset(x, 0.dp).width(cardW).zIndex(-abs(d))
                             .graphicsLayer { val s = 1f - 0.16f * near; scaleX = s; scaleY = s; alpha = 1f - 0.3f * near }
                             .then(if (focused && (card.id == selected || card.id == highlighted)) Modifier.chimeraPicked() else Modifier)
                             .tutorialTarget("hand-card:${card.name}"),

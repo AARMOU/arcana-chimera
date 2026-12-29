@@ -76,7 +76,7 @@ internal fun ChimeraNativeTop(line: String, onClose: () -> Unit, menu: @Composab
     Row(Modifier.fillMaxWidth().height(36.dp).then(ChimeraDrawerTop.drag), verticalAlignment = Alignment.CenterVertically) {
         Text(line, color = SoftWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).testTag("hand-context"))
-        ChimeraGripBar(Modifier.padding(horizontal = 12.dp))
+        ChimeraGripBar(Modifier.align(Alignment.Top).padding(horizontal = 12.dp).padding(top = 6.dp)) // where a Studio design has it
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Box {
                 IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp).testTag("hand-menu")) {

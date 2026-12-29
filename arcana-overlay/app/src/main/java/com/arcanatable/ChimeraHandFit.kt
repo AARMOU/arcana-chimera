@@ -21,7 +21,7 @@ internal object ChimeraHandFit {
 
     /** [availableHeight]: the drawer's room for the design, in design units. */
     fun fit(elements: List<StudioElement>, cardCount: Int, availableHeight: Float, origin: Float, style: String = "grid",
-            pinched: Float? = null): List<StudioElement> {
+            pinched: Float? = null, canvasWidth: Float? = null): List<StudioElement> {
         val cards = elements.filter { it.kind == "card" }
         if (cards.isEmpty() || cardCount <= 0 || !availableHeight.isFinite() || availableHeight <= 0f) return elements
         val template = cards.minBy { it.binding.removePrefix("card").toIntOrNull() ?: Int.MAX_VALUE }
@@ -43,7 +43,11 @@ internal object ChimeraHandFit {
         when (style) {
             "fan", "catalogue" -> {
                 val h = max(forCards, template.h)
-                val region = template.copy(id = REGION, kind = REGION, binding = REGION, x = left, y = top, w = regionW, h = h)
+                // Owner, Dec 29: as wide as the drawer (the same margin both sides) when nothing sits beside the cards
+                val side = if (canvasWidth == null || others.any { it.visible && it.y < top + h && it.y + it.h > top && it.y < bottom }) null
+                    else min(left, canvasWidth - left - regionW).coerceIn(0f, 24f)
+                val region = template.copy(id = REGION, kind = REGION, binding = REGION, x = side ?: left, y = top,
+                    w = if (side == null) regionW else canvasWidth!! - 2 * side, h = h)
                 return below(top + h) + region
             }
             "row" -> {

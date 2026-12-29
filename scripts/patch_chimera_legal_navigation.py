@@ -30,9 +30,9 @@ def patch(app: Path):
         modifier = Modifier.fillMaxWidth().clickable { ChimeraLegal.open = true }
             .padding(vertical = 12.dp).testTag("chimera-license-settings"))
 ''', "")
-    replace_once(features, '''        listOf("DECK STATS" to { ChimeraFeatures.statsOpen = true }, "HISTORY" to { ChimeraFeatures.historyOpen = true },
+    replace_once(features, '''        listOf("EDIT DECK" to onEdit, "HISTORY" to { ChimeraFeatures.historyOpen = true },
             "LICENSES" to { ChimeraLegal.open = true }).forEach { (label, open) ->''',
-        '''        listOf("DECK STATS" to { ChimeraFeatures.statsOpen = true }, "HISTORY" to { ChimeraFeatures.historyOpen = true }).forEach { (label, open) ->''')
+        '''        listOf("EDIT DECK" to onEdit, "HISTORY" to { ChimeraFeatures.historyOpen = true }).forEach { (label, open) ->''')
     replace_once(xp,
         '''                    "Licenses & source" to { ChimeraLegal.open = true },
 ''', "")

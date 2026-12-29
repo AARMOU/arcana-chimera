@@ -73,7 +73,7 @@ class OverlayTests(unittest.TestCase):
 
     def test_defaults(self):
         assist = (OVERLAY / "ChimeraTableAssist.kt").read_text(encoding="utf-8")
-        for flag, default in [("popups", "true"), ("pop_opponents", "false"), ("expand_active", "true"), ("expand_defender", "true"),
+        for flag, default in [("popups", "true"), ("pop_opponents", "false"), ("expand_active", "true"), ("expand_defender", "false"), ("swipe_players", "false"),
                               ("opening_hand_catalogue", "true"), ("skip_cant_respond", "false"), ("stop_attacked", "true"),
                               ("pop_tapped", "false")]:
             self.assertRegex(assist, rf'ChimeraFlag\("{flag}", {default}\)')

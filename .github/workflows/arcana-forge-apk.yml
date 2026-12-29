@@ -146,8 +146,12 @@ jobs:
         run: |
           # After the APK is kept, so a download hiccup for the drawing library can't cost the build.
           set +e
-          (cd third_party/arcana/android && ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.arcanatable.ui.Chimera*ScreensTest')
-          RC=$?
+          for TRY in 1 2 3 4; do # the drawing library's server sometimes answers "too many requests" (429)
+            (cd third_party/arcana/android && ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.arcanatable.ui.Chimera*ScreensTest')
+            RC=$?
+            [ $RC -ne 0 ] && grep -qE 'response code: 429' third_party/arcana/android/app/build/test-results/testDebugUnitTest/TEST-com.arcanatable.ui.Chimera*.xml || break
+            sleep $((TRY * 60))
+          done
           grep -ohE '(POPUP|PINCH) .*' third_party/arcana/android/app/build/test-results/testDebugUnitTest/TEST-com.arcanatable.ui.Chimera*.xml
           for f in third_party/arcana/android/app/build/screenshots/*.jpg; do
             [ -s "$f" ] && base64 -w 2000 "$f" | sed "s/^/SHOT $(basename "$f") /"

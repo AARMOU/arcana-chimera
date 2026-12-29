@@ -3,6 +3,15 @@ package com.arcanatable.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -232,5 +241,161 @@ class ChimeraPinchScreensTest {
         rule.mainClock.advanceTimeBy(600); shoot(rule.activity, "reveal")
         rule.onNodeWithText("From AI · Bello's library", useUnmergedTree = true).assertIsDisplayed()
         ChimeraRevealedCards.clear()
+    }
+}
+
+/** Owner, Dec 29: the list of ten requests. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = PHONE)
+class ChimeraRequestsScreensTest {
+    @get:Rule val rule: AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity> = createAndroidComposeRule<ComponentActivity>()
+    private val cards = (1..8).map { GameCard(it, "Card $it", "Creature", Color.DarkGray) }
+    private fun dp(px: Float) = px / rule.density.density
+    private fun bounds(text: String, substring: Boolean = false) = rule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
+
+    /** The standard drawer ([design] null) or a hand design, in a drawer [fraction] of the screen high. */
+    @androidx.compose.runtime.Composable
+    private fun Drawer(fraction: Float, design: StudioLayout?, n: Int = 8) {
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(fraction).background(darkTableColors.panel).verticalScroll(rememberScrollState())) {
+                HandSheet(cards.take(n), false, (screen.screenHeightDp * fraction).dp, null, false, true, true, false, emptyList(), 0,
+                    {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, argentumMode = true, argentumPrimaryLabel = "PASS PRIORITY", legalActionCount = 4,
+                    onUndo = {}, arrangement = HandArrangement.parse(null), playableIds = setOf(1, 2, 3), turnContext = "Turn 1 · Precombat main · your turn",
+                    libraryCount = 91, studioLayout = design)
+            }
+        }
+    }
+
+    /** 6 and the note after it: the cards take the room the drawer has, and reach from side to side. */
+    @Test fun catalogueFillsTheDrawer() {
+        val fraction = mutableFloatStateOf(0.52f)
+        rule.setContent { Drawer(fraction.floatValue, null) }
+        val heights = listOf(0.52f, 0.7f, 0.95f).mapIndexed { i, f ->
+            fraction.floatValue = f; rule.waitForIdle(); shoot(rule.activity, "catalogue-${i + 1}")
+            val area = rule.onNodeWithTag("hand-catalogue", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val shown = cards.flatMap { c -> rule.onAllNodesWithText(c.name, useUnmergedTree = true).fetchSemanticsNodes() }.map { it.boundsInRoot }.filter { it.width > 20f && it.top < area.bottom - 60f }
+            val left = shown.minOf { it.left } - area.left; val right = area.right - shown.maxOf { it.right }
+            val card = shown.maxOf { it.height }
+            println("PINCH catalogue $f area ${dp(area.width)}x${dp(area.height)} card ${dp(card)} left ${dp(left)} right ${dp(right)}")
+            assertTrue("empty sides at $f: $left $right", dp(left) < 45f && dp(right) < 45f)
+            area.height
+        }
+        assertTrue("grows: $heights", heights[1] > heights[0] + 50f && heights[2] > heights[1] + 50f)
+    }
+
+    /** 7: the standard drawer, Studio's hand page, and the design in play: every piece in the same place. */
+    @Test fun studioStartsFromTheStandardDrawer() {
+        val mode = androidx.compose.runtime.mutableIntStateOf(0)
+        val f = 0.6f
+        ChimeraHandLive.fraction = f; ChimeraHandLive.cards = "catalogue"; ChimeraHandLive.playable = setOf(1, 2, 3)
+        ChimeraHandLive.labels = mapOf("pass" to "PASS PRIORITY", "undo" to "UNDO", "actions" to "ACTIONS · 4", "metric1" to "LIBRARY\n91",
+            "metric2" to "GRAVEYARD\n0", "metric3" to "EXILE\n0", "commander" to "COMMANDER", "status" to "Hand 8 · Main 1 · 3 playable")
+        ChimeraHandLive.enabled = setOf("pass", "undo", "actions", "log", "commander", "metric1", "metric2", "metric3")
+        val prefs = rule.activity.getSharedPreferences("test-studio", 0).also { it.edit().clear().commit() }
+        val runtime = StudioControlsRuntime(prefs, "portrait")
+        rule.setContent {
+            val screen = androidx.compose.ui.platform.LocalConfiguration.current
+            val layout = StudioHandEditing.layout(runtime, screen.screenWidthDp.toFloat(), screen.screenHeightDp.toFloat())
+            when (mode.intValue) {
+                0 -> Drawer(f, null)
+                1 -> StudioHandWorkspace(runtime, layout, cards, null, {}, true, false, false, bottomPad = 0.dp)
+                else -> Drawer(f, layout)
+            }
+        }
+        val names = listOf("Hand 8", "PASS PRIORITY", "UNDO", "ACTIONS · 4", "LOG", "COMMANDER", "LIBRARY\n91", "GRAVEYARD\n0", "EXILE\n0")
+        val places = (0..2).map { m ->
+            mode.intValue = m; rule.waitForIdle(); shoot(rule.activity, listOf("hand-standard", "hand-studio", "hand-design")[m])
+            names.associateWith { bounds(it, it == "Hand 8").center } + ("cards" to rule.onNodeWithTag("hand-catalogue", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.let { Offset(it.width, it.height) })
+        }
+        places[0].forEach { (name, at) -> for (m in 1..2) {
+            val d = places[m].getValue(name) - at
+            println("PINCH studio $name standard $at difference ${dp(d.x)} ${dp(d.y)}")
+            assertTrue("$name in ${listOf("", "Studio", "the design")[m]} is off by ${dp(d.x)} x ${dp(d.y)} dp", kotlin.math.abs(dp(d.x)) < 3f && kotlin.math.abs(dp(d.y)) < 3f)
+        } }
+    }
+
+    /** 1 and 2: Home's labels, and the button that edits the loaded deck. */
+    @Test fun home() {
+        var edited = 0
+        rule.setContent { ArcanaHomeScreen(wide = false, deck = DeckChoice("d", "Slivers", "Sliver Overlord", false), commanderArt = null, argentumActive = false,
+            working = false, workingLabel = null, resumeAvailable = false, onResume = {}, onDismissResume = {}, onPlay = {}, onChangeDeck = {}, onImport = {}, onSettings = {},
+            onReturnToTable = {}, onEditDeck = { edited++ }) }
+        rule.waitForIdle(); shoot(rule.activity, "home")
+        val labels = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+        println("PINCH home $labels")
+        assertTrue("$labels", labels.containsAll(listOf("CHANGE DECK", "IMPORT NEW", "EDIT DECK", "HISTORY")) && labels.all { it == it.uppercase() })
+        rule.onNodeWithText("EDIT DECK").performScrollTo().performClick()
+        assertEquals(1, edited)
+    }
+
+    /** 1: the loaded deck opens on its own card list, its stats include the shuffled games, and leaving goes Home. */
+    @Test fun loadedDeckInTheEditor() {
+        val saved = mutableListOf<SavedDeck>(); var closed = 0
+        rule.activity.getSharedPreferences("arcana_options", 0).edit().putBoolean("deck_builder_intro_seen_v1", true).commit()
+        val catalog = SupportedCardCatalog(listOf(SupportedCard("Forest", manaCost = "", typeLine = "Basic Land — Forest", imageUrl = null, custom = false), SupportedCard("Grizzly Bears", manaCost = "{1}{G}", typeLine = "Creature — Bear", imageUrl = null, custom = false)))
+        ChimeraDeckEdit.open(ChimeraDeckEdit.Request(null, "Deck\n40 Forest\n20 Grizzly Bears\n", "Bears"))
+        rule.setContent { DeckManagerDialog(emptyList(), { catalog }, { saved.addAll(it) }, {}, { closed++ }) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Bears", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(2_000); rule.waitForIdle()
+        assertTrue("a deck only looked at was saved: $saved", saved.isEmpty())
+        rule.onNodeWithText("Stats").performClick()
+        rule.waitUntil(20_000) { rule.mainClock.advanceTimeBy(400); rule.onAllNodesWithText("T1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shoot(rule.activity, "editor-stats")
+        rule.onNodeWithContentDescription("Back", substring = true).performClick(); rule.waitForIdle()
+        assertEquals(1, closed)
+    }
+
+    /** 8: boards that open and close while the table scrolls to one of them; it must end at that board's top. */
+    @Test fun tableStopsAtTheTopOfABoard() {
+        val active = androidx.compose.runtime.mutableIntStateOf(0)
+        lateinit var grid: androidx.compose.foundation.lazy.grid.LazyGridState
+        rule.setContent {
+            grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            androidx.compose.runtime.LaunchedEffect(active.intValue) { grid.animateScrollToItem(active.intValue); ChimeraFollow.settleAt(grid, active.intValue, 1) }
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(1), Modifier.fillMaxSize(), grid) {
+                items(4) { i -> androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().animateContentSize().height(if (i == active.intValue) 1100.dp else 420.dp)) }
+            }
+        }
+        for (next in listOf(2, 1, 2, 0, 1)) {
+            active.intValue = next; rule.waitForIdle()
+            println("PINCH table $next at ${grid.firstVisibleItemIndex} + ${grid.firstVisibleItemScrollOffset}")
+            assertEquals("board", next, grid.firstVisibleItemIndex); assertEquals("top of board $next", 0, grid.firstVisibleItemScrollOffset)
+        }
+    }
+
+    /** 9: the chip of whoever's turn it is, whole and clear of the arrows. */
+    @Test fun chipsFollowTheTurn() {
+        val turn = androidx.compose.runtime.mutableIntStateOf(0)
+        rule.setContent { androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().studioRowScroll()) { repeat(4) { i ->
+            androidx.compose.foundation.layout.Box(Modifier.chimeraTurnChip(i == turn.intValue % 4, turn.intValue).size(160.dp, 44.dp)) { androidx.compose.material3.Text("P$i") } } } }
+        for (t in listOf(2, 3, 4, 1)) {
+            turn.intValue = t; rule.waitForIdle()
+            val left = dp(bounds("P${t % 4}").left)
+            println("PINCH chip ${t % 4} at $left")
+            assertTrue("chip ${t % 4} at $left", left >= -1f && left + 160f <= 373f)
+        }
+    }
+
+    /** 10: a swipe on a board turns the page; a swipe on a row of cards never does, not even at the row's end. */
+    @Test fun swipeBetweenPlayers() {
+        lateinit var pager: androidx.compose.foundation.pager.PagerState
+        rule.setContent {
+            pager = androidx.compose.foundation.pager.rememberPagerState(1) { 4 }
+            androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                Column(Modifier.fillMaxSize().nestedScroll(ChimeraKeepSwipe)) {
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().testTag("row$page").horizontalScroll(rememberScrollState())) {
+                        androidx.compose.foundation.layout.Box(Modifier.size(500.dp, 200.dp)) }
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(300.dp).testTag("board$page"))
+                }
+            }
+        }
+        repeat(3) { rule.onNodeWithTag("row1").performTouchInput { swipeLeft() }; rule.waitForIdle() }
+        assertEquals(1, pager.currentPage)
+        rule.onNodeWithTag("board1").performTouchInput { swipeLeft() }; rule.waitForIdle()
+        assertEquals(2, pager.currentPage)
+        rule.onNodeWithTag("board2").performTouchInput { swipeRight() }; rule.waitForIdle()
+        assertEquals(1, pager.currentPage)
     }
 }

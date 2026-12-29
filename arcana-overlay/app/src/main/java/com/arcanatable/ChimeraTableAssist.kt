@@ -69,6 +69,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import org.json.JSONObject
 
 /** One saved on/off setting, read by the screens as Compose state. */
@@ -100,14 +102,16 @@ internal object ChimeraAssist {
 
     // Table (Options)
     val expandActive = ChimeraFlag("expand_active", true)
-    val expandDefender = ChimeraFlag("expand_defender", true)
+    val expandDefender = ChimeraFlag("expand_defender", false) // owner, Dec 29: off by default
+
+    val swipePlayers = ChimeraFlag("swipe_players", false) // owner, Dec 29
 
     // Studio › Looks
     val catalogueOpeningHand = ChimeraFlag("opening_hand_catalogue", true)
     val boardFit = ChimeraFlag("board_fit", true) // owner, Nov 29: cards shrink to fit the board before it scrolls
 
     private val all = listOf(picturesAhead, stackPileOpen, skipWhenCantRespond, stopAttacked, stopTargeted, stopSpellCast, popups, popTargeted, popRemoved,
-        popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, catalogueOpeningHand, boardFit)
+        popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, swipePlayers, catalogueOpeningHand, boardFit)
 
     /** The running auto-pass stops when the turn it started on ends (Pass to end of turn), not at your next turn. */
     @Volatile var toEndOfTurn = false
@@ -181,8 +185,44 @@ internal object ChimeraFollow {
         else if (!following(turn)) shown.filter { it in players.indices }.toSet()
         else (listOf(active) + defenders(snapshot, players)).filter { it in players.indices }.toSet().also { shown = it }
 
+    /**
+     * Owner, Dec 29 ("When it auto switches, sometimes it scrolls to the middle of their expanded view"): the boards open
+     * and close while the table is moving, so the place it was heading for moves too. This keeps [target]'s board at the
+     * top until the sizes have settled; a finger on the table ends it.
+     */
+    suspend fun settleAt(grid: androidx.compose.foundation.lazy.grid.LazyGridState, target: Int, columns: Int) {
+        val first = target / columns.coerceAtLeast(1) * columns.coerceAtLeast(1)
+        val start = androidx.compose.runtime.withFrameNanos { it }
+        while (androidx.compose.runtime.withFrameNanos { it } - start < 900_000_000L) {
+            val at = grid.firstVisibleItemIndex
+            val offset = grid.firstVisibleItemScrollOffset
+            if (at > first || at == first && offset > 0 || at < first && grid.canScrollForward) grid.scrollToItem(first)
+        }
+    }
+
     fun scrollTarget(snapshot: ArgentumTableSnapshot?, players: List<TablePlayer>, active: Int): Int =
         defenders(snapshot, players).firstOrNull() ?: active
+}
+
+/** While boards can be swiped (owner, Dec 29), a row of cards that reaches its end keeps the swipe instead of turning the page. */
+internal object ChimeraKeepSwipe : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+        source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = androidx.compose.ui.geometry.Offset(available.x, 0f)
+    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
+        androidx.compose.ui.unit.Velocity(available.x, 0f)
+}
+
+/** Owner, Dec 29: the row of player chips moves by itself so the chip of whoever's turn it is shows whole. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.chimeraTurnChip(active: Boolean, turn: Int): Modifier {
+    val requester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val hint = with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.toPx() } // the arrows at the row's ends
+    LaunchedEffect(active, turn, size != androidx.compose.ui.unit.IntSize.Zero) {
+        if (active && size.width > 0) requester.bringIntoView(androidx.compose.ui.geometry.Rect(-hint, 0f, size.width + hint, size.height.toFloat()))
+    }
+    return this.then(Modifier.onSizeChanged { size = it }.bringIntoViewRequester(requester))
 }
 
 // ------------------------------------------------------------------ permanent pop-ups (owner, Nov 23)
@@ -328,6 +368,8 @@ internal fun ChimeraAssistSettingsRows() {
         "scrolling to them. Scrolling or zooming the table pauses this until the next turn.", ChimeraAssist.expandActive.value, { ChimeraAssist.expandActive.set(it) })
     if (ChimeraAssist.expandActive.value) SettingsToggle("Also expand the player being attacked", "While attackers and blockers are declared and combat damage is dealt.",
         ChimeraAssist.expandDefender.value, { ChimeraAssist.expandDefender.set(it) })
+    SettingsToggle("Swipe between players", "Swipe left or right on a player's board to go to the next player or the table. Swiping a row of cards still scrolls the row.",
+        ChimeraAssist.swipePlayers.value, { ChimeraAssist.swipePlayers.set(it) })
     SettingsToggle("Pop-ups for your permanents", "A short note at the top when something happens to one of your permanents. Tap it to see the card. " +
         "Things you do to your own permanents aren't shown, and pop-ups never pause the game.", ChimeraAssist.popups.value, { ChimeraAssist.popups.set(it) })
     if (ChimeraAssist.popups.value) Column(Modifier.padding(start = 12.dp)) {

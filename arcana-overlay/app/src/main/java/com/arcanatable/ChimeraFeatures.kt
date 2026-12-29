@@ -75,7 +75,7 @@ internal object ChimeraFeatureSettings {
 
     var coach by mutableStateOf(prefs?.getBoolean("coach", false) ?: false) // owner, Nov 19: off by default
         private set
-    var reveal by mutableStateOf(prefs?.getBoolean("reveal_decks", true) ?: true)
+    var reveal by mutableStateOf(prefs?.getBoolean("reveal_decks", false) ?: false) // owner, Dec 29: off by default
         private set
     var shortcuts by mutableStateOf(prefs?.getBoolean("table_shortcuts", false) ?: false)
         private set
@@ -88,7 +88,6 @@ internal object ChimeraFeatureSettings {
 /** Which of the feature windows is open. */
 internal object ChimeraFeatures {
     var boardOpen by mutableStateOf(false)
-    var statsOpen by mutableStateOf(false)
     var historyOpen by mutableStateOf(false)
     var revealOpen by mutableStateOf(false)
 }
@@ -368,7 +367,6 @@ internal fun TableController.ChimeraFeatureLayer() {
     if (ChimeraFeatures.boardOpen) BoardSummaryWindow()
     if (ChimeraCoach.open) CoachWindow()
     if (ChimeraFeatures.revealOpen) RevealWindow()
-    if (ChimeraFeatures.statsOpen) DeckStatsWindow()
     if (ChimeraFeatures.historyOpen) HistoryWindow()
     if (ChimeraLegal.open) ChimeraLegalDialog()
     ChimeraKnownLibraryOpener() // owner, Dec 21: your top card tapped on your area or in the hand drawer
@@ -482,56 +480,11 @@ private fun TableController.RevealWindow() {
     pop?.let { name -> ChimeraCardPop(name, ChimeraPictures.picture(name, null), null) { pop = null } }
 }
 
-/** (6) Deck stats and goldfishing for the deck chosen on Home. */
+/** (6) Goldfishing, in the deck editor's Stats (owner, Dec 29; the rest of the old Deck stats window was there already). */
 @Composable
-private fun TableController.DeckStatsWindow() {
-    var stats by remember { mutableStateOf<ChimeraDeckStats?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(activeDeckId) {
-        stats = null
-        val (names, commander) = activeDeckCards()
-        val second = activeSecondCommander()
-        if (names.isEmpty()) { failed = true; return@LaunchedEffect }
-        val catalog = runCatching { loadSupportCatalog() }.getOrNull()
-        stats = withContext(Dispatchers.Default) { ChimeraDeckMath.compute(names, commander, catalog, second = second) }
-    }
-    ChimeraWindow("Deck stats", { ChimeraFeatures.statsOpen = false }, "chimera-deck-stats") {
-        val s = stats
-        when {
-            failed -> Line("Choose a deck on Home first.")
-            s == null -> Line("Shuffling your deck 1,000 times…", Muted)
-            else -> DeckStatsBody(s)
-        }
-    }
-}
-
-@Composable
-private fun DeckStatsBody(s: ChimeraDeckStats) {
-    s.commander?.let { Line(it, Mint, 15, true) }
-    Line("${s.total} cards · ${s.lands} lands · ${s.rocks} mana rocks and dorks · average mana value ${"%.2f".format(Locale.US, s.averageValue)} (spells)", SoftWhite, 12)
-    Heading("Card types")
-    Line(s.types.joinToString(" · ") { (type, n) -> "$type $n" }, SoftWhite, 12)
-    Heading("Mana curve (spells)")
-    val top = (s.curve.maxOrNull() ?: 1).coerceAtLeast(1)
-    Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-        s.curve.forEachIndexed { i, n ->
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                Text("$n", color = SoftWhite, fontSize = 10.sp)
-                Box(Modifier.fillMaxWidth().height((70f * n / top).dp.coerceAtLeast(2.dp)).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(Mint))
-                Text(if (i == 7) "7+" else "$i", color = Muted, fontSize = 10.sp)
-            }
-        }
-    }
-    if (s.pips.isNotEmpty()) {
-        Heading("Colours: symbols in costs vs lands that make them")
-        val names = mapOf('W' to "White", 'U' to "Blue", 'B' to "Black", 'R' to "Red", 'G' to "Green")
-        val totalPips = s.pips.values.sum().coerceAtLeast(1)
-        s.pips.forEach { (c, n) ->
-            val src = s.sources[c] ?: 0
-            Line("${names[c]}: $n symbols (${n * 100 / totalPips}%) · $src lands", if (src * 100 / s.lands.coerceAtLeast(1) + 10 < n * 100 / totalPips) CounterGold else SoftWhite, 12)
-        }
-    }
+internal fun ChimeraGoldfishBody(stats: ChimeraDeckStats?) = Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag("deck-goldfish")) {
     Heading("Goldfish: 1,000 shuffled games, no opponent")
+    val s = stats ?: run { Line("Shuffling your deck 1,000 times…", Muted); return@Column }
     Line("Lands in play by turn (keeping any 7, playing one land a turn):", Muted, 11)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         s.landsByTurn.take(8).forEachIndexed { i, v ->
@@ -670,11 +623,11 @@ internal fun ChimeraFeatureSettingsRows() {
             .padding(vertical = 12.dp).testTag("chimera-license-settings"))
 }
 
-/** Home: Deck stats and History, under the deck card. */
+/** Home: the deck editor and History, under the deck card. */
 @Composable
-internal fun ChimeraHomeButtons(enabled: Boolean) {
+internal fun ChimeraHomeButtons(enabled: Boolean, onEdit: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf("DECK STATS" to { ChimeraFeatures.statsOpen = true }, "HISTORY" to { ChimeraFeatures.historyOpen = true },
+        listOf("EDIT DECK" to onEdit, "HISTORY" to { ChimeraFeatures.historyOpen = true },
             "LICENSES" to { ChimeraLegal.open = true }).forEach { (label, open) ->
             Text(label, color = if (enabled) SoftWhite else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
