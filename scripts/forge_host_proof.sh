@@ -122,7 +122,7 @@ timeout 900s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true -D
   org.arcanachimera.forgehost.ArtifactBoardProbe "$FORGE/forge-gui/"
 # Owner, Dec 29 ("all cards/combos in general"): the worst card of each slow family SlowCardAudit found; they were 30 to
 # 130 times slower than the same board without them. Timed, then with every kept answer worked out again
-SLOW="Cautery Sliver;Cloaked Cadet;Fear of the Dark;Elder Arthur Maxson;Gryffwing Cavalry;Consul's Lieutenant;Common Cause;Green Scarab;Angelic Field Marshal;Crabapple Cohort;A-Gutter Skulker;Fangblade Brigand;Expanding Ooze"
+SLOW="Cautery Sliver;Cloaked Cadet;Fear of the Dark;Elder Arthur Maxson;Gryffwing Cavalry;Consul's Lieutenant;Common Cause;Green Scarab;Angelic Field Marshal;Crabapple Cohort;A-Gutter Skulker;Fangblade Brigand;Expanding Ooze;Sanwell, Avenger Ace;Ethrimik, Imagined Fiend"
 timeout 600s java -Xmx2g -Djava.awt.headless=true -DfailOver=12 "-Dnames=$SLOW" -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.SlowCardAudit "$FORGE/forge-gui/" "$OUT/slow-cards.tsv"
 timeout 600s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true "-Dnames=$SLOW" -cp "$OUT/classes:$CP" \

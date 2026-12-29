@@ -13,7 +13,7 @@ ones, each far from the owner's own deck. Speed only; every answer is the same:
 3. "Prevent the next 1 damage" abilities (Cautery Sliver, clerics): the AI worked out whether it could pay for each one
    again for every creature it looked at. Which are affordable, whom they can protect and by how much is kept the same way.
 
-4. "Can't be blocked as long as ..." (Gutter Skulker) is kept in the same way, and an effect on cards in hand or in a
+4. "Can't be blocked as long as ..." (Gutter Skulker) and every other rule with a condition are kept in the same way, and an effect on cards in hand or in a
    library is tested on the card in question instead of on every card there.
 
 5. Whether a creature's own pump ability can be paid for (Fangblade Brigand, Expanding Ooze) is kept too.
@@ -154,6 +154,41 @@ sub(S, "    /** Start reusing static sources for this game on this thread (nesta
      * Chimera, Dec 29 (speed only): an answer about the game (keyed by the trigger or player it is about) kept while an AI
      * decides, until an attack or block is declared; worked out every time outside a scope for this game.
      */
+    /**
+     * {@link #kept} for a rule's own condition. Only one that counts something is worth keeping, and one that looks at
+     * tapped cards is worked out every time.
+     */
+    public static boolean keptCondition(final Game game, final forge.game.CardTraitBase rule, final java.util.function.Supplier<Boolean> work) {
+        final Scope s = SCOPE.get();
+        if (s == null || s.game != game || !rule.hasParam("IsPresent") && !rule.hasParam("CheckSVar")
+                || rule.getParamOrDefault("IsPresent", "").contains("apped") || rule.getParamOrDefault("IsPresent2", "").contains("apped")
+                || rule.hasParam("CheckSVar") && String.valueOf(rule.getSVar(rule.getParam("CheckSVar"))).contains("apped")) {
+            return work.get();
+        }
+        return kept(game, rule, work);
+    }
+
+    /** {@link #kept} for what {@code payer} could pay for: worked out again too when one of their permanents taps or untaps. */
+    public static <T> T keptPayment(final Player payer, final Object about, final java.util.function.Supplier<T> work) {
+        final Scope s = SCOPE.get();
+        if (s == null || s.game != payer.getGame()) {
+            return work.get();
+        }
+        int tapped = 1;
+        for (final Card c : payer.getCardsIn(ZoneType.Battlefield)) {
+            tapped = tapped * 31 + (c.isTapped() ? c.getId() : 0);
+        }
+        final Object[] had = kept(payer.getGame(), about, () -> new Object[2]);
+        if (had[0] == null || (Integer) had[1] != tapped) {
+            had[0] = work.get();
+            had[1] = tapped;
+        } else if (CHECK && had[0] instanceof Boolean && !had[0].equals(work.get())) {
+            throw new IllegalStateException("Chimera kept payment went stale: " + about + ": " + had[0]);
+        }
+        @SuppressWarnings("unchecked") final T found = (T) had[0];
+        return found;
+    }
+
     @SuppressWarnings("unchecked")
     public static <T> T kept(final Game game, final Object about, final java.util.function.Supplier<T> work) {
         final Scope s = SCOPE.get();
@@ -193,9 +228,28 @@ sub(G + "staticability/StaticAbilityCantAttackBlock.java", """                if
                 }
                 // Chimera, Dec 29 (speed only): "as long as it's attacking alone" is counted once per decision
                 if (applyCantBlockByAbility(stAb, attacker, blocker)
-                        && StaticAbilitySources.kept(attacker.getGame(), stAb, () -> stAb.checkConditions(StaticAbilityMode.CantBlockBy))) {
+                        && stAb.checkConditions(StaticAbilityMode.CantBlockBy)) {
                     return true;
                 }
+""")
+
+# every other rule with a condition: "can't attack or block as long as ...", replacement effects ("if ... control")
+sub(G + "staticability/StaticAbility.java", """    public final boolean checkConditions(StaticAbilityMode mode) {
+        return checkMode(mode) && checkConditions();
+    }
+""", """    public final boolean checkConditions(StaticAbilityMode mode) {
+        // Chimera, Dec 29 (speed only): see patch_forge_condition_speed.py; the continuous effects are always recounted
+        return checkMode(mode) && (mode == StaticAbilityMode.Continuous ? checkConditions()
+                : StaticAbilitySources.keptCondition(getHostCard().getGame(), this, this::checkConditions));
+    }
+""")
+R = G + "replacement/ReplacementEffect.java"
+s = (forge / R).read_text(encoding="utf-8")
+if "chimeraRequirements" not in s:
+    sub(R, "    public boolean requirementsCheck(Game game) {\n", """    public boolean requirementsCheck(Game game) {
+        return forge.game.staticability.StaticAbilitySources.keptCondition(game, this, () -> chimeraRequirements(game));
+    }
+    private boolean chimeraRequirements(Game game) {
 """)
 
 # 2. attack and block triggers
@@ -217,7 +271,7 @@ sub(C, """        if (!trigger.zonesCheck(game.getZoneOf(trigger.getHostCard()))
                 && !trigger.hasParam("InvertValidCard") && !source.equals(mode == TriggerType.Blocks ? defender : attacker)) {
             return false;
         }
-        if (!forge.game.staticability.StaticAbilitySources.kept(game, trigger, () -> trigger.requirementsCheck(game))) {
+        if (!forge.game.staticability.StaticAbilitySources.keptCondition(game, trigger, () -> trigger.requirementsCheck(game))) {
             return false;
         }
 
@@ -240,7 +294,7 @@ if "chimeraCanPay" not in t:
         sys.exit(f"{NAME}: {C}: combatTriggerWillTrigger not found once")
     t = t.replace(head, """    /** Chimera, Dec 29 (speed only): kept while an AI decides; see patch_forge_condition_speed.py. */
     private static boolean chimeraCanPay(final SpellAbility sa, final Player payer) {
-        return forge.game.staticability.StaticAbilitySources.kept(payer.getGame(), sa, () -> ComputerUtilCost.canPayCost(sa, payer, false));
+        return forge.game.staticability.StaticAbilitySources.keptPayment(payer, sa, () -> ComputerUtilCost.canPayCost(sa, payer, false));
     }
 
 """ + head)
@@ -256,7 +310,7 @@ sub(U, """        final boolean knownEmpty = scan != null && scan.noPrevention()
             // Chimera, Dec 29 (speed only): see patch_forge_condition_speed.py
             final boolean[] any = { false };
             int sum = 0;
-            for (final Shield s : forge.game.staticability.StaticAbilitySources.kept(game, controller, () -> {
+            for (final Shield s : forge.game.staticability.StaticAbilitySources.keptPayment(controller, controller, () -> {
                 final List<Shield> found = shields(controller, any);
                 if (!any[0] && scan != null) scan.noPreventionFound();
                 return found;

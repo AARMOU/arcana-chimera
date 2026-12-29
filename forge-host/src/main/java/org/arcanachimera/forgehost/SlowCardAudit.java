@@ -65,24 +65,32 @@ public final class SlowCardAudit {
             for (int i = 0; i < 15; i++) { double[] b = measure(game, y, a, true); for (int k = 0; k < 5; k++) base[k] = Math.min(base[k], b[k]); }
             System.out.printf("AUDIT base: refresh %.1f state %.1f yourLook %.1f aiLook %.1f plan %.1f ms, %d permanents%n", base[0], base[1], base[2], base[3], base[4], game.getCardsIn(ZoneType.Battlefield).size());
             int copies = Integer.getInteger("copies", 4), i = 0, n = 0, errors = 0; double limit = Double.parseDouble(System.getProperty("failOver", "1e9"));
-            for (PaperCard pc : db.getUniqueCards()) {
+            List<List<PaperCard>> pairs = new ArrayList<>();
+            String pairNames = System.getProperty("pairs");   // a file of card names, one a line: every two of them together
+            if (pairNames != null) {
+                List<PaperCard> all = new ArrayList<>();
+                for (String l : java.nio.file.Files.readAllLines(java.nio.file.Path.of(pairNames))) if (db.getCard(l.trim()) != null) all.add(db.getCard(l.trim()));
+                for (int p = 0; p < all.size(); p++) for (int q = p + 1; q < all.size(); q++) pairs.add(List.of(all.get(p), all.get(q)));
+            } else for (PaperCard pc : db.getUniqueCards()) pairs.add(List.of(pc));
+            for (List<PaperCard> cards : pairs) {
+                PaperCard pc = cards.get(0); String name = String.join(" + ", cards.stream().map(PaperCard::getName).toList());
                 var face = pc.getRules().getMainPart();
                 if (only != null ? !java.util.Arrays.asList(only.split(";")).contains(pc.getName()) : !pc.getRules().getType().isPermanent()) continue;
-                if (only == null && !face.getStaticAbilities().iterator().hasNext() && !face.getReplacements().iterator().hasNext()
+                if (only == null && cards.size() == 1 && !face.getStaticAbilities().iterator().hasNext() && !face.getReplacements().iterator().hasNext()
                         && !face.getTriggers().iterator().hasNext() && !face.getKeywords().iterator().hasNext()) continue;
                 if (i++ % Integer.parseInt(part[1]) != Integer.parseInt(part[0])) continue;
                 for (Player side : new Player[] { y, a }) {
                     List<Card> placed = new ArrayList<>();
                     try {
-                        for (int k = 0; k < copies; k++) { Card c = CardFactory.getCard(pc, side, game); add(side, c); placed.add(c); }
+                        for (PaperCard one : cards) for (int k = 0; k < copies; k++) { Card c = CardFactory.getCard(one, side, game); add(side, c); placed.add(c); }
                         game.getAction().checkStaticAbilities(false);
                         double[] t = measure(game, y, a, true);
                         boolean slow = false; for (int k = 0; k < 5; k++) slow |= t[k] > 3 * base[k] + 15;
                         if (slow) for (int r = 0; r < 3; r++) { double[] u = measure(game, y, a, true); for (int k = 0; k < 5; k++) t[k] = Math.min(t[k], u[k]); }   // rule out a hiccup
-                        out.printf(java.util.Locale.ROOT, "%s\t%s\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f%n", pc.getName(), side == y ? "yours" : "ai", t[0], t[1], t[2], t[3], t[4]);
-                        for (int k = 1; k < 5; k++) if (t[k] > limit * base[k] + 15) { tooSlow[0]++; System.out.printf("AUDIT TOO SLOW %s (%s): %s %.0f ms, %.1f without it%n", pc.getName(), side == y ? "yours" : "ai", WHAT[k], t[k], base[k]); }
+                        out.printf(java.util.Locale.ROOT, "%s\t%s\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f%n", name, side == y ? "yours" : "ai", t[0], t[1], t[2], t[3], t[4]);
+                        for (int k = 1; k < 5; k++) if (t[k] > limit * base[k] + 15) { tooSlow[0]++; System.out.printf("AUDIT TOO SLOW %s (%s): %s %.0f ms, %.1f without it%n", name, side == y ? "yours" : "ai", WHAT[k], t[k], base[k]); }
                         if (Boolean.getBoolean("profile")) profile(game, y, a, pc.getName() + " " + (side == y ? "yours" : "ai"));
-                    } catch (Throwable e) { errors++; out.println(pc.getName() + "\t" + (side == y ? "yours" : "ai") + "\tERROR " + String.valueOf(e).replace('\n', ' ')); }
+                    } catch (Throwable e) { errors++; out.println(name + "\t" + (side == y ? "yours" : "ai") + "\tERROR " + String.valueOf(e).replace('\n', ' ')); }
                     for (Card c : placed) if (c.getZone() != null) c.getZone().remove(c);
                     game.getAction().checkStaticAbilities(false);
                 }

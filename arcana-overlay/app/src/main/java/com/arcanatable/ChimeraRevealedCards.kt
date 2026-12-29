@@ -224,11 +224,15 @@ internal object ChimeraCardPopups {
 
 @Composable
 internal fun ChimeraCardPopupRows(played: Boolean, onPlayed: (Boolean) -> Unit, playedSeconds: Float, onPlayedSeconds: (Float) -> Unit,
-    revealed: Boolean, onRevealed: (Boolean) -> Unit, revealedSeconds: Float, onRevealedSeconds: (Float) -> Unit) {
+    revealed: Boolean, onRevealed: (Boolean) -> Unit, revealedSeconds: Float, onRevealedSeconds: (Float) -> Unit,
+    stack: Boolean = true, onStack: (Boolean) -> Unit = {}) {
     SettingsToggle("Played cards", "Show the card when another player plays one.", played, onPlayed)
     if (played) PopupTime("Played-card time", playedSeconds, 1f..8f, onPlayedSeconds)
     SettingsToggle("Revealed cards", "Show cards that are revealed to you or that you look at.", revealed, onRevealed)
     if (revealed) PopupTime("Revealed-card time", revealedSeconds, 1f..15f, onRevealedSeconds)
+    SettingsToggle("Stack on the table", "Show the spells and abilities waiting to resolve as a small pile at the right edge. Its hide button folds it to a tab.", stack, onStack)
+    PopupTime("Notice time", ChimeraNotes.seconds, 2f..15f) { ChimeraNotes.changeSeconds(it) }
+    Text("Notices, such as what a player chose, close by themselves; long ones stay a little longer.", color = Muted, fontSize = 10.sp)
     Text("Tap a card pop-up to close it, or hold it to keep reading. Revealed cards also stay in the recent-plays strip.", color = Muted, fontSize = 10.sp)
 }
 

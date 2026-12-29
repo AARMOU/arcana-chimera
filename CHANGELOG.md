@@ -5,6 +5,8 @@ What players will notice in each Arcana Table build. The source for each build i
 ## Unreleased
 
 ### New
+- Notices during a game, such as what a player chose, close by themselves. Tap one to close it sooner or hold it to keep reading. Options sets how long they stay.
+- The stack pile on the table has a hide button that folds it to a tab, and a switch in Options › Card pop-ups.
 - Card pictures stay on the phone. On Wi-Fi, starting a game saves the pictures of every deck in it, so they show without the internet. Settings shows how many are saved and can turn this off.
 - Decks with two commanders can be imported and played: Partner, Partner with, Friends forever and the other Partner groups, Backgrounds, and Doctor's companions. This works offline, over Wi-Fi, online and for AI players.
 

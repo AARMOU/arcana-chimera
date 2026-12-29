@@ -170,6 +170,31 @@ class ChimeraPinchScreensTest {
 
     @Test fun plainCard() { rule.setContent { ChimeraCardView(cards[0].copy(oracleText = "Trample"), {}) }; rule.waitForIdle(); shoot(rule.activity, "card-4-plain") }
 
+    /** Owner, Dec 29: what a player chose is a note that goes by itself; tapping it closes it sooner. */
+    @Test fun notesCloseByThemselves() {
+        ChimeraNotes.clear(); ChimeraNotes.add("AI · Hazel picked Squirrel"); ChimeraNotes.add("AI · Bello chose the color green"); ChimeraNotes.changeSeconds(4f)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Column(Modifier.fillMaxWidth()) { ChimeraNoteRows() } }
+        rule.mainClock.advanceTimeBy(1_000); shoot(rule.activity, "notes")
+        rule.onNodeWithText("AI · Hazel picked Squirrel").assertIsDisplayed().performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("AI · Hazel picked Squirrel").assertDoesNotExist()
+        rule.onNodeWithText("AI · Bello chose the color green").assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(4_000)
+        rule.onNodeWithText("AI · Bello chose the color green").assertDoesNotExist()
+        assertTrue(ChimeraNotes.timeMs("x".repeat(150), 4f) > 10_000)
+    }
+
+    @Test fun stackPileHides() {
+        val stack = listOf("Cultivate", "Counterspell").map { ArgentumStackItem(it, it, "AI · Bello", false, null, emptyList()) }
+        rule.setContent { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) { StackPile(stack) {} } }
+        rule.waitForIdle(); shoot(rule.activity, "stack-1-open")
+        rule.onNodeWithTag("stack-pile-hide", useUnmergedTree = true).performClick(); rule.waitForIdle(); shoot(rule.activity, "stack-2-hidden")
+        rule.onNodeWithTag("stack-pile", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("stack-pile-tab", useUnmergedTree = true).performClick(); rule.waitForIdle()
+        rule.onNodeWithTag("stack-pile", useUnmergedTree = true).assertExists()
+    }
+
     /** Owner, Dec 29: a swipe in the opening hand was dropped whenever a card passed the middle. One slow drag across it. */
     private fun openingHand(name: String) {
         rule.setContent { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {

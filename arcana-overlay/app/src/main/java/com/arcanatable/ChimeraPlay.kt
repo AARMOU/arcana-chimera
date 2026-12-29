@@ -152,6 +152,7 @@ internal fun TableController.chimeraForgetChoices() {
 
 /** Leaving a finished game, or a new one starting: everything else from the old one. [keepChoices]: it can be resumed. */
 internal fun TableController.chimeraForgetGame(keepChoices: Boolean = false) {
+    ChimeraNotes.clear()
     if (!keepChoices) chimeraForgetChoices()
     ChimeraRevealedCards.clear(); ChimeraPopups.clear(); ChimeraCommanders.clear()
     ChimeraPlayerStatus.clear(); ChimeraKnownLibrary.clear(); ChimeraLogHistory.clear()

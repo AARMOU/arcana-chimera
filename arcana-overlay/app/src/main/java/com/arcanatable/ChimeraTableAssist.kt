@@ -87,6 +87,7 @@ internal object ChimeraAssist {
     val stopSpellCast = ChimeraFlag("stop_spell_cast", false)
     // Card pictures (owner, Dec 29)
     val picturesAhead = ChimeraFlag("pictures_ahead", true)
+    val stackPileOpen = ChimeraFlag("stack_pile_open", true) // owner, Dec 29: "hide" folds the stack pile to a tab
 
     // Pop-ups (Options)
     val popups = ChimeraFlag("popups", true)
@@ -105,7 +106,7 @@ internal object ChimeraAssist {
     val catalogueOpeningHand = ChimeraFlag("opening_hand_catalogue", true)
     val boardFit = ChimeraFlag("board_fit", true) // owner, Nov 29: cards shrink to fit the board before it scrolls
 
-    private val all = listOf(picturesAhead, skipWhenCantRespond, stopAttacked, stopTargeted, stopSpellCast, popups, popTargeted, popRemoved,
+    private val all = listOf(picturesAhead, stackPileOpen, skipWhenCantRespond, stopAttacked, stopTargeted, stopSpellCast, popups, popTargeted, popRemoved,
         popControl, popDamaged, popTapped, popOpponents, expandActive, expandDefender, catalogueOpeningHand, boardFit)
 
     /** The running auto-pass stops when the turn it started on ends (Pass to end of turn), not at your next turn. */
@@ -119,6 +120,7 @@ internal object ChimeraAssist {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("chimera_table_assist", Context.MODE_PRIVATE)
         prefs = p
+        ChimeraNotes.init(p)
         all.forEach { it.value = p.getBoolean(it.key, it.default) }
     }
 
@@ -263,13 +265,14 @@ internal object ChimeraPopups {
 @Composable
 internal fun TableController.ChimeraPermanentPopups() {
     val items = ChimeraPopups.items
-    if (items.isEmpty()) return
+    if (items.isEmpty() && ChimeraNotes.items.isEmpty()) return
     LaunchedEffect(items.size, items.firstOrNull()?.key) {
         while (ChimeraPopups.items.isNotEmpty()) { delay(500); ChimeraPopups.expire() }
     }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 52.dp, start = 12.dp, end = 12.dp),
         contentAlignment = Alignment.TopCenter) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            ChimeraNoteRows()
             items.toList().forEach { p ->
                 Row(Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel.copy(alpha = 0.96f))
                     .border(1.dp, Mint.copy(alpha = 0.7f), RoundedCornerShape(12.dp))

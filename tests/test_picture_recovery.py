@@ -23,3 +23,9 @@ def test_only_test_builds_share_pictures():
     debug = (ROOT / "arcana-overlay/app/src/debug/AndroidManifest.xml").read_text(encoding="utf-8")
     assert "provider" not in main and "ChimeraPictureProvider" in debug
     assert "patch_picture_store.py" in BUILD and "src/debug/AndroidManifest.xml" in BUILD
+
+
+def test_game_notes_close_by_themselves_and_problems_do_not():
+    patch = (ROOT / "scripts/patch_notes_and_stack_pile.py").read_text(encoding="utf-8")
+    assert "ChimeraNotes.add" in patch and "patch_notes_and_stack_pile.py" in BUILD and "ChimeraNotes.kt" in BUILD
+    assert "INVALID_ACTION" not in patch and "FORGE_HOST" not in patch

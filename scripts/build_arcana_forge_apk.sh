@@ -227,6 +227,7 @@ cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPinch.kt" "$AP
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraLogSearch.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: search and filter the game log
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPictureHealth.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 29: pictures come back by themselves
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraPictureStore.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 29: pictures kept, fetched ahead, shared by test builds
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraNotes.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 29: notes that close by themselves
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraCardPanel.kt" "$APP/src/main/java/com/arcanatable/" # owner, Dec 28: cards on a panel, with what they have gained
 python3 "$ROOT/scripts/patch_revealed_hands.py" "$APP" # owner, Dec 20: hands you may see (Telepathy) under REVEALED
 cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraNames.kt" "$APP/src/main/java/com/arcanatable/"
@@ -248,6 +249,7 @@ python3 "$ROOT/scripts/patch_pinch.py" "$APP" # owner, Dec 28: pinch the board, 
 python3 "$ROOT/scripts/patch_log_search.py" "$APP" # owner, Dec 28: search and filters over the whole game's log
 python3 "$ROOT/scripts/patch_table_scroll.py" "$APP" # owner, Dec 28: the table stays where you scroll it
 python3 "$ROOT/scripts/patch_picture_recovery.py" "$APP" # owner, Dec 29: pictures come back by themselves
+python3 "$ROOT/scripts/patch_notes_and_stack_pile.py" "$APP" # owner, Dec 29: notes close by themselves; the stack pile hides
 python3 "$ROOT/scripts/patch_picture_store.py" "$APP"
 mkdir -p "$APP/src/debug"; [ ! -e "$APP/src/debug/AndroidManifest.xml" ] || { echo "src/debug/AndroidManifest.xml exists: merge it"; exit 1; }
 cp "$ROOT/arcana-overlay/app/src/debug/AndroidManifest.xml" "$APP/src/debug/"
