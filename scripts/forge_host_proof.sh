@@ -39,6 +39,8 @@ python3 "$(dirname "$0")/patch_forge_board_look_speed.py" "$FORGE"   # Dec 29: n
 python3 "$(dirname "$0")/patch_forge_self_rule_speed.py" "$FORGE"   # Dec 29: AI combat plans on boards full of protection (same game, faster)
 python3 "$(dirname "$0")/patch_forge_condition_speed.py" "$FORGE"   # Dec 29: conditions counted once per decision, for every card (same game, faster)
 python3 "$(dirname "$0")/patch_forge_helper_price.py" "$FORGE"   # Dec 29: convoke/improvise highlights priced exactly
+python3 "$(dirname "$0")/patch_forge_card_load_once.py" "$FORGE"   # Dec 29: a card asked for by another of its names is loaded once
+python3 "$(dirname "$0")/patch_forge_same_thought.py" "$FORGE"   # Dec 29: the AI judges "pump my team" without predicting the same combat again and again
 (cd "$FORGE" && mvn -B -q -pl forge-gui-desktop -am package -DskipTests)
 FAT="$(ls "$FORGE"/forge-gui-desktop/target/*jar-with-dependencies.jar | head -1)"
 OUT="$ROOT/forge-host/target"; rm -rf "$OUT"; mkdir -p "$OUT/classes"
@@ -128,6 +130,9 @@ timeout 600s java -Xmx2g -Djava.awt.headless=true -DfailOver=12 "-Dnames=$SLOW" 
   org.arcanachimera.forgehost.SlowCardAudit "$FORGE/forge-gui/" "$OUT/slow-cards.tsv"
 timeout 600s java -Xmx2g -Djava.awt.headless=true -Dchimera.checkStatics=true "-Dnames=$SLOW" -cp "$OUT/classes:$CP" \
   org.arcanachimera.forgehost.SlowCardAudit "$FORGE/forge-gui/" "$OUT/slow-cards.tsv"
+# Owner, Dec 29 (AI waits "most often in CardDb.addFromSetByName"): every card, face and token name looked up twice in
+# every way the game does; 8,670 of those second lookups used to load the card through every edition again
+timeout 900s java -Xmx2g -Djava.awt.headless=true -cp "$OUT/classes:$CP" org.arcanachimera.forgehost.CardLoadAudit "$FORGE/forge-gui/"
 # Owner, Dec 29 ("Voice of victory didn't highlight as playable"): random lands, filter lands and rocks with random hands;
 # shown as playable exactly when a solver that tries everything can pay, and each board Forge alone gets wrong really cast
 timeout 600s java -Xmx2g -Djava.awt.headless=true "-DboardsOut=$OUT/filter-boards.tsv" -cp "$OUT/classes:$CP" \

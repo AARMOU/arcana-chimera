@@ -22,6 +22,7 @@ What players will notice in each Arcana Table build. The source for each build i
 - Convoke, improvise and waterbend spells such as Kappa Cannoneer light up only when you can really pay, counting colors, cost reducers and each artifact once.
 - Card pictures come back by themselves after Scryfall, which supplies them, has been down. Before, a card could stay blank until you left the screen. A short note says when pictures can't load.
 - Swiping through the opening hand follows your finger smoothly and no longer drops the swipe as a card passes the middle.
+- AI turns on ordinary boards are quicker. The AI no longer plans the same combat again for every creature when it considers an ability that pumps its whole team, and tokens that copy a card no longer make the game search every set again and again.
 - Many more cards no longer slow the AI down: attack triggers with a condition (training, mentor, renown), "as long as" effects, damage prevention, and creatures that pump themselves.
 - Big boards are much faster. The AI no longer recalculates every continuous effect for each card it looks at, and it plans combat far quicker against boards full of protection, such as Rebbec with many artifacts. Your triggers resolve faster for the same reason. The rules are unchanged.
 - Green on a card now always means you can play or use it now. The card you picked has a white ring, tapped cards have a plain border, and the glow goes away as soon as you pass.

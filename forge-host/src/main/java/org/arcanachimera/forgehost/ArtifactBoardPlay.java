@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
  * decks: an artifact is cast each turn (every Ultron triggers), everything attacks, and each wait for Forge is timed. The
  * bot's choices don't depend on time, so two builds play the same game until an AI's own time limit decides something.
  * Usage: ArtifactBoardPlay forgeGuiDir commander-decks.json turns minutes; -Dcopies=3 -Dconstructs=40 -Dchimera.ai=MAX
+ * -Ddecks=regex (AI decks by name) -DlandsOnly=true (an ordinary board: 15 lands each, nothing else)
  */
 public final class ArtifactBoardPlay {
     private static volatile boolean waiting;
@@ -44,7 +45,7 @@ public final class ArtifactBoardPlay {
         seats.add(new ArcanaForgeHost.Seat("Human", mine, "Rebbec, Architect of Ascension"));
         for (int i = 0; i < decks.length(); i++) {
             JSONObject d = decks.getJSONObject(i);
-            if (!d.getString("name").contains("Hazel") && !d.getString("name").contains("Minstrel")) continue;
+            if (!d.getString("name").matches(System.getProperty("decks", ".*(Hazel|Minstrel).*"))) continue;
             List<String> deck = new ArrayList<>();
             JSONObject cards = d.getJSONObject("cards");
             for (String k : new java.util.TreeSet<>(cards.keySet())) if (!k.equals(d.getString("commander"))) for (int n = 0; n < cards.getInt(k); n++) deck.add(k);
@@ -73,6 +74,7 @@ public final class ArtifactBoardPlay {
             int turn = s.optInt("turnNumber");
             boolean my = s.optString("activePlayerId").equals(ArcanaForgeHost.HUMAN_ID);
             if (seeded) {
+                keep(ms);
                 waits++; total += ms; worst = Math.max(worst, ms); if (ms > 3000) over3++;
                 if (ms > 1000) System.out.println("PLAY turn " + turn + (my ? " (yours) " : " (AI) ") + s.optString("currentStep") + " · waited " + ms + " ms · "
                         + host.gameForTest().getCardsIn(ZoneType.Battlefield).size() + " permanents · legal " + m.optJSONObject("engineTimingsMs"));
@@ -111,7 +113,8 @@ public final class ArtifactBoardPlay {
             var db = FModel.getMagicDb().getCommonCards(); var tokens = FModel.getMagicDb().getAllTokens();
             for (Player p : game.getPlayers()) {
                 boolean ai = p.getController().isAI();
-                if (!ai) {
+                if (Boolean.getBoolean("landsOnly")) p.setLife(400, null);
+                else if (!ai) {
                     for (int k = 0; k < Integer.getInteger("copies", 3); k++) for (String n : ArtifactBoardProbe.OURS) place(game, p, CardFactory.getCard(db.getCard(n), p, game));
                     for (int k = 0; k < Integer.getInteger("constructs", 40); k++) place(game, p, CardFactory.getCard(tokens.getToken("c_0_0_a_construct_total_artifacts"), p, game));
                 } else {
@@ -133,16 +136,27 @@ public final class ArtifactBoardPlay {
         game.getTriggerHandler().registerActiveTrigger(c, false);
     }
 
+    /** -DonlyOver=3000: the time split counts only waits at least this long. */
+    private static final int ONLY_OVER = Integer.getInteger("onlyOver", 0);
+    private static final Map<String, Integer> THIS_WAIT = new TreeMap<>();
+    private static int thisSamples;
+
+    private static synchronized void keep(long ms) {
+        if (ms >= ONLY_OVER) { samples += thisSamples; THIS_WAIT.forEach((k, v) -> WHERE.merge(k, v, Integer::sum)); }
+        if (ONLY_OVER > 0 && ms >= ONLY_OVER) THIS_WAIT.entrySet().stream().filter(e -> e.getKey().matches("(AiController|AiPlayDecision|PlayerControllerAi|PhaseHandler|ComputerUtil|AiAttackController|AiBlockController|FlatMonteCarloPicker|MagicStack|GameAction|UndoManager|TriggerHandler)\\..*"))
+                .sorted((a, b) -> b.getValue() - a.getValue()).limit(28).forEach(e -> System.out.println("   LONG " + ms + " ms: " + e.getValue() * 100 / Math.max(1, thisSamples) + "% " + e.getKey()));
+        THIS_WAIT.clear(); thisSamples = 0;
+    }
+
     private static void sample() {
         while (true) {
             try { Thread.sleep(50); } catch (InterruptedException e) { return; }
             if (!waiting) continue;
-            for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
-                if (!e.getKey().getName().startsWith("Game") || e.getValue().length == 0 || e.getKey().getState() == Thread.State.WAITING) continue;
-                Set<String> seen = new HashSet<>();
-                for (StackTraceElement f : e.getValue()) { String n = f.getClassName().replaceAll(".*\\.", "") + "." + f.getMethodName(); if ((f.getClassName().startsWith("forge.") || f.getClassName().startsWith("org.arcana")) && seen.add(n)) WHERE.merge(n, 1, Integer::sum); }
-                samples++;
-            }
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet())
+                if (e.getKey().getName().startsWith("Game")) for (StackTraceElement f : e.getValue())
+                    if (f.getClassName().startsWith("forge.")) seen.add(f.getClassName().replaceAll(".*\\.", "").replaceAll("Lambda/.*", "Lambda") + "." + f.getMethodName());
+            synchronized (ArtifactBoardPlay.class) { thisSamples++; for (String m : seen) THIS_WAIT.merge(m, 1, Integer::sum); }
         }
     }
 }

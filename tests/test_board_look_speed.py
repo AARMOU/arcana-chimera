@@ -51,3 +51,11 @@ def test_filter_lands_are_checked_against_every_way_to_tap():
 def test_color_and_shared_type_conditions_are_kept():
     text = (ROOT / "scripts/patch_forge_condition_speed.py").read_text(encoding="utf-8")
     assert "chimeraSafeLate" in text and "sharesCreatureTypeWith" in text
+
+
+def test_ai_waits_on_ordinary_boards():
+    for text in (BUILD, PROOF):
+        assert text.index("patch_forge_condition_speed.py") < text.index("patch_forge_card_load_once.py") < text.index("patch_forge_same_thought.py")
+    assert "forgehost.CardLoadAudit" in PROOF
+    thought = (ROOT / "scripts/patch_forge_same_thought.py").read_text(encoding="utf-8")
+    assert thought.count("throw new IllegalStateException") == 2 and "sameLuck" in thought

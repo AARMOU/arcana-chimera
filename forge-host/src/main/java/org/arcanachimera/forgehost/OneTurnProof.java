@@ -171,6 +171,7 @@ public final class OneTurnProof {
                 return r.put("type", "TargetsResponse").put("selectedTargets", new JSONObject().put("0",
                         legal == null || legal.length() == 0 ? new JSONArray() : new JSONArray().put(legal.get(0))));
             }
+            case "AssignDamageDecision": return r.put("type", "DamageAssignmentResponse").put("assignments", d.getJSONObject("defaultAssignments"));
             default: return r;
         }
     }

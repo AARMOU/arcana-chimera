@@ -212,11 +212,26 @@ public final class ArcanaForgeHost {
             else if (stack != null) {
                 Player turn = game.getPhaseHandler().getPlayerTurn();
                 waitSamples.merge((turn == null ? "" : turn.getName() + "'s turn: ") + waitKind(stack), 1, Integer::sum);
-                String steps = busyIn(stack);
+                // Dec 29: the AI judges its plays on a thread of its own while the game thread only waits for it
+                StackTraceElement[] working = waitsForAi(stack) ? aiThreadStack() : null;
+                String steps = busyIn(working == null || working.length == 0 ? stack : working);
                 if (!steps.isEmpty()) { String[] p = steps.replace(" · busy in: ", "").split(" < "); waitSteps.merge(p[0], 1, Integer::sum); }
             }
         } catch (RuntimeException ignored) { }
         emitter.schedule(() -> sampleWait(game), 330, TimeUnit.MILLISECONDS);
+    }
+    private static boolean waitsForAi(StackTraceElement[] stack) {
+        for (StackTraceElement f : stack) {
+            if (f.getClassName().equals("java.util.concurrent.FutureTask")) return true;
+            if (f.getClassName().startsWith("forge.")) return false;
+        }
+        return false;
+    }
+    private static StackTraceElement[] aiThreadStack() {
+        Thread[] all = new Thread[Thread.activeCount() + 16];
+        int n = Thread.enumerate(all);
+        for (int i = 0; i < n; i++) if (all[i] != null && all[i].getName().equals("Game AI Eval")) return all[i].getStackTrace();
+        return null;
     }
     private static boolean inGame(StackTraceElement[] stack) {
         for (StackTraceElement f : stack) if (f.getClassName().startsWith("forge.game.")) return true;
@@ -277,7 +292,7 @@ public final class ArcanaForgeHost {
             String cls = c.substring(c.lastIndexOf('.') + 1);
             if (cls.equals(lastClass)) continue;
             lastClass = cls;
-            steps.add(cls + "." + f.getMethodName());
+            steps.add(cls + "." + (f.getMethodName().length() > 28 ? f.getMethodName().substring(0, 28) + "…" : f.getMethodName()));   // the report hides words of 32 letters or more
             if (steps.size() == 8) break;
         }
         return steps.isEmpty() ? "" : " · busy in: " + String.join(" < ", steps);
