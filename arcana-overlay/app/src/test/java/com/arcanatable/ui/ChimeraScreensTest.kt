@@ -254,6 +254,12 @@ class ChimeraRequestsScreensTest {
     private fun dp(px: Float) = px / rule.density.density
     private fun bounds(text: String, substring: Boolean = false) = rule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
 
+    /** The whole card, also where it is scrolled or slides out of view (and at the size it is drawn). */
+    private fun card(n: Int): androidx.compose.ui.geometry.Rect = rule.onAllNodesWithText("Card $n").fetchSemanticsNodes().first().layoutInfo.coordinates.let { c ->
+        var root = c; while (root.parentLayoutCoordinates != null) root = root.parentLayoutCoordinates!!
+        root.localBoundingBoxOf(c, clipBounds = false)
+    }
+
     private fun cardsArea() = listOf("hand-grid", "hand-catalogue").firstNotNullOf { rule.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() }
 
     /** The standard drawer ([design] null) or a hand design, in a drawer [fraction] of the screen high. */
@@ -283,7 +289,7 @@ class ChimeraRequestsScreensTest {
             count.intValue = n; fraction.floatValue = 0.52f; rule.waitForIdle()
             repeat(n) { at ->
                 val area = cardsArea().boundsInRoot
-                val big = bounds("Card ${at + 1}")
+                val big = card(at + 1)
                 val off = dp(big.center.x - area.center.x)
                 println("PINCH centre card ${at + 1} of $n: $off")
                 assertTrue("card ${at + 1} of $n is ${off}dp off the middle", kotlin.math.abs(off) < 2f)
@@ -293,7 +299,7 @@ class ChimeraRequestsScreensTest {
                 }
             }
             // back to the first card for the next hand
-            rule.onNodeWithTag("hand-catalogue", useUnmergedTree = true).performTouchInput { repeat(4) { swipeRight(durationMillis = 80) } }; rule.waitForIdle()
+            rule.onNodeWithTag("hand-grid", useUnmergedTree = true).performTouchInput { repeat(4) { swipeRight(durationMillis = 80) } }; rule.waitForIdle()
         }
     }
 
@@ -302,7 +308,7 @@ class ChimeraRequestsScreensTest {
         val fraction = mutableFloatStateOf(0.45f)
         rule.setContent { Drawer(fraction.floatValue, design, 6, HandArrangement.AUTO_FIT) }
         rule.waitForIdle()
-        fun places() = (1..6).map { bounds("Card $it") }
+        fun places() = (1..6).map { card(it) }
         fun perRow(p: List<androidx.compose.ui.geometry.Rect>) = p.count { kotlin.math.abs(it.top - p[0].top) < 2f }
         rule.mainClock.autoAdvance = false
         val seen = linkedSetOf<Int>(); var worst = 0f; var before = places(); var shot = 0
@@ -343,10 +349,10 @@ class ChimeraRequestsScreensTest {
             inDesign.value = d; style.value = "catalogue"; rule.waitForIdle(); shoot(rule.activity, "view-${if (d) "design" else "drawer"}-1")
             rule.onNodeWithContentDescription("Show hand as a grid", useUnmergedTree = true).performClick(); rule.waitForIdle()
             assertEquals("grid", style.value); shoot(rule.activity, "view-${if (d) "design" else "drawer"}-2")
-            rule.onAllNodesWithTag("hand-catalogue", useUnmergedTree = true).assertCountEquals(0)
+            rule.onAllNodesWithText("1/8", substring = true, useUnmergedTree = true).assertCountEquals(0) // Catalogue's caption
             rule.onNodeWithContentDescription("Show hand as Catalogue", useUnmergedTree = true).performClick(); rule.waitForIdle()
             assertEquals("catalogue", style.value)
-            rule.onAllNodesWithTag("hand-catalogue", useUnmergedTree = true).assertCountEquals(1)
+            rule.onAllNodesWithText("1/8", substring = true, useUnmergedTree = true).assertCountEquals(1)
         }
     }
 

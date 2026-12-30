@@ -163,6 +163,7 @@ cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraLogSearchTest.
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraPictureHealthTest.kt" "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraPictureStoreTest.kt" "$APP/src/test/java/com/arcanatable/"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraCardPanelTest.kt" "$APP/src/test/java/com/arcanatable/"
+cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraLessonPlayTest.kt" "$APP/src/test/java/com/arcanatable/"
 mkdir -p "$APP/src/test/java/com/arcanatable/ui"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ui/ChimeraScreensTest.kt" "$APP/src/test/java/com/arcanatable/ui/"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ui/ChimeraLessonsTest.kt" "$APP/src/test/java/com/arcanatable/ui/"

@@ -180,6 +180,15 @@ text("cards", "tap", "Tap a card to see the actions",
      body="Tap a card to see the actions the game allows right now. In Catalogue, that's the large card in the middle.")
 insert("turns", "pass", "undo", "board", None, "Take it back",
        "UNDO in the hand drawer takes back a land you played or a spell you cast, when the game still can. If it can't, tapping it says why.")
+text("combat", "combat-step", "Tap Pass to leave your main phase",
+     body="Your Grizzly Bears have been with you since your last turn, so they can attack. Combat comes after your main phase.", hint="Next")
+text("combat", "attack", "then confirm",
+     body="Tap Pass to go to attackers. Your creatures appear as stacks in the middle of the attack board: tap Grizzly Bears, then "
+          "confirm. Identical creatures share one stack, and − and + choose how many of them attack. Attacking taps the creature. "
+          "Then tap Pass once more to let the attack go through.", hint="Attack with Grizzly Bears, then Pass")
+text("combat", "damage", "dealt combat damage straight",
+     body="Nothing can block, so tap Pass: your Bears deal combat damage straight to your opponent, 2 damage, equal to their power.",
+     target="bottom-bar-pass-button", hint="Tap Pass", advance={"kind": "event", "event": "CombatDamageDealt"})
 text("table", "seat-tabs", "Switch between TABLE",
      body="Switch between TABLE, your player view and the opponent's view. You can also swipe left or right on a board to go to "
           "the next one. These are different views of the same game.")

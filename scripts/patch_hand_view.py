@@ -79,6 +79,11 @@ sub(C, "        val chimeraCardW = fitted.firstOrNull { it.kind == \"card\" }?.l
     "        val chimeraDrawn = if (editing || layout.cards != \"grid\") emptyList() else fitted.filter { chimeraCard(it) != null }\n"
     "        val chimeraGlide = rememberChimeraGlide(chimeraDrawn.count { it.y == chimeraDrawn[0].y },\n"
     "            chimeraDrawn.associate { chimeraCard(it)!!.id to ChimeraSlot(it.x * scale, (it.y - origin) * scale, it.w * scale) })\n")
+sub(C, "            fitted.forEach { e ->\n                val shape = ChimeraHandDesign.shape(e, scale)\n",
+    "            // the lessons' \"your cards\": the area all the cards cover\n"
+    "            if (chimeraDrawn.isNotEmpty()) { val l = chimeraDrawn.minOf { it.x }; val t = chimeraDrawn.minOf { it.y }\n"
+    "                Box(Modifier.offset((l * scale).dp, ((t - origin) * scale).dp).size(((chimeraDrawn.maxOf { it.x + it.w } - l) * scale).dp, ((chimeraDrawn.maxOf { it.y + it.h } - t) * scale).dp).tutorialTarget(\"hand-grid\")) }\n"
+    "            fitted.forEach { e ->\n                val shape = ChimeraHandDesign.shape(e, scale)\n")
 sub(C, "                    .offset { androidx.compose.ui.unit.IntOffset(delta.x.roundToInt(),delta.y.roundToInt()) }\n",
     "                    .offset { androidx.compose.ui.unit.IntOffset(delta.x.roundToInt(),delta.y.roundToInt()) }\n"
     "                    .then(chimeraCard(e)?.takeIf { !editing }?.let { chimeraGlide.modifier(it.id) } ?: Modifier)\n")
@@ -93,4 +98,18 @@ sub(C, '.testTag("studio-element-${e.id}").clip(shape).background(color,shape)',
 # 5: the lessons' steps about the hand open it, and Home's newer buttons can be pointed at
 sub("TableController.kt", 'target == "hand-grid" || target == "hand-drawer-grip"\n', 'target == "hand-grid" || target == "hand-drawer-grip" || target == "hand-view"\n')
 sub("HomeScreen.kt", '.testTag("home-format")', '.testTag("home-format").tutorialTarget("home-format")')
+# Forge takes a card out of your hand while you choose its targets, and puts it on the stack only then. The lessons compared
+# two states at a time and never saw such a spell being cast, so "Cast Giant Growth" could not be finished.
+T = "TutorialProgress.kt"
+sub(T, "    fun reset() { startTurn = 0; passPending = false; keepPending = false }\n",
+    "    /** Cards that left your hand and are not on the stack yet: you are choosing their targets. */\n"
+    "    private val beingCast = mutableSetOf<String>()\n\n"
+    "    fun reset() { startTurn = 0; passPending = false; keepPending = false; beingCast.clear() }\n")
+sub(T, "            if (handNames.any { name ->\n",
+    "            fun arrivedNow(name: String) = current.stack.any { it.name == name } || (now.battlefield + now.graveyard + now.exile).any { it.name == name && it.id !in oldIds }\n"
+    "            val finished = beingCast.filter(::arrivedNow)\n"
+    "            beingCast.removeAll { name -> name in finished || now.hand.count { it.name == name } > old.hand.count { it.name == name } } // cast, or taken back\n"
+    "            beingCast += handNames.filter { name -> old.hand.count { it.name == name } > now.hand.count { it.name == name } && !arrivedNow(name) }\n"
+    "            if (finished.isNotEmpty()) emit(\"SpellCast\")\n"
+    "            else if (handNames.any { name ->\n")
 print(f"{NAME}: ok")

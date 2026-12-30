@@ -26,6 +26,7 @@ What players will notice in each Arcana Table build. The source for each build i
 - Home: EDIT DECK (it was Deck stats) opens your loaded deck in the deck editor, where the stats now are, and every button label is in capitals.
 - The hand drawer opens in the Catalogue view; its cards grow and shrink with the drawer, and the big card is always in the middle.
 - Grid view: cards glide to their new places while you drag the drawer, instead of jumping when the number per row changes.
+- The Stack lesson no longer gets stuck at Cast Giant Growth, and the combat lesson says when to pass so the damage happens.
 - The lessons work in both hand views: the card a lesson asks for comes to the middle, and one tap uses it. Their text covers the deck editor, formats, two commanders, undo, copies, pinching and swiping.
 - Studio's hand page starts from the hand drawer exactly as the game shows it.
 - The table stops at the top of a player's board when it moves by itself, and the player chips scroll to whoever's turn it is.
