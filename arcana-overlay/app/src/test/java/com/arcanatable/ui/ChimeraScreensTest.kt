@@ -295,7 +295,7 @@ class ChimeraRequestsScreensTest {
                 assertTrue("card ${at + 1} of $n is ${off}dp off the middle", kotlin.math.abs(off) < 2f)
                 if (n == 8 && at in listOf(0, 3, 7)) shoot(rule.activity, "catalogue-card-${at + 1}")
                 if (at < n - 1) { // tapping the card at the right brings it to the middle
-                    rule.onRoot().performTouchInput { click(Offset(area.right - 12f, area.center.y)) }; rule.waitForIdle()
+                    val next = card(at + 2).center; rule.onRoot().performTouchInput { click(next) }; rule.waitForIdle()
                 }
             }
             // back to the first card for the next hand
