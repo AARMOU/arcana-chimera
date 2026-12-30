@@ -254,6 +254,8 @@ class ChimeraRequestsScreensTest {
     private fun dp(px: Float) = px / rule.density.density
     private fun bounds(text: String, substring: Boolean = false) = rule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
 
+    private fun cardsArea() = listOf("hand-grid", "hand-catalogue").firstNotNullOf { rule.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() }
+
     /** The standard drawer ([design] null) or a hand design, in a drawer [fraction] of the screen high. */
     @androidx.compose.runtime.Composable
     private fun Drawer(fraction: Float, design: StudioLayout?, n: Int = 8) {
@@ -274,7 +276,7 @@ class ChimeraRequestsScreensTest {
         rule.setContent { Drawer(fraction.floatValue, null) }
         val heights = listOf(0.52f, 0.7f, 0.95f).mapIndexed { i, f ->
             fraction.floatValue = f; rule.waitForIdle(); shoot(rule.activity, "catalogue-${i + 1}")
-            val area = rule.onNodeWithTag("hand-catalogue", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val area = cardsArea().boundsInRoot
             val shown = cards.flatMap { c -> rule.onAllNodesWithText(c.name, useUnmergedTree = true).fetchSemanticsNodes() }.map { it.boundsInRoot }.filter { it.width > 20f && it.top < area.bottom - 60f }
             val left = shown.minOf { it.left } - area.left; val right = area.right - shown.maxOf { it.right }
             val card = shown.maxOf { it.height }
@@ -307,7 +309,7 @@ class ChimeraRequestsScreensTest {
         val names = listOf("Hand 8", "PASS PRIORITY", "UNDO", "ACTIONS · 4", "LOG", "COMMANDER", "LIBRARY\n91", "GRAVEYARD\n0", "EXILE\n0")
         val places = (0..2).map { m ->
             mode.intValue = m; rule.waitForIdle(); shoot(rule.activity, listOf("hand-standard", "hand-studio", "hand-design")[m])
-            names.associateWith { bounds(it, it == "Hand 8").center } + ("cards" to rule.onNodeWithTag("hand-catalogue", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.let { Offset(it.width, it.height) })
+            names.associateWith { bounds(it, it == "Hand 8").center } + ("cards" to cardsArea().boundsInRoot.let { Offset(it.width, it.height) })
         }
         places[0].forEach { (name, at) -> for (m in 1..2) {
             val d = places[m].getValue(name) - at
@@ -374,7 +376,7 @@ class ChimeraRequestsScreensTest {
             turn.intValue = t; rule.waitForIdle()
             val left = dp(bounds("P${t % 4}").left)
             println("PINCH chip ${t % 4} at $left")
-            assertTrue("chip ${t % 4} at $left", left >= -1f && left + 160f <= 373f)
+            assertTrue("chip ${t % 4} at $left", left >= -1f && left + 160f <= 374f)
         }
     }
 

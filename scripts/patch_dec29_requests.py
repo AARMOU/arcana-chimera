@@ -71,6 +71,8 @@ sub(D, "    previewName?.let { name ->\n        CardPreviewDialog(name, cat, dra
     "            StatsPanel(stats, issues); ChimeraDeckGoldfish(draft, cat) } }\n    }\n"
     "    previewName?.let { name ->\n        CardPreviewDialog(name, cat, draft,")
 
+sub(D, 'if (draft.toText() == savedText) " · saved"', 'if (draft.toText() == savedText && persistedName != null) " · saved"')
+
 # 5: Catalogue unless you chose otherwise
 sub("HandLayout.kt", "?: AUTO_FIT\n    }", "?: CATALOGUE // owner, Dec 29\n    }")
 B = "TableOverlaysB.kt"

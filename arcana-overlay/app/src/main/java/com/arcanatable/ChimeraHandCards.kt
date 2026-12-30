@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -143,7 +144,9 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
                     val focused = abs(d) < 0.5f
                     CardFace(card,
                         Modifier.offset(x, 0.dp).width(cardW).zIndex(-abs(d))
-                            .graphicsLayer { val s = 1f - 0.16f * near; scaleX = s; scaleY = s; alpha = 1f - 0.3f * near }
+                            .graphicsLayer { val s = 1f - 0.16f * near; scaleX = s; scaleY = s }
+                            // dimmed, not see-through: the cards overlap
+                            .drawWithContent { drawContent(); if (near > 0f) drawRoundRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f * near), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) }
                             .then(if (focused && (card.id == selected || card.id == highlighted)) Modifier.chimeraPicked() else Modifier)
                             .tutorialTarget("hand-card:${card.name}"),
                         onClick = { if (focused) onCard(card) else scope.launch { pos.animateTo(i.toFloat(), spring(stiffness = 300f)) } },
