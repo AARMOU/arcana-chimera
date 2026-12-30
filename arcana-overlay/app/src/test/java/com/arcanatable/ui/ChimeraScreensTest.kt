@@ -277,7 +277,7 @@ class ChimeraRequestsScreensTest {
         val heights = listOf(0.52f, 0.7f, 0.95f).mapIndexed { i, f ->
             fraction.floatValue = f; rule.waitForIdle(); shoot(rule.activity, "catalogue-${i + 1}")
             val area = cardsArea().boundsInRoot
-            val shown = cards.flatMap { c -> rule.onAllNodesWithText(c.name, useUnmergedTree = true).fetchSemanticsNodes() }.map { it.boundsInRoot }.filter { it.width > 20f && it.top < area.bottom - 60f }
+            val shown = rule.onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.top >= area.top - 2f && it.height > 200f && it.bottom <= area.bottom + 2f }
             val left = shown.minOf { it.left } - area.left; val right = area.right - shown.maxOf { it.right }
             val card = shown.maxOf { it.height }
             println("PINCH catalogue $f area ${dp(area.width)}x${dp(area.height)} card ${dp(card)} left ${dp(left)} right ${dp(right)}")

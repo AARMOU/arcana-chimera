@@ -146,7 +146,7 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
                         Modifier.offset(x, 0.dp).width(cardW).zIndex(-abs(d))
                             .graphicsLayer { val s = 1f - 0.16f * near; scaleX = s; scaleY = s }
                             // dimmed, not see-through: the cards overlap
-                            .drawWithContent { drawContent(); if (near > 0f) drawRoundRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f * near), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) }
+                            .drawWithContent { drawContent(); if (near > 0f) drawRoundRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f * near), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) }
                             .then(if (focused && (card.id == selected || card.id == highlighted)) Modifier.chimeraPicked() else Modifier)
                             .tutorialTarget("hand-card:${card.name}"),
                         onClick = { if (focused) onCard(card) else scope.launch { pos.animateTo(i.toFloat(), spring(stiffness = 300f)) } },

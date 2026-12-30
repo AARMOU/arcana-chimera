@@ -23,7 +23,7 @@ src = Path(sys.argv[1]) / "src/main/java/com/arcanatable"
 def sub(name, old, new, count=1):
     p = src / name
     s = p.read_text(encoding="utf-8")
-    if new in s:
+    if new and new in s or not new and old not in s:
         return
     if s.count(old) != count:
         sys.exit(f"{NAME}: {name}: expected {count} match(es), found {s.count(old)}:\n{old[:200]}")
@@ -203,7 +203,7 @@ sub(C, "ChimeraHandDesign.roundSize(it, if (editing) it.label else studioLiveLab
 sub(C, "                        if (editing) Text(\"Cards · \"", "                        if (editing && (!layout.stock || state.cards.isEmpty())) Text(\"Cards · \"")
 sub(C, "Text(if (editing) e.label else studioLiveLabel(e, state.labels), fontSize", "Text(if (!chimeraLive) e.label else studioLiveLabel(e, state.labels), fontSize")
 sub(C, "                        val color = e.color?.let(::parseTableColorHex) ?: if (e.kind == \"icon\")", "                        val chimeraOn = if (editing) !layout.stock || state.enabled.isEmpty() || e.binding in state.enabled else enabled\n"
-    "                        val color = e.color?.let(::parseTableColorHex) ?: if (layout.stock && !chimeraOn) PanelLight else if (e.kind == \"icon\")")
+    "                        val color = e.color?.let(::parseTableColorHex) ?: if (layout.stock && !chimeraOn && e.kind != \"icon\") PanelLight else if (e.kind == \"icon\")")
 sub(C, ".chimeraGlow(!editing && e.binding in state.glow, shape)", ".chimeraGlow((!editing || layout.stock) && e.binding in state.glow, shape)")
 sub(C, ".clip(shape).background(color,shape)\n", ".clip(shape).background(color,shape)\n"
     "                            .then(if (layout.stock && e.kind != \"icon\" && e.kind != \"card\") Modifier.border(1.dp, if (chimeraOn) Mint.copy(alpha = .35f) else Muted.copy(alpha = .2f), shape) else Modifier)\n")
