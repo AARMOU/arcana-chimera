@@ -71,13 +71,16 @@ internal fun ChimeraGripBar(modifier: Modifier = Modifier) {
 
 /** The native drawer's top strip. */
 @Composable
-internal fun ChimeraNativeTop(line: String, onClose: () -> Unit, menu: @Composable (close: () -> Unit) -> Unit) {
+internal fun ChimeraNativeTop(line: String, onClose: () -> Unit, view: String = "", onView: () -> Unit = {}, menu: @Composable (close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(36.dp).then(ChimeraDrawerTop.drag), verticalAlignment = Alignment.CenterVertically) {
         Text(line, color = SoftWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).testTag("hand-context"))
         ChimeraGripBar(Modifier.align(Alignment.Top).padding(horizontal = 12.dp).padding(top = 6.dp)) // where a Studio design has it
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            if (view.isNotEmpty()) IconButton(onClick = onView, modifier = Modifier.size(36.dp).testTag("hand-view").tutorialTarget("hand-view")) {
+                Icon(ChimeraHandView.icon(view), ChimeraHandView.label(view), tint = Muted, modifier = Modifier.size(20.dp)) // owner, Dec 29
+            }
             Box {
                 IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp).testTag("hand-menu")) {
                     Icon(Icons.Filled.MoreVert, "More hand options", tint = Muted)
@@ -94,10 +97,12 @@ internal fun ChimeraNativeTop(line: String, onClose: () -> Unit, menu: @Composab
 /** The drawer's ⋮ menu (both drawers). Stack lives here now that its button became Commander. */
 @Composable
 internal fun ChimeraHandMenu(stackCount: Int, onStack: () -> Unit, commanderCanCast: Boolean, onCastCommander: () -> Unit,
-    onLog: () -> Unit, autoPassing: Boolean, autoPassEnabled: Boolean, onAutoPass: () -> Unit, close: () -> Unit) {
+    onLog: () -> Unit, autoPassing: Boolean, autoPassEnabled: Boolean, onAutoPass: () -> Unit, view: String = "", onView: () -> Unit = {}, close: () -> Unit) {
     DropdownMenuItem(text = { Text("Stack · $stackCount") }, onClick = { close(); onStack() })
     if (commanderCanCast) DropdownMenuItem(text = { Text("Cast commander") }, onClick = { close(); onCastCommander() })
     DropdownMenuItem(text = { Text("Game log") }, onClick = { close(); onLog() })
+    // a hand design without the Grid/Catalogue button keeps the choice here
+    if (view.isNotEmpty()) ChimeraMenuItem(text = { Text(ChimeraHandView.label(view)) }, onClick = { close(); onView() })
     ChimeraAutoPassMenu(autoPassing, autoPassEnabled, onAutoPass, close) // owner, Nov 23: auto-pass choices and stops
     ChimeraAlwaysMenu(close) // owner, Dec 5: triggers set to YES/NO · ALWAYS, and "ask again"
 }
@@ -202,18 +207,29 @@ internal fun ChimeraCommanderWindow(entries: List<ChimeraCommanders.Entry>, cast
 
 internal object ChimeraHandDesign {
     /** Bindings beyond Arcana's: the status line, close, menu, and the Commander button (was Stack). */
-    val EXTRA_BINDINGS = setOf("status", "close", "menu", "commander")
+    val EXTRA_BINDINGS = setOf("status", "close", "menu", "commander", ChimeraHandView.BINDING)
     val KINDS = setOf("status", "icon")
     val CARD_STYLES = listOf("grid" to "Grid", "row" to "Single row", "fan" to "Fan", "catalogue" to "Catalogue")
     val SHAPES = listOf("" to "Rounded", "square" to "Square", "pill" to "Pill", "round" to "Round")
-    const val VERSION = 1
+    const val VERSION = 2
 
     /**
      * Saved designs gain the top strip's pieces where they sat (status left, ⋮ and ✕ right, the design moves down by
      * the strip) and Stack becomes Commander. Runs once per design; a piece you later remove stays removed.
      */
-    fun upgrade(l: StudioLayout): StudioLayout {
-        if (l.chimera >= VERSION) return l
+    fun upgrade(l: StudioLayout): StudioLayout =
+        if (l.chimera >= VERSION) l else withView(if (l.chimera >= 1) l else topStrip(l)).copy(chimera = VERSION)
+
+    /** Owner, Dec 29: the Grid/Catalogue button, left of the hand's menu, when nothing else sits there. */
+    fun withView(l: StudioLayout): StudioLayout {
+        if (l.elements.size >= 64 || l.elements.any { it.binding == ChimeraHandView.BINDING }) return l
+        val menu = l.elements.firstOrNull { it.binding == "menu" && it.visible } ?: return l
+        val x = menu.x - menu.w
+        val taken = x < 0f || l.elements.any { it !== menu && it.visible && it.x < x + menu.w - 1f && it.x + it.w > x + 1f && it.y < menu.y + menu.h - 1f && it.y + it.h > menu.y + 1f }
+        return if (taken) l else l.copy(elements = l.elements + menu.copy(id = "chimera-view", label = "Grid / Catalogue", x = x, binding = ChimeraHandView.BINDING))
+    }
+
+    private fun topStrip(l: StudioLayout): StudioLayout {
         var els = l.elements.map {
             if (it.binding == "metric0") it.copy(binding = "commander", label = if (it.label.trim().uppercase().startsWith("STACK")) "COMMANDER" else it.label) else it
         }
@@ -225,7 +241,7 @@ internal object ChimeraHandDesign {
                 StudioElement("chimera-menu", "icon", "⋮", w - 100f, o, 44f, 40f, fs = 16f, r = 8f, binding = "menu"),
                 StudioElement("chimera-close", "icon", "✕", w - 52f, o, 44f, 40f, fs = 15f, r = 8f, binding = "close"))
         }
-        return l.copy(elements = els, chimera = VERSION)
+        return l.copy(elements = els, chimera = 1)
     }
 
     fun shape(e: StudioElement, scale: Float): Shape = when (e.shape) {

@@ -165,6 +165,7 @@ cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraPictureStoreTe
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ChimeraCardPanelTest.kt" "$APP/src/test/java/com/arcanatable/"
 mkdir -p "$APP/src/test/java/com/arcanatable/ui"
 cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ui/ChimeraScreensTest.kt" "$APP/src/test/java/com/arcanatable/ui/"
+cp "$ROOT/arcana-overlay/app/src/test/java/com/arcanatable/ui/ChimeraLessonsTest.kt" "$APP/src/test/java/com/arcanatable/ui/"
 mkdir -p "$APP/src/test/java/com/arcanatable/engine"
 cp "$ROOT"/arcana-overlay/app/src/test/java/com/arcanatable/engine/ForgeIpc*Test.kt "$APP/src/test/java/com/arcanatable/engine/"
 for gif in gooseclippy_idle.gif gooseclippy_react.gif; do
@@ -258,6 +259,8 @@ mkdir -p "$APP/src/debug"; [ ! -e "$APP/src/debug/AndroidManifest.xml" ] || { ec
 cp "$ROOT/arcana-overlay/app/src/debug/AndroidManifest.xml" "$APP/src/debug/"
 python3 "$ROOT/scripts/patch_card_panel.py" "$APP" # owner, Dec 28: readable card pop-ups; a tapped card lists what it has gained
 python3 "$ROOT/scripts/patch_dec29_requests.py" "$APP" # owner, Dec 29: ten requests (Home, hand drawer, Studio, table)
+cp "$ROOT/arcana-overlay/app/src/main/java/com/arcanatable/ChimeraHandView.kt" "$APP/src/main/java/com/arcanatable/"
+python3 "$ROOT/scripts/patch_hand_view.py" "$APP" # owner, Dec 29: Grid glide, Grid/Catalogue button, lessons in both views
 # Foreground service: keeps the Forge game alive while the player is in another app.
 python3 - "$APP/src/main/AndroidManifest.xml" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()

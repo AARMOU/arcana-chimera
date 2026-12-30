@@ -5,6 +5,7 @@ What players will notice in each Arcana Table build. The source for each build i
 ## Unreleased
 
 ### New
+- A button beside ⋮ in the hand drawer swaps Grid and Catalogue. Your choice is kept.
 - Notices during a game, such as what a player chose, close by themselves. Tap one to close it sooner or hold it to keep reading. Options sets how long they stay.
 - The stack pile on the table has a hide button that folds it to a tab, and a switch in Options › Card pop-ups.
 - Card pictures stay on the phone. On Wi-Fi, starting a game saves the pictures of every deck in it, so they show without the internet. Settings shows how many are saved and can turn this off.
@@ -23,10 +24,12 @@ What players will notice in each Arcana Table build. The source for each build i
 - Card pictures come back by themselves after Scryfall, which supplies them, has been down. Before, a card could stay blank until you left the screen. A short note says when pictures can't load.
 - Swiping through the opening hand follows your finger smoothly and no longer drops the swipe as a card passes the middle.
 - Home: EDIT DECK (it was Deck stats) opens your loaded deck in the deck editor, where the stats now are, and every button label is in capitals.
-- The hand drawer opens in the Catalogue view; its cards grow and shrink with the drawer and fill it from side to side.
+- The hand drawer opens in the Catalogue view; its cards grow and shrink with the drawer, and the big card is always in the middle.
+- Grid view: cards glide to their new places while you drag the drawer, instead of jumping when the number per row changes.
+- The lessons work in both hand views: the card a lesson asks for comes to the middle, and one tap uses it. Their text covers the deck editor, formats, two commanders, undo, copies, pinching and swiping.
 - Studio's hand page starts from the hand drawer exactly as the game shows it.
 - The table stops at the top of a player's board when it moves by itself, and the player chips scroll to whoever's turn it is.
-- New option: swipe between players (off by default). "Also expand the player being attacked" and "Show AI decks after a game" are now off by default.
+- Swipe left or right on a board to go to the next player or back to the table. An option turns it off. "Also expand the player being attacked" and "Show AI decks after a game" are now off by default.
 - AI turns on ordinary boards are quicker. The AI no longer plans the same combat again for every creature when it considers an ability that pumps its whole team, and tokens that copy a card no longer make the game search every set again and again.
 - Many more cards no longer slow the AI down: attack triggers with a condition (training, mentor, renown), "as long as" effects, damage prevention, and creatures that pump themselves.
 - Big boards are much faster. The AI no longer recalculates every continuous effect for each card it looks at, and it plans combat far quicker against boards full of protection, such as Rebbec with many artifacts. Your triggers resolve faster for the same reason. The rules are unchanged.

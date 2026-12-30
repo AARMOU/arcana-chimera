@@ -104,7 +104,7 @@ internal object ChimeraAssist {
     val expandActive = ChimeraFlag("expand_active", true)
     val expandDefender = ChimeraFlag("expand_defender", false) // owner, Dec 29: off by default
 
-    val swipePlayers = ChimeraFlag("swipe_players", false) // owner, Dec 29
+    val swipePlayers = ChimeraFlag("swipe_players", true) // owner, Dec 29: on by default
 
     // Studio › Looks
     val catalogueOpeningHand = ChimeraFlag("opening_hand_catalogue", true)

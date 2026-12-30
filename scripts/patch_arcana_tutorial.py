@@ -44,6 +44,19 @@ def drop(chapter, step_id):
     count += 1
 
 
+def insert(chapter, after, step_id, screen, target, title, body):
+    """Add a step the learner reads and passes with NEXT; the highlighted control works while it shows."""
+    global count
+    step(chapter, after)
+    steps = chapters[chapter]["steps"]
+    if any(s["id"] == step_id for s in steps):
+        sys.exit(f"patch_arcana_tutorial: {chapter}/{step_id} exists already")
+    at = next(i for i, s in enumerate(steps) if s["id"] == after)
+    steps.insert(at + 1, {"id": step_id, "screen": screen, "target": target, "advance": {"kind": "next"},
+                          "title": title, "body": body, "hint": "Next"})
+    count += 1
+
+
 def chapter_text(chapter, must_contain, **fields):
     global count
     c = chapters[chapter]
@@ -150,6 +163,41 @@ text("tools", "reset", "Resetting is destructive",
 text("mobile", "layout", "Adjust UI lets you rearrange",
      body="Arcana Studio lets you rearrange the game controls. Use one design for every orientation, or turn on separate "
           "portrait and landscape designs; Arcana fits the design to the folded or unfolded screen.", target=None)
+
+# ---- Owner, Dec 29: the hand opens in Catalogue, and what this version added
+text("home", "change-deck", "Change deck lets you pick",
+     body="CHANGE DECK lets you pick any of your decks: the included ones and any you've imported.", hint="Tap CHANGE DECK")
+insert("home", "change-deck", "edit-deck", "home", "home-edit-deck", "Edit your deck",
+       "EDIT DECK opens this deck in the deck editor, where its stats are too. An included deck opens as a copy, saved only if you change it.")
+insert("home", "edit-deck", "format", "home", "home-format", "Choose a format",
+       "This button shows the format you're playing. Tap it for Commander or a 60-card format such as Standard or Modern.")
+text("cards", "browse", "Scroll through the hand",
+     body="Your hand opens in Catalogue: one large card in the middle, the others at its sides. Swipe, or tap a card at the side, "
+          "to bring it to the middle.")
+insert("cards", "browse", "switch-view", "board", "hand-view", "Catalogue or Grid",
+       "This button swaps between Catalogue and Grid, which shows the whole hand at once. The drawer remembers your choice.")
+text("cards", "tap", "Tap a card to see the actions",
+     body="Tap a card to see the actions the game allows right now. In Catalogue, that's the large card in the middle.")
+insert("turns", "pass", "undo", "board", None, "Take it back",
+       "UNDO in the hand drawer takes back a land you played or a spell you cast, when the game still can. If it can't, tapping it says why.")
+text("table", "seat-tabs", "Switch between TABLE",
+     body="Switch between TABLE, your player view and the opponent's view. You can also swipe left or right on a board to go to "
+          "the next one. These are different views of the same game.")
+text("mobile", "zoom", "Pinch the table overview", title="Pinch to any size",
+     body="Pinch the table, a player's board or your hand to make the cards any size; it scrolls when they no longer fit. "
+          "FIT TO SCREEN, under the cards, goes back.")
+text("commander", "format", "exactly 100 cards including the commander",
+     body="Commander decks normally have exactly 100 cards including the commander. Some decks have two commanders, such as two "
+          "with Partner; both start in the command zone. On this practice board your commander is Ayula, Queen Among Bears.")
+text("zones", "tokens", "Tokens are permanents created",
+     body="Tokens are permanents created by effects. They work like cards on the battlefield but aren't real cards: they vanish if "
+          "they leave it. A purple COPY tag marks a token or card that is a copy of another.")
+text("quick-actions", "log", "newer actions appear first",
+     body="Review the whole game: played cards, choices and events, newest first. Search it, or filter by player, spells, combat, "
+          "life and more.")
+text("decks", "coming", "Import new on the Home screen",
+     body="IMPORT NEW on the Home screen adds a deck from a pasted list or a deck link. Imported decks appear in CHANGE DECK alongside the included ones.")
+text("decks", "search", "Import new", body="Decks you add with IMPORT NEW are listed under YOUR DECKS, ready to choose like any other.")
 
 # ---- Help
 drop("help", "self-test")  # the engine self-test left Settings (Nov 10)

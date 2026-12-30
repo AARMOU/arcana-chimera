@@ -56,8 +56,8 @@ internal object ChimeraHandLayouts {
     }
 
     private fun layout(w: Float, h: Float, o: Float, els: List<StudioElement>, cards: String, theme: Map<String, String>) =
-        StudioLayout(els, theme = theme, canvasWidth = w.coerceIn(240f, 2000f), canvasHeight = h.coerceIn(240f, 4000f), originY = o,
-            chimera = ChimeraHandDesign.VERSION, cards = cards)
+        ChimeraHandDesign.withView(StudioLayout(els, theme = theme, canvasWidth = w.coerceIn(240f, 2000f), canvasHeight = h.coerceIn(240f, 4000f), originY = o,
+            chimera = ChimeraHandDesign.VERSION, cards = cards))
 
     private fun theme(bg: String, panel: String, raised: String, accent: String, text: String, muted: String, gold: String) =
         mapOf("background" to bg, "panel" to panel, "raised" to raised, "accent" to accent, "text" to text, "muted" to muted, "gold" to gold)
@@ -76,10 +76,10 @@ internal object ChimeraHandLayouts {
             val hh = if (el.binding == "pass") 56f else 44f
             el.copy(x = 12f, y = y, w = cw, h = hh, visible = true).also { y += hh + 6f }
         }
-        val tops = base.elements.filter { it.binding in setOf("status", "menu", "close") }
+        val tops = base.elements.filter { it.binding in setOf("status", "menu", "close", ChimeraHandView.BINDING) }
         val template = base.elements.filter { it.kind == "card" }.minByOrNull { it.binding.removePrefix("card").toIntOrNull() ?: 99 }
         val cards = slots(12f + cw + 12f, w - 12f, y0, template?.w ?: 92f, template?.h ?: 132f, template?.r ?: 5f)
-        val others = base.elements.filter { it.kind != "card" && it.binding !in setOf("status", "menu", "close") && stack.none { s -> s.id == it.id } }
+        val others = base.elements.filter { it.kind != "card" && it.binding !in setOf("status", "menu", "close", ChimeraHandView.BINDING) && stack.none { s -> s.id == it.id } }
             .map { it.copy(x = 12f + cw + 12f, y = y0 + (template?.h ?: 132f) + 10f) }
         return base.copy(elements = (tops.ifEmpty { top(w, o) } + placed + cards + others).take(64), chimera = ChimeraHandDesign.VERSION)
     }

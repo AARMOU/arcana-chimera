@@ -633,7 +633,7 @@ internal fun ChimeraHomeButtons(enabled: Boolean, onEdit: () -> Unit) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).border(1.dp, PanelLight, RoundedCornerShape(24.dp))
                     .clickable(enabled = enabled) { open() }.heightIn(min = 44.dp).padding(vertical = 12.dp)
-                    .testTag("home-" + label.lowercase().replace(' ', '-')))
+                    .testTag("home-" + label.lowercase().replace(' ', '-')).tutorialTarget("home-" + label.lowercase().replace(' ', '-')))
         }
     }
 }

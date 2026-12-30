@@ -56,7 +56,7 @@ internal object ChimeraHandStock {
         val cw = 92f; val ch = 132f
         els += StudioElement("card0", "card", "Card 1", SIDE, y, cw, ch, r = 5f, binding = "card0")
         if (inner >= cw * 2 + 8f) els += StudioElement("card1", "card", "Card 2", w - SIDE - cw, y, cw, ch, r = 5f, binding = "card1")
-        return StudioLayout(els, canvasWidth = w, canvasHeight = h, originY = o, chimera = ChimeraHandDesign.VERSION, cards = cards, stock = true)
+        return ChimeraHandDesign.withView(StudioLayout(els, canvasWidth = w, canvasHeight = h, originY = o, chimera = ChimeraHandDesign.VERSION, cards = cards, stock = true))
     }
 }
 

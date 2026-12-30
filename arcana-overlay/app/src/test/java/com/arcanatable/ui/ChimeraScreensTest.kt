@@ -258,33 +258,112 @@ class ChimeraRequestsScreensTest {
 
     /** The standard drawer ([design] null) or a hand design, in a drawer [fraction] of the screen high. */
     @androidx.compose.runtime.Composable
-    private fun Drawer(fraction: Float, design: StudioLayout?, n: Int = 8) {
+    private fun Drawer(fraction: Float, design: StudioLayout?, n: Int = 8, arrangement: HandArrangement = HandArrangement.parse(null), onView: ((String) -> Unit)? = null) {
         val screen = androidx.compose.ui.platform.LocalConfiguration.current
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(fraction).background(darkTableColors.panel).verticalScroll(rememberScrollState())) {
                 HandSheet(cards.take(n), false, (screen.screenHeightDp * fraction).dp, null, false, true, true, false, emptyList(), 0,
                     {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, argentumMode = true, argentumPrimaryLabel = "PASS PRIORITY", legalActionCount = 4,
-                    onUndo = {}, arrangement = HandArrangement.parse(null), playableIds = setOf(1, 2, 3), turnContext = "Turn 1 · Precombat main · your turn",
+                    onUndo = {}, arrangement = arrangement, chimeraOnView = onView, playableIds = setOf(1, 2, 3), turnContext = "Turn 1 · Precombat main · your turn",
                     libraryCount = 91, studioLayout = design)
             }
         }
     }
 
-    /** 6 and the note after it: the cards take the room the drawer has, and reach from side to side. */
+    /** The cards take the room the drawer has, and the big one is in the middle, for the first, a middle and the last card. */
     @Test fun catalogueFillsTheDrawer() {
-        val fraction = mutableFloatStateOf(0.52f)
-        rule.setContent { Drawer(fraction.floatValue, null) }
+        val fraction = mutableFloatStateOf(0.52f); val count = androidx.compose.runtime.mutableIntStateOf(8)
+        rule.setContent { Drawer(fraction.floatValue, null, count.intValue) }
         val heights = listOf(0.52f, 0.7f, 0.95f).mapIndexed { i, f ->
             fraction.floatValue = f; rule.waitForIdle(); shoot(rule.activity, "catalogue-${i + 1}")
-            val area = cardsArea().boundsInRoot
-            val shown = rule.onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.top >= area.top - 2f && it.height > 200f && it.bottom <= area.bottom + 2f }
-            val left = shown.minOf { it.left } - area.left; val right = area.right - shown.maxOf { it.right }
-            val card = shown.maxOf { it.height }
-            println("PINCH catalogue $f area ${dp(area.width)}x${dp(area.height)} card ${dp(card)} left ${dp(left)} right ${dp(right)}")
-            assertTrue("empty sides at $f: $left $right", dp(left) < 45f && dp(right) < 45f)
-            area.height
+            cardsArea().boundsInRoot.height
         }
         assertTrue("grows: $heights", heights[1] > heights[0] + 50f && heights[2] > heights[1] + 50f)
+        for (n in listOf(8, 3, 2, 1)) {
+            count.intValue = n; fraction.floatValue = 0.52f; rule.waitForIdle()
+            repeat(n) { at ->
+                val area = cardsArea().boundsInRoot
+                val big = bounds("Card ${at + 1}")
+                val off = dp(big.center.x - area.center.x)
+                println("PINCH centre card ${at + 1} of $n: $off")
+                assertTrue("card ${at + 1} of $n is ${off}dp off the middle", kotlin.math.abs(off) < 2f)
+                if (n == 8 && at in listOf(0, 3, 7)) shoot(rule.activity, "catalogue-card-${at + 1}")
+                if (at < n - 1) { // tapping the card at the right brings it to the middle
+                    rule.onRoot().performTouchInput { click(Offset(area.right - 12f, area.center.y)) }; rule.waitForIdle()
+                }
+            }
+            // back to the first card for the next hand
+            rule.onNodeWithTag("hand-catalogue", useUnmergedTree = true).performTouchInput { repeat(4) { swipeRight(durationMillis = 80) } }; rule.waitForIdle()
+        }
+    }
+
+    /** Owner, Dec 29: dragging the drawer in Grid view made every card jump when the rows changed. No card may leap between two frames. */
+    private fun gridGlides(name: String, design: StudioLayout?) {
+        val fraction = mutableFloatStateOf(0.45f)
+        rule.setContent { Drawer(fraction.floatValue, design, 6, HandArrangement.AUTO_FIT) }
+        rule.waitForIdle()
+        fun places() = (1..6).map { bounds("Card $it") }
+        fun perRow(p: List<androidx.compose.ui.geometry.Rect>) = p.count { kotlin.math.abs(it.top - p[0].top) < 2f }
+        rule.mainClock.autoAdvance = false
+        val seen = linkedSetOf<Int>(); var worst = 0f; var before = places(); var shot = 0
+        for (f in (45..95).map { it / 100f } + (95 downTo 45).map { it / 100f }) {
+            fraction.floatValue = f
+            repeat(2) {
+                rule.mainClock.advanceTimeByFrame()
+                val now = places()
+                // the drawer's own top moves with the finger; the cards are compared with it
+                val top = cardsTop(now) - cardsTop(before)
+                now.zip(before).forEach { (a, b) -> worst = maxOf(worst, dp(kotlin.math.abs(a.left - b.left)), dp(kotlin.math.abs(a.top - b.top - top)), dp(kotlin.math.abs(a.width - b.width))) }
+                before = now
+            }
+            val p = places(); seen += perRow(p)
+            if (perRow(p) !in listOf(1, 2, 3, 6) && shot++ < 2) shoot(rule.activity, "$name-moving-$shot")
+        }
+        rule.mainClock.autoAdvance = true; rule.waitForIdle()
+        for (f in listOf(0.45f, 0.7f, 0.95f)) { fraction.floatValue = f; rule.waitForIdle(); shoot(rule.activity, "$name-${(f * 100).toInt()}"); val p = places()
+            println("PINCH $name at $f: ${perRow(p)} per row, ${dp(p[0].width)} wide") }
+        println("PINCH $name rows seen $seen, largest move in a frame $worst dp")
+        assertTrue("the rows never changed: $seen", seen.count { it in listOf(2, 3) } == 2)
+        assertTrue("$name: a card leapt $worst dp in one frame", worst < 60f)
+    }
+    private fun cardsTop(p: List<androidx.compose.ui.geometry.Rect>) = p.minOf { it.top }
+    private fun design(cards: String) = ChimeraHandStock.layout(372f, 862f, 1f, cards, 0.6f)
+    @Test fun gridGlidesInTheDrawer() = gridGlides("grid", null)
+    @Test fun gridGlidesInADesign() = gridGlides("grid-design", design("grid"))
+
+    /** Owner, Dec 29: one button in the drawer swaps Grid and Catalogue, in the standard drawer and in a hand design. */
+    @Test fun gridCatalogueButton() {
+        val inDesign = androidx.compose.runtime.mutableStateOf(false)
+        val style = androidx.compose.runtime.mutableStateOf("catalogue")
+        rule.setContent {
+            if (inDesign.value) Drawer(0.6f, design(style.value)) { style.value = it }
+            else Drawer(0.6f, null, arrangement = ChimeraHandView.arrangement(style.value)) { style.value = it }
+        }
+        for (d in listOf(false, true)) {
+            inDesign.value = d; style.value = "catalogue"; rule.waitForIdle(); shoot(rule.activity, "view-${if (d) "design" else "drawer"}-1")
+            rule.onNodeWithContentDescription("Show hand as a grid", useUnmergedTree = true).performClick(); rule.waitForIdle()
+            assertEquals("grid", style.value); shoot(rule.activity, "view-${if (d) "design" else "drawer"}-2")
+            rule.onAllNodesWithTag("hand-catalogue", useUnmergedTree = true).assertCountEquals(0)
+            rule.onNodeWithContentDescription("Show hand as Catalogue", useUnmergedTree = true).performClick(); rule.waitForIdle()
+            assertEquals("catalogue", style.value)
+            rule.onAllNodesWithTag("hand-catalogue", useUnmergedTree = true).assertCountEquals(1)
+        }
+    }
+
+    /** The button's choice in a hand design is kept, and designs saved before the button get it in a free place. */
+    @Test fun gridCatalogueButtonInSavedDesigns() {
+        val prefs = rule.activity.getSharedPreferences("test-hand-view", 0).also { it.edit().clear().commit() }
+        val store = StudioStore(prefs, "portrait")
+        val old = design("grid").let { l -> l.copy(elements = l.elements.filter { it.binding != "view" }, chimera = 1) }
+        store.apply(old)
+        ChimeraHandView.choose(store, "catalogue")
+        assertEquals("catalogue", store.load()!!.cards); assertEquals("catalogue", store.draft()!!.cards)
+        val up = ChimeraHandDesign.upgrade(store.load()!!)
+        assertEquals(1, up.elements.count { it.binding == "view" }); assertTrue(up.problems().toString(), up.problems().isEmpty())
+        val busy = old.copy(elements = old.elements.map { if (it.binding == "status") it.copy(w = 300f) else it })
+        assertEquals(0, ChimeraHandDesign.upgrade(busy).elements.count { it.binding == "view" }) // no room: it is in the ⋮ menu
+        for (name in listOf("Duelist's Gauntlet", "Classic")) ChimeraHandLayouts.forPreset(name, 372f, 862f, false)?.let { p ->
+            assertEquals(name, 1, p.elements.count { it.binding == "view" }); assertTrue("$name ${p.problems()}", p.problems().isEmpty()) }
     }
 
     /** 7: the standard drawer, Studio's hand page, and the design in play: every piece in the same place. */

@@ -88,8 +88,8 @@ private fun ChimeraFanHand(cards: List<GameCard>, playable: Set<Int>, selected: 
 internal fun Modifier.chimeraPicked(): Modifier = border(3.dp, androidx.compose.ui.graphics.Color.White, RoundedCornerShape(8.dp)).padding(3.dp)
 
 /**
- * The owner's reference picture, sized for the drawer: one card large in the middle, its neighbours peeking in at the
- * sides (at the ends of the hand it sits at the edge), smaller and dimmed. Swipe to move through the hand; tap the middle card to select it, a side card to bring
+ * The owner's reference picture, sized for the drawer: one card large, always in the middle (owner, Dec 29: a gap beside
+ * the first and last card is fine), its neighbours peeking in at the sides, smaller and dimmed. Swipe to move through the hand; tap the middle card to select it, a side card to bring
  * it to the middle; hold to preview. A one-line caption names the middle card.
  */
 @Composable
@@ -103,19 +103,21 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
         val i = cards.indexOfFirst { it.id == (highlighted ?: selected) }
         if (i >= 0) pos.animateTo(i.toFloat(), spring(stiffness = 300f))
     }
-    BoxWithConstraints(modifier.fillMaxSize().testTag("hand-catalogue")) {
+    // A lesson that asks for a card brings it to the middle, where one tap uses it.
+    val wanted = chimeraLessonCard(cards, pos.targetValue)
+    LaunchedEffect(wanted, cards.map { it.id }) { if (wanted != null) pos.animateTo(wanted.toFloat(), spring(stiffness = 300f)) }
+    BoxWithConstraints(modifier.fillMaxSize().testTag("hand-catalogue").tutorialTarget("hand-grid")) {
         val caption: Dp = 20.dp
-        // Owner, Dec 29: the cards grow with the drawer until one is as wide as it, and the row reaches from side to side:
-        // at either end of the hand it stops at the edge instead of leaving half the drawer empty.
+        // Owner, Dec 29: the cards grow with the drawer until one is as wide as it. The neighbours sit at the drawer's
+        // sides when there is room, and tuck under the middle card when there isn't.
         val cardH = min((maxHeight - caption - 6.dp).value, (maxWidth - 8.dp).value / 0.716f).coerceAtLeast(40f).dp
         val cardW = cardH * 0.716f
-        val step = if (n <= 1) cardW else ((maxWidth - cardW) / (n - 1)).coerceIn(cardW * 0.6f, cardW * 0.98f)
-        val total = cardW + step * (n - 1)
+        val step = ((maxWidth - cardW) / 2).coerceIn(cardW * 0.6f, cardW * 0.98f)
         val width = maxWidth
         val stepPx = with(LocalDensity.current) { step.toPx() }.coerceAtLeast(1f)
         val centre = (maxWidth - cardW) / 2
         Column(Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-            Box(Modifier.fillMaxWidth().height(cardH).clipToBounds().pointerInput(n, stepPx) {
+            Box(Modifier.fillMaxWidth().height(cardH).clipToBounds().pointerInput(cards.map { it.id }, stepPx) {
                 // Owner, Nov 10: scroll smoothly, then settle on a card gently. A flick carries on with its own speed
                 // (gliding past several cards) and eases onto the nearest card instead of snapping to the next one.
                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
@@ -124,8 +126,9 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
                     onDragEnd = {
                         val cardsPerSecond = -tracker.calculateVelocity().x / stepPx
                         val glide = (pos.value + cardsPerSecond * 0.3f).coerceIn(0f, n - 1f) // where the momentum would carry it
+                        val settle = chimeraLessonCard(cards, pos.value)?.toFloat() ?: glide
                         scope.launch {
-                            pos.animateTo(glide.roundToInt().coerceIn(0, n - 1).toFloat(),
+                            pos.animateTo(settle.roundToInt().coerceIn(0, n - 1).toFloat(),
                                 spring(dampingRatio = 0.9f, stiffness = 90f), initialVelocity = cardsPerSecond)
                         }
                     },
@@ -135,7 +138,7 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
                         scope.launch { pos.snapTo((pos.value - dx / stepPx).coerceIn(0f, n - 1f)) }
                     })
             }) {
-                val first = if (total <= width) (width - total) / 2 else (centre - step * pos.value).coerceIn(width - total, 0.dp)
+                val first = centre - step * pos.value
                 cards.withIndex().sortedByDescending { abs(it.index - pos.value) }.forEach { (i, card) ->
                     val d = i - pos.value
                     val x = first + step * i
@@ -148,9 +151,10 @@ private fun ChimeraCatalogueHand(cards: List<GameCard>, playable: Set<Int>, sele
                             // dimmed, not see-through: the cards overlap
                             .drawWithContent { drawContent(); if (near > 0f) drawRoundRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f * near), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) }
                             .then(if (focused && (card.id == selected || card.id == highlighted)) Modifier.chimeraPicked() else Modifier)
-                            .tutorialTarget("hand-card:${card.name}"),
+                            // only the middle card is the lessons' "this card": a tap on another only brings it to the middle
+                            .then(if (focused) Modifier.tutorialTarget("hand-card:${card.name}") else Modifier),
                         onClick = { if (focused) onCard(card) else scope.launch { pos.animateTo(i.toFloat(), spring(stiffness = 300f)) } },
-                        onLongClick = { onPreview(card) }, showCounters = false, glow = card.id in playable, tutorialZone = "hand")
+                        onLongClick = { onPreview(card) }, showCounters = false, glow = card.id in playable, tutorialZone = if (focused) "hand" else null)
                 }
             }
             val current = cards.getOrNull(pos.value.roundToInt().coerceIn(0, n - 1))
